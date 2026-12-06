@@ -243,6 +243,29 @@ export function readLogEntries(
   };
 }
 
+/** The last `count` entries of an execution's log, oldest first. */
+export function readLastLogEntries(
+  executionId: string,
+  count: number,
+): ExecutionLogEntry[] {
+
+  const stored =
+    (getDatabase()
+      .prepare(
+        `SELECT seq, timestamp, stream, text FROM execution_logs
+         WHERE execution_id = ?
+         ORDER BY seq DESC LIMIT ?`,
+      )
+      .all(executionId, count) as unknown as ExecutionLogEntry[])
+      .map((row) => ({ ...row }))
+      .reverse();
+
+  const pending =
+    states.get(executionId)?.pending ?? [];
+
+  return [...stored, ...pending].slice(-count);
+}
+
 /** Test helper: forget in-memory state, as a backend restart would. */
 export function resetLogMemory(): void {
 

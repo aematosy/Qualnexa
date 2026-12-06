@@ -58,6 +58,30 @@ const MIGRATIONS: Migration[] = [
   `,
 
   migrateToExecutionLogs,
+
+  // 3: AI analyses (triage, flaky, briefing) and assistant conversations.
+  `
+  CREATE TABLE ai_analyses (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    finished_at TEXT,
+    data TEXT NOT NULL
+  );
+
+  CREATE INDEX ai_analyses_by_subject
+    ON ai_analyses (kind, subject, created_at);
+
+  CREATE TABLE ai_conversations (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    data TEXT NOT NULL
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

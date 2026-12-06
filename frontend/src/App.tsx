@@ -65,6 +65,10 @@ import {
 } from "./components/dashboard/DashboardView";
 
 import {
+  AiInsightsView,
+} from "./components/ai/AiInsightsView";
+
+import {
   ReportsView,
 } from "./components/reports/ReportsView";
 
@@ -96,7 +100,7 @@ import type {
   ExecutionSelection,
 } from "./types/execution";
 
-type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" | "HISTORY" | "REPORTS" | "SETTINGS" | "REPORT_DETAIL";
+type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" | "HISTORY" | "REPORTS" | "AI_INSIGHTS" | "SETTINGS" | "REPORT_DETAIL";
 
 type ReportOrigin =
   | { type: "REPORTS" }
@@ -272,6 +276,7 @@ function App() {
   const [jobHistory, setJobHistory] = useState<ExecutionJob[]>([]);
   // Bumped when an execution dialog closes so the History section reloads.
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [aiFocusExecutionId, setAiFocusExecutionId] = useState<string | null>(null);
   const [, setJobHistoryLoading] = useState(false);
   const [, setJobHistoryError] = useState<string | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
@@ -1045,9 +1050,31 @@ function App() {
       );
     }
 
+    if (activeSection === "AI_INSIGHTS") {
+      return (
+        <AiInsightsView
+          focusExecutionId={aiFocusExecutionId}
+          onOpenReport={(jobId) => {
+            void loadExecutionJobs({ silent: true });
+            setReportOrigin({ type: "REPORTS" });
+            setSelectedReportJobId(jobId);
+            setActiveSection("REPORT_DETAIL");
+            navigateToReport(jobId);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      );
+    }
+
     if (activeSection === "REPORT_DETAIL") {
       return (
         <ReportDetailSection
+          onAnalyzeWithAi={(jobId) => {
+            setAiFocusExecutionId(jobId);
+            setActiveSection("AI_INSIGHTS");
+            clearHashRoute();
+            window.scrollTo({ top: 0 });
+          }}
           job={jobHistory.find((item) => item.id === selectedReportJobId) ?? null}
           origin={reportOrigin}
           project={reportOrigin.type === "PROJECT_RUNS" ? projects.find((item) => item.id === reportOrigin.projectId) ?? null : null}
@@ -1161,6 +1188,7 @@ function App() {
               <SidebarItem icon={<Boxes size={17} />} label="Environments" active={activeSection === "ENVIRONMENTS"} onClick={() => setActiveSection("ENVIRONMENTS")} />
               <SidebarItem icon={<History size={17} />} label="History" active={activeSection === "HISTORY"} onClick={() => setActiveSection("HISTORY")} />
               <SidebarItem icon={<Activity size={17} />} label="Reports" active={activeSection === "REPORTS"} onClick={() => setActiveSection("REPORTS")} />
+              <SidebarItem icon={<Sparkles size={17} />} label="AI Insights" active={activeSection === "AI_INSIGHTS"} onClick={() => { setAiFocusExecutionId(null); setActiveSection("AI_INSIGHTS"); }} />
               <div className="my-3 h-px bg-[var(--fill-quaternary)]" />
               <SidebarItem icon={<Settings size={17} />} label="Settings" active={activeSection === "SETTINGS"} onClick={() => setActiveSection("SETTINGS")} />
             </nav>
@@ -1828,7 +1856,7 @@ function EnvironmentsSection({ loading, error, report, projects, onRefresh }: { 
 }
 
 
-function ReportDetailSection({ job, origin, project, onBack, onBackToProject }: { job: ExecutionJob | null; origin: ReportOrigin; project: ProjectManifest | null; onBack: () => void; onBackToProject: () => void }) {
+function ReportDetailSection({ job, origin, project, onBack, onBackToProject, onAnalyzeWithAi }: { job: ExecutionJob | null; origin: ReportOrigin; project: ProjectManifest | null; onBack: () => void; onBackToProject: () => void; onAnalyzeWithAi: (jobId: string) => void }) {
   const [expandedTests, setExpandedTests] = useState<string[]>([]);
 
   if (!job) {
@@ -1897,6 +1925,12 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject }: 
           <span>/</span>
           <span>Run #{job.id.slice(0, 8)}</span>
         </div>
+        {(job.status === "FAILED" || job.status === "ERROR" || job.status === "TIMEOUT") && (
+          <button type="button" onClick={() => onAnalyzeWithAi(job.id)} className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-strong)] px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,0.25)] transition hover:bg-[var(--accent-strong-hover)]">
+            <Sparkles size={13} />
+            Analyze with AI
+          </button>
+        )}
       </div>
 
       <section className="mb-8 glass-panel rounded-[24px] border border-[var(--hairline)] p-6 shadow-[0_12px_28px_rgba(0,0,0,0.06)]">

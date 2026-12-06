@@ -138,6 +138,18 @@ import {
 } from "./results/catalog-links/cucumber-result-linker.js";
 
 import {
+  aiRoutes,
+} from "./api/ai-routes.js";
+
+import {
+  AiService,
+} from "./core/ai/ai-service.js";
+
+import {
+  recoverInterruptedAiWork,
+} from "./core/ai/ai-store.js";
+
+import {
   testSourceRoutes,
 } from "./api/test-source-routes.js";
 
@@ -232,10 +244,14 @@ try {
   const recovered =
     recoverInterruptedExecutions();
 
+  const recoveredAiWork =
+    recoverInterruptedAiWork();
+
   app.log.info(
     {
       databasePath,
       recoveredExecutions: recovered,
+      recoveredAiWork,
     },
     "persistence ready",
   );
@@ -695,6 +711,11 @@ await analyticsRoutes(
 await testSourceRoutes(
   app,
   inspectionService,
+);
+
+await aiRoutes(
+  app,
+  new AiService(),
 );
 
 try {

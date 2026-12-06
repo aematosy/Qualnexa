@@ -1,0 +1,225 @@
+import type {
+  ExecutionJob,
+  ExecutionTestResult,
+} from "../../execution/model.js";
+
+import {
+  getExecutionJob,
+  listExecutions,
+} from "../../execution/execution-store.js";
+
+import {
+  readLastLogEntries,
+} from "../../execution/execution-log-store.js";
+
+import {
+  getProject,
+} from "../../project/project-store.js";
+
+import {
+  readTestSource,
+} from "../../../adapters/source/test-source-reader.js";
+
+import {
+  failureSignature,
+} from "../../analytics/reports-analytics.js";
+
+import {
+  prepareText,
+} from "../redact.js";
+
+/**
+ * Read-only views of Qualnexa data shaped for AI agents: compact, redacted
+ * and bounded, built only from stored executions, logs and project sources.
+ */
+
+export const LIMITS = {
+  failures: 12,
+  message: 1_500,
+  stacktrace: 4_000,
+  sourceLines: 120,
+  history: 10,
+  logLines: 120,
+  logLineLength: 300,
+};
+
+export interface TestHistoryEntry {
+  executionId: string;
+  createdAt: string;
+  status: ExecutionTestResult["status"];
+  durationMs?: number | undefined;
+  message?: string | undefined;
+}
+
+function sameTest(left: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">, right: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">): boolean {
+  return left.catalogTestId && right.catalogTestId
+    ? left.catalogTestId === right.catalogTestId
+    : left.suite === right.suite && left.name === right.name;
+}
+
+/** Outcomes of one test across the project's recent executions, newest first. */
+export function testHistory(
+  projectId: string,
+  test: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">,
+  limit = LIMITS.history,
+  excludeExecutionId?: string,
+): TestHistoryEntry[] {
+
+  const history: TestHistoryEntry[] = [];
+
+  for (const execution of listExecutions({ projectId }, 60).items) {
+    if (execution.id === excludeExecutionId) continue;
+
+    const match = execution.result?.tests.find((candidate) => sameTest(candidate, test));
+
+    if (match) {
+      const failure = execution.result?.failures.find((item) => item.testId === match.id);
+      history.push({
+        executionId: execution.id,
+        createdAt: execution.createdAt,
+        status: match.status,
+        durationMs: match.durationMs,
+        message: failure ? prepareText(failure.message.split("\n")[0], 200) : undefined,
+      });
+    }
+
+    if (history.length >= limit) break;
+  }
+
+  return history;
+}
+
+/** Last log lines of an execution, redacted and shortened. */
+export function logTail(executionId: string, lines = LIMITS.logLines): string[] {
+  return readLastLogEntries(executionId, lines).map((entry) =>
+    `${entry.stream === "system" ? "[qualnexa] " : entry.stream === "stderr" ? "[stderr] " : ""}${prepareText(entry.text, LIMITS.logLineLength)}`,
+  );
+}
+
+async function sourceOf(projectLocation: string | undefined, catalogTestId: string | undefined, projectTests: { id: string; path: string; line?: number | undefined }[]): Promise<string | undefined> {
+  const test = catalogTestId ? projectTests.find((candidate) => candidate.id === catalogTestId) : undefined;
+
+  if (!projectLocation || !test) {
+    return undefined;
+  }
+
+  try {
+    const source = await readTestSource(projectLocation, test);
+    const lines = source.code.split("\n").slice(0, LIMITS.sourceLines);
+    const background = source.background ? `${source.background.code}\n\n` : "";
+    return prepareText(`${source.path}:${source.startLine}\n${background}${lines.join("\n")}`, 8_000);
+  } catch {
+    return undefined;
+  }
+}
+
+export interface ExecutionContext {
+  execution: {
+    id: string;
+    project: string;
+    frameworks: string[];
+    status: string;
+    environment?: string | undefined;
+    selection?: unknown;
+    command?: string | undefined;
+    exitCode?: number | undefined;
+    durationMs?: number | undefined;
+    error?: string | undefined;
+    tests?: { total: number; passed: number; failed: number; skipped: number } | undefined;
+  };
+  failures: {
+    test: string;
+    suite: string;
+    catalogTestId?: string | undefined;
+    category: string;
+    occurrences: number;
+    message: string;
+    stacktrace?: string | undefined;
+    source?: string | undefined;
+    history: TestHistoryEntry[];
+  }[];
+  omittedFailures: number;
+  logTail: string[];
+}
+
+/** Everything the triage agent needs about one execution. */
+export async function executionContext(job: ExecutionJob): Promise<ExecutionContext> {
+  const project = getProject(job.projectId);
+  const projectTests = project?.testCatalog.containers.flatMap((container) => container.tests) ?? [];
+  const failures = job.result?.failures ?? [];
+
+  // Same cause on many tests counts once, with its number of occurrences.
+  const groups = new Map<string, { failure: (typeof failures)[number]; occurrences: number }>();
+  for (const failure of failures) {
+    const key = `${failure.testId}|${failureSignature(failure.message)}`;
+    const group = groups.get(key);
+    if (group) group.occurrences += 1;
+    else groups.set(key, { failure, occurrences: 1 });
+  }
+
+  const selected = [...groups.values()].slice(0, LIMITS.failures);
+
+  return {
+    execution: {
+      id: job.id,
+      project: job.projectName,
+      frameworks: job.frameworks,
+      status: job.status,
+      environment: job.environment,
+      selection: job.selection,
+      command: job.command ? prepareText(job.command, 600) : undefined,
+      exitCode: job.exitCode,
+      durationMs: job.durationMs,
+      error: job.error ? prepareText(job.error, 1_000) : undefined,
+      tests: job.result
+        ? { total: job.result.total, passed: job.result.passed, failed: job.result.failed, skipped: job.result.skipped }
+        : undefined,
+    },
+    failures: await Promise.all(selected.map(async ({ failure, occurrences }) => {
+      const test = job.result?.tests.find((candidate) => candidate.id === failure.testId);
+      const identity = { catalogTestId: test?.catalogTestId, suite: failure.suite, name: failure.testName };
+
+      return {
+        test: failure.testName,
+        suite: failure.suite,
+        catalogTestId: test?.catalogTestId,
+        category: failure.category,
+        occurrences,
+        message: prepareText(failure.message, LIMITS.message),
+        stacktrace: failure.stacktrace ? prepareText(failure.stacktrace, LIMITS.stacktrace) : undefined,
+        source: await sourceOf(project?.source.location, test?.catalogTestId, projectTests),
+        history: testHistory(job.projectId, identity, LIMITS.history, job.id),
+      };
+    })),
+    omittedFailures: Math.max(0, groups.size - selected.length),
+    logTail: logTail(job.id),
+  };
+}
+
+export function requireExecution(executionId: string): ExecutionJob {
+  const job = getExecutionJob(executionId);
+
+  if (!job) {
+    throw new Error(`Execution not found: ${executionId}`);
+  }
+
+  return job;
+}
+
+/** Source of a catalog test of a project (redacted), for the assistant. */
+export async function catalogTestSource(projectId: string, testId: string): Promise<string> {
+  const project = getProject(projectId);
+
+  if (!project) {
+    throw new Error(`Project not found: ${projectId}`);
+  }
+
+  const tests = project.testCatalog.containers.flatMap((container) => container.tests);
+  const source = await sourceOf(project.source.location, testId, tests);
+
+  if (!source) {
+    throw new Error(`No source available for test ${testId}.`);
+  }
+
+  return source;
+}

@@ -82,6 +82,30 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 5 | Validar E2E con proyecto Maven real y Custom Command | ✅ Hecho con `Karate_v2_demo` y `serenity-screenplay` (tag, feature, scenario; change archivado `2026-12-06-fix-maven-cucumber-execution`) |
 | 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | ✅ Hecho (0.7.0, change archivado `2026-12-06-add-pytest-playwright-execution`) |
 
+## 5b. Evolución de producto (plataforma de observabilidad de calidad)
+
+Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y centraliza la señal de calidad de todos los pipelines.
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | **AI Insights**: proveedor configurable (Claude / OpenAI / Ollama), triage de fallos, tests inestables, briefing y asistente con herramientas | ✅ Hecho (1.3.0, change `2026-12-06-add-ai-insights`) |
+| 2 | Ingesta CI/CD: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins con rama, commit y entorno | Pendiente |
+| 3 | Comparación de entornos y ramas; histórico por test | Pendiente |
+| 4 | Notificaciones Slack / Microsoft Teams / Email (fallos nuevos, inestabilidad, caídas de pass rate, resumen IA) | Pendiente |
+| 5 | Landing pública y cuentas de equipo | Pendiente |
+
+### Configuración de la IA (backend; nunca en el frontend)
+
+| Variable | Valor |
+|---|---|
+| `QUALNEXA_AI_PROVIDER` | `anthropic` (por defecto), `openai` u `ollama` |
+| `QUALNEXA_AI_MODEL` | Claude: por defecto `claude-opus-5-5`. OpenAI/Ollama: obligatorio (p. ej. `qwen3:14b`, instalado localmente) |
+| `QUALNEXA_AI_EFFORT` | Claude: `low`…`max` (por defecto `high`) |
+| `QUALNEXA_AI_BASE_URL` | Opcional (Ollama: `http://127.0.0.1:11434/v1`) |
+| Credenciales | Claude: `ant auth login` o `ANTHROPIC_API_KEY`. OpenAI: `OPENAI_API_KEY` |
+
+Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14b npm --prefix backend run dev`.
+
 ## 6. Limitaciones conocidas
 
 - Usuarios, sesiones y planes de ejecución siguen en memoria (se pierden al reiniciar).
@@ -96,6 +120,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
 - Edición de datos: Excel solo en la primera hoja; tablas de Examples con comentarios entre filas no se editan desde Qualnexa; Examples dinámicos que no sean `read('…csv|xlsx')` solo se muestran.
+- AI Insights: con Ollama local (`qwen3:14b`) cada análisis tarda 2–4 min y los modelos pequeños pueden dar textos menos precisos; con Claude es más rápido y fiable pero tiene coste. Los análisis se guardan y no se repiten solos. Por eso la nota de salud del briefing se calcula en código, no la da el modelo.
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
@@ -133,8 +158,20 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-06 | Resultados por test enlazados con el catálogo (`catalogTestId`) mediante un `TestResultLinker` por framework (`results/catalog-links/`), buscando solo entre los tests del plan; sin correspondencia única no hay enlace (nunca se adivina). Entidades XML decodificadas con `htmlEntities`. |
 | 2026-12-06 | Dashboard de calidad calculado en el backend (`core/analytics`) a partir de las ejecuciones almacenadas, por día local del cliente (`tzOffsetMinutes`); tasas sobre ejecuciones terminadas no canceladas y `null` sin datos; gráficos SVG propios sin librerías nuevas, colores de estado reservados (`--status-*`) siempre con etiqueta/leyenda. |
 | 2026-12-06 | Filas de Examples: una ejecución planificada por fila con la línea de la fila y el id del scenario; los frameworks seleccionan por línea (Karate `feature:16:17`, Cucumber `path:line`). Reportes de framework en el directorio de la ejecución cuando el framework lo permite (Serenity `serenity.outputDirectory`). |
+| 2026-12-06 | IA con proveedor configurable y bucle de agente propio (no Tool Runner ni Managed Agents), para usar Claude, OpenAI u Ollama por igual con herramientas que leen la base local; Claude por SDK oficial con salidas estructuradas y fallback del servidor. Análisis asíncronos y persistidos; nada se simula si no hay proveedor. |
 
 ## 9. Bitácora (versionada)
+
+### 1.3.0 — 2026-12-06
+- **AI Insights** (fase 1 de la evolución a plataforma de observabilidad de calidad): nueva sección con 4 agentes sobre datos reales almacenados:
+  - **Failure triage** por ejecución `FAILED`/`ERROR`/`TIMEOUT`: veredicto (bug de producto, test, entorno, datos, flaky, infraestructura), confianza, causa raíz, evidencias, corrección sugerida y responsable, a partir del mensaje, stacktrace, código del test, su histórico y el final del log.
+  - **Unstable tests**: causa probable y estabilización de los tests que pasan y fallan en el periodo.
+  - **Quality briefing**: resumen ejecutivo, riesgos y recomendaciones; nota de salud calculada en código.
+  - **Ask Qualnexa**: asistente con 9 herramientas de solo lectura y rastro visible de herramientas.
+- Proveedor configurable: Claude con el SDK oficial (`claude-opus-5-5`, salidas estructuradas, fallback del servidor ante rechazos), y OpenAI u Ollama con una implementación OpenAI-compatible. Bucle de agente propio, el mismo para los tres.
+- Trabajo asíncrono y persistido (migración 3: `ai_analyses`, `ai_conversations`), recuperado al reiniciar. Secretos redactados antes de enviar texto al proveedor. Acceso "Analyze with AI" desde el detalle del reporte.
+- Verificado de verdad con Ollama (`qwen3:14b`): triage de Pytest y Playwright (test bug) y de Karate `ERROR` (infraestructura: clases de JDK 21 sobre JDK 17), asistente (3 herramientas, respuesta en español), briefing (salud 86). Sin credenciales de Anthropic en la máquina: Claude queda probado con tests unitarios.
+- 113 tests de backend, 19 de frontend. Change archivado `2026-12-06-add-ai-insights`; nueva spec `ai-insights`.
 
 ### 1.2.0 — 2026-12-06
 - "Prepare data" → **Edit data**: editar celdas, añadir y borrar filas de Examples y guardarlas en su origen: tabla en línea del `.feature` (reescrita alineada), CSV (mismo delimitador/comillas/BOM) o Excel `.xlsx` (primera hoja; conserva cabecera, estilos y otras hojas). Cabecera fija (la usan los `<parámetros>`).
