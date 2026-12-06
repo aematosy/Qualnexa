@@ -235,6 +235,8 @@ export interface ExecutionTestResult {
   failureMessage?: string | undefined;
   stacktrace?: string | undefined;
   steps?: ExecutionStepResult[] | undefined;
+  /** Id of the planned catalog test this result belongs to, when unambiguous. */
+  catalogTestId?: string | undefined;
 }
 
 export interface ExecutionFailure {

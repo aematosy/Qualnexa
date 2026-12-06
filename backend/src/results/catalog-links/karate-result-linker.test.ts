@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+
+import {
+  test,
+} from "node:test";
+
+import type {
+  ExecutionTestResult,
+  SelectedTest,
+} from "../../core/execution/model.js";
+
+import {
+  KarateResultLinker,
+} from "./karate-result-linker.js";
+
+const linker = new KarateResultLinker();
+const feature = "src/test/resources/features/api/create-booking.feature";
+
+function planned(path: string, line: number, name: string): SelectedTest {
+  return { id: `${path}:${line}`, name, containerId: path, containerName: path, containerType: "Feature", path, line, labels: ["@api"] };
+}
+
+function reported(suite: string, name: string): ExecutionTestResult {
+  return { id: `demo.Runner:${suite}:${name}`, name, suite, status: "PASSED", tags: [] };
+}
+
+const candidates = [
+  planned(feature, 9, "Crear una reserva aislada"),
+  planned(feature, 20, "Crear reservas por lote"),
+  planned("src/test/resources/features/api/auth.feature", 9, "Crear token"),
+];
+
+test("feature path and line identify the scenario", () => {
+  const result = reported("[features/api/create-booking] Crear una reserva usando Karate", "[1:9] Crear una reserva aislada");
+  assert.equal(linker.link(result, candidates)?.id, `${feature}:9`);
+});
+
+test("outline examples fall back to the title; other features never match", () => {
+  assert.equal(linker.link(reported("[features/api/create-booking] X", "[2.1:24] Crear reservas por lote"), candidates)?.id, `${feature}:20`);
+  assert.equal(linker.link(reported("[features/api/other] X", "[1:9] Crear una reserva aislada"), candidates), undefined);
+  assert.equal(linker.link(reported("demo.Runner", "[1:9] Crear una reserva aislada"), candidates), undefined);
+});

@@ -337,6 +337,9 @@ export async function parseJunitXmlResults(
       ignoreAttributes: false,
       parseTagValue: false,
       trimValues: true,
+      // Numeric references (`&#10;` in pytest messages) are only decoded
+      // with this on; named ones (`&lt;`) always are.
+      htmlEntities: true,
     });
 
   let total = 0;

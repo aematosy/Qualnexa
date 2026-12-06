@@ -18,6 +18,7 @@ import type {
   BuildCommandAdapter,
   ExecutionRecipeProvider,
   ProcessExecutor,
+  TestResultLinker,
 } from "./contracts.js";
 
 import type {
@@ -62,6 +63,10 @@ import {
 import {
   harvestArtifacts,
 } from "../../results/artifact-harvester.js";
+
+import {
+  linkTestResults,
+} from "./result-linking.js";
 
 import {
   parseJunitXmlResults,
@@ -147,6 +152,9 @@ export class ExecutionService {
 
     private readonly processExecutor:
       ProcessExecutor,
+
+    private readonly resultLinkers:
+      TestResultLinker[] = [],
   ) {}
 
   requestCancellation(
@@ -454,7 +462,7 @@ export class ExecutionService {
         new Date(finishedAt).getTime() -
         new Date(startedAt).getTime();
 
-      const executionResult =
+      const parsedResult =
         wasCancelled
           ? undefined
           : await parseJunitXmlResults(
@@ -464,6 +472,17 @@ export class ExecutionService {
             ).catch(
               () => undefined,
             );
+
+      const executionResult =
+        parsedResult &&
+        linkTestResults(
+          parsedResult,
+          plan.selectedTests,
+          project.frameworks.map(
+            (framework) => framework.id,
+          ),
+          this.resultLinkers,
+        );
 
       const nativeReport =
         wasCancelled

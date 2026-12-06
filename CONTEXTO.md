@@ -89,7 +89,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - `parameters` del plan se aceptan pero no llegan al comando.
 - El diálogo de configuración no permite editar las variables de entorno del Custom Command (se conservan las guardadas por API).
 - El diálogo de logs muestra como máximo las últimas 5.000 líneas; el log completo está en `GET /api/executions/jobs/:id/logs`.
-- Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
+- Enlace de resultados con el catálogo (`catalogTestId`): solo cuando la correspondencia es única entre los tests planificados; dos tests de Playwright con el mismo título en un spec, o scenarios repetidos sin feature identificable en Cucumber, quedan sin enlazar. Las ejecuciones anteriores a 0.9.0 no tienen enlace.
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
@@ -127,8 +127,16 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 | 2026-12-06 | Playwright y Pytest: Qualnexa pide JUnit XML en `<dataDir>/reports/<jobId>` (Playwright `--reporter=list,junit,html` + `PLAYWRIGHT_JUNIT_OUTPUT_FILE`; Pytest `python -m pytest --junitxml`, intérprete de `.venv`/`venv` o `python3`) sin tocar la config del proyecto. El entorno llega como `QUALNEXA_ENVIRONMENT` y, en Playwright, como `--project` solo si coincide con un project de la config. |
 | 2026-12-06 | Catálogo de Playwright con parser ligero propio (sin ejecutar `playwright --list` ni el compilador de TS): tests con título literal, id `ruta:línea`, etiquetas con `@` (título, `{ tag }`, describes); un test concreto se ejecuta por `ruta:línea` en vez de `--grep` por título. |
+| 2026-12-06 | Resultados por test enlazados con el catálogo (`catalogTestId`) mediante un `TestResultLinker` por framework (`results/catalog-links/`), buscando solo entre los tests del plan; sin correspondencia única no hay enlace (nunca se adivina). Entidades XML decodificadas con `htmlEntities`. |
 
 ## 9. Bitácora (versionada)
+
+### 0.9.0 — 2026-12-06
+- Resultados por test especificados (suite, nombre, estado, duración, fallo con mensaje/stacktrace/categoría); la limitación "solo conteos" estaba desactualizada.
+- Mensajes y stacktraces del JUnit XML con entidades decodificadas (`&#10;` → salto de línea).
+- Cada resultado se enlaza con su test del catálogo (`catalogTestId`) y hereda sus etiquetas: linkers de Pytest (parametrizados → función), Playwright (spec + título, describes), Karate (`[n:línea]`) y Cucumber/Serenity (feature + scenario, outlines).
+- 69 tests de backend; E2E con demos (Pytest 7/7 y Playwright 5/5 enlazados) y proyectos reales (Karate `create-booking.feature:9`, Serenity `loginOpenCart.feature:11`).
+- Change archivado `2026-12-06-link-test-results-to-catalog`; spec execution-lifecycle (16 req).
 
 ### 0.8.0 — 2026-12-06
 - Catálogo de Playwright corregido: `test.describe`, `test.step`, hooks y tests comentados ya no cuentan; etiquetas de `{ tag }` y de los describes detectadas; `@playwright` del import ya no es etiqueta; el spec no reparte etiquetas a todos sus tests (los tests planificados por etiqueta coinciden con los ejecutados).

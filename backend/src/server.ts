@@ -122,6 +122,22 @@ import {
 } from "./adapters/execution/gradle/gradle-build-command-adapter.js";
 
 import {
+  PytestResultLinker,
+} from "./results/catalog-links/pytest-result-linker.js";
+
+import {
+  PlaywrightResultLinker,
+} from "./results/catalog-links/playwright-result-linker.js";
+
+import {
+  KarateResultLinker,
+} from "./results/catalog-links/karate-result-linker.js";
+
+import {
+  CucumberResultLinker,
+} from "./results/catalog-links/cucumber-result-linker.js";
+
+import {
   PythonExecutionRecipeProvider,
 } from "./adapters/execution/python/python-execution-recipe-provider.js";
 import {
@@ -347,6 +363,13 @@ const executionService =
     ],
 
     new NodeProcessExecutor(),
+
+    [
+      new PytestResultLinker(),
+      new PlaywrightResultLinker(),
+      new KarateResultLinker(),
+      new CucumberResultLinker(),
+    ],
   );
 
 app.get(

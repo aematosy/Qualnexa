@@ -161,6 +161,7 @@ type ExecutionJob = {
         durationMs?: number;
         logSegments?: Array<{ text?: string; lang?: string; code?: string }>;
       }>;
+      catalogTestId?: string;
     }>;
     failures: Array<{
       testId: string;

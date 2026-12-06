@@ -116,3 +116,23 @@ test("reads <testsuites> roots with several suites (Playwright, Pytest)", async 
   const result = await parseJunitXmlResults([], undefined, [reports]);
   assert.deepEqual([result?.total, result?.passed, result?.failed, result?.tests.length, result?.failures.length], [5, 4, 1, 5, 1]);
 });
+
+test("per-test results decode XML entities and keep skipped tests out of failures", async () => {
+  base = mkdtempSync(join(tmpdir(), "qualnexa-junit-"));
+  const reports = join(base, "reports");
+  mkdirSync(reports);
+  writeFileSync(join(reports, "pytest.xml"), `<?xml version="1.0"?>
+<testsuites><testsuite name="pytest" tests="2" failures="1" errors="0" skipped="1" time="0.1">
+<testcase classname="tests.test_cart" name="test_negative" time="0.01"><failure message="assert -1 &gt;= 0&#10; +  where -1 = total([-1])">def test_negative():&#10;&gt;   assert total([-1]) &gt;= 0</failure></testcase>
+<testcase classname="tests.test_cart" name="test_env" time="0"><skipped message="no env"/></testcase>
+</testsuite></testsuites>`);
+
+  const result = await parseJunitXmlResults([], undefined, [reports]);
+  assert.ok(result);
+  const [failed, skipped] = result.tests;
+  assert.equal(failed?.status, "FAILED");
+  assert.equal(failed?.failureMessage, "assert -1 >= 0\n +  where -1 = total([-1])");
+  assert.equal(failed?.stacktrace, "def test_negative():\n>   assert total([-1]) >= 0");
+  assert.equal(skipped?.status, "SKIPPED");
+  assert.deepEqual(result.failures.map((failure) => [failure.testName, failure.category]), [["test_negative", "ASSERTION"]]);
+});

@@ -49,6 +49,8 @@ export interface ExecutionTestResult {
   failureMessage?: string;
   stacktrace?: string;
   steps?: ExecutionStepResult[];
+  /** Planned catalog test this result belongs to, when it could be identified. */
+  catalogTestId?: string;
 }
 
 export interface ExecutionResult {
