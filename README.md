@@ -1,4 +1,6 @@
-# Test Automation Execution Platform
+# Test Automation Execution Platform (Qualnexa)
+
+> Estado actual, roadmap y arranque diario: [`CONTEXTO.md`](CONTEXTO.md) · Reglas del proyecto: [`CLAUDE.md`](CLAUDE.md) · Specs: [`openspec/specs/`](openspec/specs)
 
 Centralized platform for discovering, validating and executing automation projects.
 

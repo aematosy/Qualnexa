@@ -586,3 +586,30 @@ No diseñar soluciones específicas para una sola tecnología si el problema per
 Las particularidades deben quedar encapsuladas en adapters, parsers o configuración específica del framework.
 
 El núcleo debe seguir siendo genérico, extensible y consistente.
+
+---
+
+# 28. Inicio de sesión y continuidad
+
+Al empezar cada sesión, antes de cualquier tarea:
+
+1. leer `CONTEXTO.md` (estado actual, roadmap, entorno local, decisiones y bitácora);
+2. revisar `git status` y `git log --oneline -10`;
+3. revisar `npx openspec list` (changes en curso) y las specs relevantes en `openspec/specs/`.
+
+Al terminar cada cambio: actualizar `CONTEXTO.md` (estado, roadmap, limitaciones, decisiones y una entrada nueva en la bitácora con versión y fecha).
+
+---
+
+# 29. Flujo de trabajo con OpenSpec
+
+Todo cambio de comportamiento se gestiona con OpenSpec (`openspec/`, schema `spec-driven`):
+
+1. proponer el change (proposal, delta de specs, design, tasks) y esperar aprobación antes de implementar;
+2. implementar marcando las tareas en `tasks.md`;
+3. validar: `npx openspec validate --all --strict`, typecheck del backend, build del frontend y prueba E2E real;
+4. archivar el change para actualizar `openspec/specs/`.
+
+Los artefactos se escriben en español, manteniendo en inglés los encabezados estructurales y las palabras clave SHALL/MUST.
+
+`openspec/specs/` describe cómo se comporta el sistema hoy: no debe contradecir al código.

@@ -1,0 +1,122 @@
+# Qualnexa — Contexto de trabajo
+
+> Documento vivo y versionado. Se lee al **empezar cada sesión** y se actualiza al **terminar cada cambio**.
+> Reglas permanentes del proyecto: [`CLAUDE.md`](CLAUDE.md). Comportamiento acordado del sistema: [`openspec/specs/`](openspec/specs).
+
+**Última actualización:** 2026-12-05 · **Rama de trabajo:** `feat/execution-status-error-timeout`
+
+---
+
+## 1. Arranque diario
+
+```bash
+git status && git log --oneline -10      # dónde quedamos
+npx openspec list                        # changes en curso
+npx openspec list --specs                # capacidades especificadas
+npm install && npm --prefix backend install && npm --prefix frontend install   # si cambiaron dependencias
+find . -name '._*' -not -path './.git/*' -delete   # ver "Entorno local"
+npm run dev                              # backend :8080 + frontend :5173
+```
+
+Validaciones antes de cerrar un cambio:
+
+```bash
+npm --prefix backend run typecheck
+npm --prefix frontend run build
+npx openspec validate --all --strict
+```
+
+## 2. Cómo trabajamos (OpenSpec)
+
+Todo cambio de comportamiento pasa por OpenSpec (`openspec/`, schema `spec-driven`, artefactos en español con palabras clave SHALL/MUST en inglés):
+
+1. **Proponer** → `openspec-propose` (skill) o `npx openspec new change <nombre>`: `proposal.md`, delta de specs, `design.md`, `tasks.md`.
+2. **Implementar** → `openspec-apply-change`, marcando tareas `- [x]`.
+3. **Validar** → `npx openspec validate --all --strict` + typecheck/build + prueba E2E real.
+4. **Archivar** → `npx openspec archive <nombre> -y` (mueve el change a `changes/archive/` y actualiza `openspec/specs/`).
+5. **Actualizar este archivo** (estado, roadmap, bitácora) y hacer commit.
+
+Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.yaml` del change.
+
+## 3. Arquitectura (resumen)
+
+| Capa | Dónde | Notas |
+|---|---|---|
+| Frontend | `frontend/` React 19 + Vite + Tailwind | Casi todo en `App.tsx` + `components/`. Proxy `/api` → `127.0.0.1:8080`. Sidebar: solo Dashboard funciona. |
+| API | `backend/src/api/*-routes.ts` (Fastify + zod) | Auth en `server.ts` (en memoria). Rutas de proyectos/ejecuciones sin auth. |
+| Dominio | `backend/src/core/{project,inspection,execution}` | `ExecutionPlanner`, `ExecutionService`, `execution-outcome.ts` (clasificación de estados). |
+| Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Playwright, Pytest. Ejecución: Maven, Gradle, Custom Command. |
+| Proceso | `backend/src/infrastructure/process/node-process-executor.ts` | `spawn` sin shell, grupo de procesos, timeout y kill de árbol. |
+| Resultados | `backend/src/results/` | Solo JUnit XML (surefire/failsafe/Gradle). Artifacts → `backend/.data/artifacts/<jobId>`. |
+| Entorno | `backend/src/environment/` | Doctor, discovery y selección de JDK. |
+| Persistencia | `Map` en memoria | **Se pierde todo al reiniciar**, salvo artifacts en disco. |
+
+Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /api/executions/jobs` (202, background) → polling `GET /api/executions/jobs/:id` (1,2 s) → estado final + resultado + artifacts.
+
+## 4. Soporte de frameworks hoy
+
+| Framework | Discovery | Ejecución | Resultados |
+|---|---|---|---|
+| Serenity / Cucumber (Maven/Gradle) | Sí | Sí | JUnit XML |
+| Karate (Maven/Gradle) | Sí | Sí | JUnit XML |
+| Playwright | Sí | Solo vía Custom Command | No |
+| Pytest | Sí | Solo vía Custom Command | No |
+| Cypress | No | Solo vía Custom Command | No |
+| JUnit / TestNG / Selenium | Sin adapter propio | Si son Maven/Gradle | JUnit XML |
+| Custom Command | — | Sí | Solo si deja JUnit XML |
+
+## 5. Roadmap E2E (prioridad actual)
+
+Objetivo: Project → Execute → RUNNING → logs → resultado → persistencia.
+
+| # | Paso | Estado |
+|---|---|---|
+| 1 | Estados `ERROR`/`TIMEOUT`, `trigger`, ERROR vs FAILED | ✅ Hecho (commit `9aa0de4`) |
+| — | Selección automática de JDK por proyecto | ✅ Hecho (change archivado `2026-12-05-add-java-runtime-auto-selection`) |
+| 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ⏭️ Siguiente — proponer con OpenSpec |
+| 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?since=` | Pendiente |
+| 4 | `GET /api/executions?projectId=` (listado e histórico) | Pendiente |
+| 5 | Validar E2E con proyecto Maven real y Custom Command | Pendiente |
+| 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | Pendiente |
+
+## 6. Limitaciones conocidas
+
+- Persistencia solo en memoria (proyectos, planes, ejecuciones, preferencias, usuarios).
+- `parameters` del plan se aceptan pero no llegan al comando.
+- Logs: un string por stream, sin timestamps; el polling devuelve el job completo.
+- Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
+- El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
+- Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
+- Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
+- `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
+- No hay tests automatizados en el repo; las pruebas E2E se han hecho con scripts temporales contra el backend en un puerto de prueba.
+
+## 7. Entorno local (máquina de desarrollo)
+
+- **Disco externo exFAT** (`/Volumes/MASSACRE`): macOS crea archivos `._*`. Rompen git (`.git/objects/pack/._*.idx`) y binarios nativos (`bcrypt` carga `._bcrypt_lib.node`). Borrarlos tras cada `npm install`: `find . -name '._*' -not -path './.git/*' -delete` (en `.git` también si git da errores). `._*` está en `.git/info/exclude`.
+- **Java:** Temurin 17 (por defecto), Homebrew `openjdk@21` y `openjdk` 27. En la terminal, `usejava 21` / `usejava 17` y cambio automático al hacer `cd` según `.java-version`/`pom.xml`/Gradle (definido en `~/.zshrc`; copia previa en `~/.zshrc.bak-usejava-20261205`).
+- **Herramientas:** Node 25, Maven y Gradle de Homebrew.
+- **OpenSpec:** dependencia de desarrollo en la raíz (`npx openspec`), telemetría desactivada.
+- **Identidad git:** no hay configuración global; los commits se hacen con `git -c user.name=… -c user.email=…` usando el mismo autor que los commits recientes (`git log -1 --format='%an <%ae>'`).
+
+## 8. Decisiones tomadas
+
+| Fecha | Decisión |
+|---|---|
+| 2026-12-05 | `FAILED` solo con resultados parseados que muestran fallos; el resto de terminaciones anómalas son `ERROR`. |
+| 2026-12-05 | La JDK se decide al crear el plan (check `java-runtime`) y la ejecución usa exactamente esa. Orden: fijada → exacta → superior más cercana → por defecto. Nunca se toca el Java del sistema. |
+| 2026-12-05 | Se usa OpenSpec para todo cambio de comportamiento; este archivo resume estado y bitácora. |
+
+## 9. Bitácora (versionada)
+
+### 0.2.0 — 2026-12-05
+- OpenSpec inicializado (skills de Claude en `.claude/skills`), specs base: `execution-lifecycle`, `java-runtime-selection`.
+- Selección automática de JDK por proyecto; discovery con rutas estables de Homebrew y JDK por defecto real.
+- `CONTEXTO.md` y rutina de arranque diario en `CLAUDE.md`.
+
+### 0.1.1 — 2026-12-05
+- Estados `ERROR` y `TIMEOUT`, campo `trigger` (`MANUAL` desde la UI), clasificación en `execution-outcome.ts`, logs conservados si el proceso falla. Badges nuevos en la UI.
+- `CLAUDE.md` añadido al repo.
+
+### 0.1.0 — base clonada
+- Repo `aematosy/Qualnexa` en `9840950` (discovery multi-framework, ejecución Maven/Gradle/Custom Command, auth local/OAuth).
