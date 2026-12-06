@@ -39,3 +39,9 @@ test("outline examples link to their outline; repeated titles without feature st
   assert.equal(linker.link(reported("Login con datos", "Example #1.2"), candidates)?.id, "features/login.feature:20");
   assert.equal(linker.link(reported("serenity.Runner", "Login exitoso"), candidates), undefined);
 });
+
+test("examples planned row by row still link to their scenario", () => {
+  const rows = [17, 18].map((line) => ({ ...planned("features/registro.feature", 14, "Registro", "Ingresa los datos"), line, name: `Ingresa los datos · row ${line}` }));
+  assert.equal(linker.link(reported("Ingresa los datos", "Example #1.1"), rows)?.id, "features/registro.feature:14");
+  assert.equal(linker.link(reported("Registro", "Ingresa los datos"), rows)?.id, "features/registro.feature:14");
+});

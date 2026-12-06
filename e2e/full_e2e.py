@@ -2,7 +2,7 @@
 
 Usage:
   python3 -I e2e/full_e2e.py <base_url> [section,...]
-Sections: register, karate, serenity, playwright, pytest, config, lifecycle, read
+Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, read
 
 Projects (override with environment variables):
   QUALNEXA_E2E_KARATE    Karate_v2_demo checkout
@@ -214,6 +214,43 @@ if section("pytest"):
     check("class method node id -> PASSED 1", summary(job) == ("PASSED", 1, 1, 0, 0), summary(job))
     value, job = run("pytest-demo", {"type": "LABELS", "labels": ["@env"], "labelMatch": "ANY"}, "qa")
     check("env qa reaches the test -> PASSED 1", summary(job) == ("PASSED", 1, 1, 0, 0), summary(job))
+
+# --- Test explorer: source, Examples rows, report names ---------------------------
+if section("explorer"):
+    import io
+    import re
+    import urllib.parse
+    import zipfile
+
+    kid = projects["Karate_v2_demo"]["id"]
+    outline = "src/test/resources/features/api/data-driven.feature:7"
+    status, source = call("GET", f"/api/projects/{kid}/tests/source?" + urllib.parse.urlencode({"testId": outline}))
+    rows = [row["line"] for row in source["examples"][0]["rows"]] if status == 200 and source.get("examples") else []
+    check("Gherkin source with selectable Examples rows", status == 200 and source["language"] == "gherkin" and len(rows) == 2, source)
+
+    value, job = run("Karate_v2_demo", {"type": "TESTS", "testIds": [outline], "exampleLines": {outline: rows}}, "dev")
+    check("both Examples rows run once each, linked to the scenario", summary(job)[:3] == ("PASSED", 2, 2)
+          and {t["name"][:5] for t in job["result"]["tests"]} == {"[1.1:", "[1.2:"} and all(t.get("catalogTestId") == outline for t in job["result"]["tests"]),
+          (summary(job), job and job["command"]))
+    check("report bundle named project_ddmmyy_hhmm.zip", job["artifacts"] and re.match(r"^karate-v2-demo_\d{6}_\d{4}\.zip$", job["artifacts"][0]["name"]), job["artifacts"])
+
+    csv_status, csv_source = call("GET", f"/api/projects/{kid}/tests/source?" + urllib.parse.urlencode({"testId": "src/test/resources/features/api/csv-data-driven.feature:7"}))
+    check("CSV Examples previewed from the data file", csv_status == 200 and csv_source["examples"][0]["origin"] == "file" and csv_source["examples"][0]["rows"], csv_source.get("examples"))
+
+    pw = projects["playwright-demo"]
+    first = pw["testCatalog"]["containers"][0]["tests"][0]
+    status, code = call("GET", f"/api/projects/{pw['id']}/tests/source?" + urllib.parse.urlencode({"testId": first["id"]}))
+    check("Playwright source is the test() block", status == 200 and code["language"] == "typescript" and code["code"].lstrip().startswith("test("), code)
+
+    value, job = run("serenity-screenplay", {"type": "CONTAINER", "containerId": "src/test/resources/features/loginOpenCart.feature"}, "ci")
+    status, raw = call("GET", f"/api/executions/jobs/{job['id']}/artifacts/0/download")
+    names = zipfile.ZipFile(io.BytesIO(raw)).namelist() if status == 200 else []
+    outcomes = [n for n in names if n.endswith(".json") and len(n.rsplit("/", 1)[-1]) > 60]
+    check("Serenity report contains only this execution", len(outcomes) == 1, outcomes)
+
+    status, report = call("GET", "/api/analytics/reports?days=7&tzOffsetMinutes=0")
+    check("reports analytics: tests, clusters, slow tests, frameworks", status == 200 and report["kpis"]["testsExecuted"] > 0
+          and report["failureClusters"] and report["slowestTests"] and len(report["frameworks"]) == 4, report.get("kpis"))
 
 # --- Configurations -----------------------------------------------------------------
 if section("config"):

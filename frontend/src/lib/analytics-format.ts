@@ -158,3 +158,10 @@ export function niceTicks(
 
   return ticks;
 }
+
+/** Karate prefixes JUnit names with `[1:8]` / `[1.2:14]`; drop it for display. */
+export function displayTestName(
+  name: string,
+): string {
+  return name.replace(/^\[[\d.]+:\d+\]\s*/, "");
+}

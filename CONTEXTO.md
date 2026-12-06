@@ -131,8 +131,17 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-06 | Catálogo de Playwright con parser ligero propio (sin ejecutar `playwright --list` ni el compilador de TS): tests con título literal, id `ruta:línea`, etiquetas con `@` (título, `{ tag }`, describes); un test concreto se ejecuta por `ruta:línea` en vez de `--grep` por título. |
 | 2026-12-06 | Resultados por test enlazados con el catálogo (`catalogTestId`) mediante un `TestResultLinker` por framework (`results/catalog-links/`), buscando solo entre los tests del plan; sin correspondencia única no hay enlace (nunca se adivina). Entidades XML decodificadas con `htmlEntities`. |
 | 2026-12-06 | Dashboard de calidad calculado en el backend (`core/analytics`) a partir de las ejecuciones almacenadas, por día local del cliente (`tzOffsetMinutes`); tasas sobre ejecuciones terminadas no canceladas y `null` sin datos; gráficos SVG propios sin librerías nuevas, colores de estado reservados (`--status-*`) siempre con etiqueta/leyenda. |
+| 2026-12-06 | Filas de Examples: una ejecución planificada por fila con la línea de la fila y el id del scenario; los frameworks seleccionan por línea (Karate `feature:16:17`, Cucumber `path:line`). Reportes de framework en el directorio de la ejecución cuando el framework lo permite (Serenity `serenity.outputDirectory`). |
 
 ## 9. Bitácora (versionada)
+
+### 1.1.0 — 2026-12-06
+- Explorador de tests: cada test del árbol se despliega para ver su código (Gherkin resaltado con tags, Background y Examples; bloque `test(...)` de Playwright; función de Pytest). Endpoint `GET /api/projects/:id/tests/source?testId=`. Vocabulario por framework (Feature/Scenario, Spec/Test) en el árbol y en la página del proyecto.
+- "Prepare data": elegir filas de Examples y ejecutarlas (`exampleLines` en la selección `TESTS`); Karate agrupa líneas del mismo feature (`feature:16:17`); los resultados se enlazan al scenario. Examples de CSV: vista previa, se ejecutan juntos.
+- Serenity: reporte por ejecución (`-Dserenity.outputDirectory`) — antes el reporte agregaba ejecuciones anteriores (1 scenario ejecutado, 2 en el reporte).
+- ZIP de reporte nombrado `<proyecto>_<ddmmyy>_<hhmm>.zip`.
+- Reports rediseñado sobre `GET /api/analytics/reports`: filtros (periodo, proyecto, estados, búsqueda), KPIs de tests, tests por día, pass rate por framework, fallos agrupados por causa, tests más lentos, tabla ordenable con descarga del ZIP.
+- 95 tests de backend, 17 de frontend; E2E `e2e/full_e2e.py` 71/71 en backend limpio. Change archivado `2026-12-06-add-test-explorer-and-reports`; nueva spec `test-explorer`.
 
 ### 1.0.2 — 2026-12-06
 - E2E completo versionado en `e2e/full_e2e.py` (ver `e2e/README.md`): 64 comprobaciones sobre Karate, Serenity, Playwright, Pytest, configuraciones (JDK fijado, Custom Command, variables, timeout, ejecutable inexistente), cancelación, logs, histórico, dashboard y persistencia. Resultado en backend limpio: 64/64 OK.

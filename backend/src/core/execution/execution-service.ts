@@ -509,6 +509,12 @@ export class ExecutionService {
           ),
 
           project.buildTools[0]?.type,
+
+          {
+            reportsDirectory,
+            projectName: project.name,
+            startedAt: new Date(startedAt),
+          },
         ).catch(
           () => [],
         );

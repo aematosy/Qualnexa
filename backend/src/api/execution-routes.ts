@@ -98,6 +98,15 @@ const selectionSchema =
             z.string(),
           )
             .min(1),
+
+        exampleLines:
+          z.record(
+            z.string(),
+            z.array(
+              z.number().int().positive(),
+            ).min(1),
+          )
+            .optional(),
       }),
 
       z.object({

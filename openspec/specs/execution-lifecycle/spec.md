@@ -152,6 +152,11 @@ El sistema SHALL recolectar al terminar los artifacts conocidos del framework de
 - **WHEN** el usuario descarga un artifact listado en una Execution terminada
 - **THEN** el sistema devuelve el archivo como adjunto, o `404` si ya no existe en disco
 
+#### Scenario: Nombre del reporte comprimido
+
+- **WHEN** una ejecución de `Karate_v2_demo` iniciada el 6/12/2026 a las 14:47 genera varios archivos HTML de reporte
+- **THEN** se agrupan en `karate-v2-demo_061226_1447.zip`, que se descarga con ese nombre
+
 ### Requirement: Persistencia de ejecuciones
 
 Cada Execution SHALL guardarse en almacenamiento persistente al crearse y en cada cambio de estado, incluido el estado final con su exit code, resultado normalizado, artifacts y error. Sus entradas de log MUST guardarse a intervalos de pocos segundos mientras está `RUNNING` y completas al terminar. Una Execution terminada y su log MUST poder consultarse después de reiniciar el backend, con la misma información que antes del reinicio.

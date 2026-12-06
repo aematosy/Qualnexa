@@ -65,6 +65,10 @@ import {
 } from "./components/dashboard/DashboardView";
 
 import {
+  ReportsView,
+} from "./components/reports/ReportsView";
+
+import {
   HistorySection,
 } from "./components/HistorySection";
 import {
@@ -268,8 +272,8 @@ function App() {
   const [jobHistory, setJobHistory] = useState<ExecutionJob[]>([]);
   // Bumped when an execution dialog closes so the History section reloads.
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-  const [jobHistoryLoading, setJobHistoryLoading] = useState(false);
-  const [jobHistoryError, setJobHistoryError] = useState<string | null>(null);
+  const [, setJobHistoryLoading] = useState(false);
+  const [, setJobHistoryError] = useState<string | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -1027,15 +1031,15 @@ function App() {
 
     if (activeSection === "REPORTS") {
       return (
-        <ReportsSection
-          loading={jobHistoryLoading}
-          error={jobHistoryError}
-          jobs={jobHistory}
+        <ReportsView
           onViewReport={(jobId) => {
+            // The report detail reads from the job list; make sure it has this run.
+            void loadExecutionJobs({ silent: true });
             setReportOrigin({ type: "REPORTS" });
             setSelectedReportJobId(jobId);
             setActiveSection("REPORT_DETAIL");
             navigateToReport(jobId);
+            window.scrollTo({ top: 0 });
           }}
         />
       );
@@ -1515,21 +1519,6 @@ function MetadataField({ label, value, copyable = false }: { label: string; valu
   );
 }
 
-function ResponsiveReportCell({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "success" | "danger" }) {
-  const toneClass = tone === "success"
-    ? "text-[var(--badge-green-text)]"
-    : tone === "danger"
-      ? "text-[var(--badge-red-text)]"
-      : "text-[var(--text-secondary)]";
-
-  return (
-    <div className="flex items-center justify-between xl:block">
-      <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)] xl:hidden">{label}</span>
-      <span className={`text-[12px] ${toneClass}`}>{value}</span>
-    </div>
-  );
-}
-
 function MetricCard({ title, value, detail, icon, tone = "neutral" }: { title: string; value: string; detail: string; icon: React.ReactNode; tone?: "neutral" | "accent" | "success" | "danger" | "warning" }) {
   const toneStyles = tone === "accent"
     ? "border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/65"
@@ -1837,190 +1826,6 @@ function EnvironmentsSection({ loading, error, report, projects, onRefresh }: { 
   );
 }
 
-
-function ReportsSection({ loading, error, jobs, onViewReport }: { loading: boolean; error: string | null; jobs: ExecutionJob[]; onViewReport: (jobId: string) => void }) {
-  const reportableJobs = jobs.filter((job) => job.result || job.artifacts.length > 0);
-  const totalRuns = reportableJobs.length;
-  const totalTests = reportableJobs.reduce((total, job) => total + (job.result?.total ?? 0), 0);
-  const totalPassed = reportableJobs.reduce((total, job) => total + (job.result?.passed ?? 0), 0);
-  const totalFailed = reportableJobs.reduce((total, job) => total + (job.result?.failed ?? 0), 0);
-  const totalSkipped = reportableJobs.reduce((total, job) => total + (job.result?.skipped ?? 0), 0);
-  const totalArtifacts = reportableJobs.reduce((total, job) => total + job.artifacts.length, 0);
-  const passRate = totalTests > 0 ? ((totalPassed / totalTests) * 100).toFixed(1) : "0.0";
-  const trend = buildResultTrend(reportableJobs);
-  const failures = reportableJobs.flatMap((job) => job.result?.failures.map((failure) => ({ ...failure, jobId: job.id, projectName: job.projectName })) ?? []);
-  const failureGroups = groupFailures(failures);
-  const slowestTests = reportableJobs
-    .flatMap((job) => job.result?.tests.map((test) => ({ ...test, jobId: job.id, projectName: job.projectName })) ?? [])
-    .filter((test) => typeof test.durationMs === "number")
-    .sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))
-    .slice(0, 5);
-
-  return (
-    <>
-      <section className="mb-8 flex items-end justify-between gap-4">
-        <div>
-          <h2 className="text-[28px] font-semibold tracking-tight">Reports</h2>
-          <p className="mt-1.5 text-[13px] text-[var(--text-tertiary)]">Review execution outcomes, trends, failures and generated artifacts.</p>
-        </div>
-      </section>
-
-      {error && <InlineAlert title="Reports unavailable" message={error} />}
-
-      <section className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard title="Total Runs" value={String(totalRuns)} detail="Reportable executions" icon={<Activity size={18} />} tone="neutral" />
-        <MetricCard title="Pass Rate" value={`${passRate}%`} detail="Across filtered tests" icon={<CheckCircle2 size={18} />} tone="accent" />
-        <MetricCard title="Failed Tests" value={String(totalFailed)} detail="Require attention" icon={<TriangleAlert size={18} />} tone="danger" />
-        <MetricCard title="Artifacts" value={String(totalArtifacts)} detail="Available evidence files" icon={<Boxes size={18} />} tone="success" />
-      </section>
-
-      <section className="mb-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="glass-panel rounded-[22px] border border-[var(--hairline)] p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)]">
-          <div className="mb-4 border-b border-[var(--hairline)] pb-4">
-            <h3 className="text-[15px] font-semibold tracking-tight">Result Trend</h3>
-            <p className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">Passed, failed and skipped results over time.</p>
-          </div>
-          <div className="space-y-3">
-            {trend.length === 0 ? (
-              <div className="text-[12.5px] text-[var(--text-quaternary)]">No trend data available yet.</div>
-            ) : trend.map((item) => (
-              <div key={item.label}>
-                <div className="mb-1 flex items-center justify-between text-[12px] text-[var(--text-quaternary)]">
-                  <span>{item.label}</span>
-                  <span>{item.total} tests</span>
-                </div>
-                <div className="flex h-3 overflow-hidden rounded-full bg-[var(--fill-quinary)]">
-                  <div className="bg-[#34c759]" style={{ width: `${item.total > 0 ? (item.passed / item.total) * 100 : 0}%` }} />
-                  <div className="bg-[#ff3b30]" style={{ width: `${item.total > 0 ? (item.failed / item.total) * 100 : 0}%` }} />
-                  <div className="bg-[#ffcc00]" style={{ width: `${item.total > 0 ? (item.skipped / item.total) * 100 : 0}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="glass-panel rounded-[22px] border border-[var(--hairline)] p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)]">
-          <div className="mb-4 border-b border-[var(--hairline)] pb-4">
-            <h3 className="text-[15px] font-semibold tracking-tight">Result Distribution</h3>
-            <p className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">Global distribution within the current report set.</p>
-          </div>
-          <div className="space-y-3 text-[13px]">
-            <DistributionRow label="Passed" value={totalPassed} total={totalTests} tone="bg-[#34c759]" />
-            <DistributionRow label="Failed" value={totalFailed} total={totalTests} tone="bg-[#ff3b30]" />
-            <DistributionRow label="Skipped" value={totalSkipped} total={totalTests} tone="bg-[#ffcc00]" />
-          </div>
-        </div>
-      </section>
-
-      <section className="mb-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="glass-panel overflow-hidden rounded-[22px] border border-[var(--hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)]">
-          <div className="border-b border-[var(--hairline)] px-6 py-5">
-            <h3 className="text-[15px] font-semibold tracking-tight">Execution Reports</h3>
-            <p className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">Operational table of execution outcomes and evidence.</p>
-          </div>
-
-          {loading ? (
-            <div className="px-6 py-10 text-center text-[13px] text-[var(--text-quaternary)]">Loading reports...</div>
-          ) : reportableJobs.length === 0 ? (
-            <div className="px-6 py-14 text-center">
-              <Activity size={28} className="mx-auto text-[var(--text-quinary)]" />
-              <div className="mt-3 text-[14px] font-medium">No reports available</div>
-              <div className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">Completed executions with results or artifacts will appear here.</div>
-            </div>
-          ) : (
-            <div>
-              <div className="hidden grid-cols-[90px_minmax(0,1.3fr)_120px_120px_70px_70px_80px_90px_120px_120px] items-center gap-3 border-b border-[var(--hairline)] bg-[var(--fill-quinary)]/60 px-6 py-3 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)] xl:grid">
-                <div>Run</div>
-                <div>Project</div>
-                <div>Environment</div>
-                <div>Status</div>
-                <div>Tests</div>
-                <div>Passed</div>
-                <div>Failed</div>
-                <div>Duration</div>
-                <div>Date</div>
-                <div>Action</div>
-              </div>
-              <div className="divide-y divide-[var(--hairline)]">
-                {reportableJobs.map((job, index) => (
-                  <button
-                    key={job.id}
-                    type="button"
-                    onClick={() => onViewReport(job.id)}
-                    className="group grid w-full cursor-pointer grid-cols-1 gap-4 px-6 py-5 text-left transition duration-150 hover:bg-[var(--fill-quinary)] focus-visible:bg-[var(--fill-quinary)] xl:grid-cols-[90px_minmax(0,1.3fr)_120px_120px_70px_70px_80px_90px_120px_120px] xl:items-center xl:hover:shadow-[inset_0_0_0_1px_var(--accent-soft-border)] xl:focus-visible:shadow-[inset_0_0_0_1px_var(--accent-soft-border)]"
-                    aria-label={`View report for ${job.projectName} run ${reportableJobs.length - index}`}
-                  >
-                    <div className="flex items-center justify-between xl:block">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)] xl:hidden">Run</span>
-                      <span className="text-[12px] font-semibold text-[var(--text-secondary)]">#{reportableJobs.length - index}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center justify-between gap-3 xl:block">
-                        <div className="truncate text-[13px] font-semibold text-[var(--text-primary)]">{job.projectName}</div>
-                        <ChevronRight size={16} className="shrink-0 text-[var(--text-quaternary)] transition group-hover:translate-x-0.5 group-hover:text-[var(--accent-strong)] group-focus-visible:translate-x-0.5 group-focus-visible:text-[var(--accent-strong)] xl:hidden" />
-                      </div>
-                      <div className="mt-1 truncate text-[11.5px] text-[var(--text-quaternary)]">{job.frameworks.join(", ") || "Custom command"}</div>
-                    </div>
-                    <ResponsiveReportCell label="Environment" value={job.environment ?? "Default"} />
-                    <div className="flex items-center justify-between xl:block">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)] xl:hidden">Status</span>
-                      <JobStatusPill status={job.status} />
-                    </div>
-                    <ResponsiveReportCell label="Tests" value={String(job.result?.total ?? 0)} />
-                    <ResponsiveReportCell label="Passed" value={String(job.result?.passed ?? 0)} tone="success" />
-                    <ResponsiveReportCell label="Failed" value={String(job.result?.failed ?? 0)} tone="danger" />
-                    <ResponsiveReportCell label="Duration" value={job.durationMs !== undefined ? `${(job.durationMs / 1000).toFixed(1)}s` : "—"} />
-                    <ResponsiveReportCell label="Date" value={job.finishedAt ? formatDateTime(job.finishedAt) : "Pending"} />
-                    <div className="flex items-center justify-between xl:justify-end">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)] xl:hidden">Action</span>
-                      <span className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-[11.5px] font-medium text-[var(--text-primary)] transition group-hover:border-[var(--accent-soft-border)] group-hover:bg-[var(--accent-soft-surface)] group-hover:text-[var(--accent-strong)] group-focus-visible:border-[var(--accent-soft-border)] group-focus-visible:bg-[var(--accent-soft-surface)] group-focus-visible:text-[var(--accent-strong)]">
-                        View Report
-                        <ChevronRight size={13} className="transition group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" />
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-6">
-          <div className="glass-panel rounded-[22px] border border-[var(--hairline)] p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)]">
-            <h3 className="text-[15px] font-semibold tracking-tight">Failure Analysis</h3>
-            <div className="mt-4 space-y-3">
-              {failureGroups.length === 0 ? (
-                <div className="text-[12.5px] text-[var(--text-quaternary)]">No failure groups available.</div>
-              ) : failureGroups.map((group) => (
-                <div key={group.key} className="rounded-[16px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3">
-                  <div className="text-[13px] font-semibold text-[var(--text-primary)]">{group.label}</div>
-                  <div className="mt-1 text-[12px] text-[var(--badge-red-text)]">{group.count} test(s)</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="glass-dark rounded-[22px] border p-6 shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
-            <h3 className="text-[14px] font-semibold tracking-tight">Slowest Tests</h3>
-            <div className="mt-4 space-y-3 text-[12.5px] text-[var(--info-panel-muted)]">
-              {slowestTests.length === 0 ? (
-                <div>No timing data available yet.</div>
-              ) : slowestTests.map((test) => (
-                <div key={`${test.jobId}-${test.id}`} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="truncate text-[var(--info-panel-text)]">{test.name}</div>
-                    <div className="truncate text-[11.5px]">{test.projectName} · {test.suite}</div>
-                  </div>
-                  <div className="shrink-0 font-semibold text-[var(--info-panel-text)]">{formatDuration(test.durationMs)}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-    </>
-  );
-}
 
 function ReportDetailSection({ job, origin, project, onBack, onBackToProject }: { job: ExecutionJob | null; origin: ReportOrigin; project: ProjectManifest | null; onBack: () => void; onBackToProject: () => void }) {
   const [expandedTests, setExpandedTests] = useState<string[]>([]);
@@ -2334,48 +2139,6 @@ function formatDuration(value?: number) {
   }
 
   return `${(value / 1000).toFixed(1)}s`;
-}
-
-function buildResultTrend(jobs: ExecutionJob[]) {
-  const grouped = new Map<string, { label: string; passed: number; failed: number; skipped: number; total: number }>();
-
-  for (const job of jobs) {
-    const referenceDate = job.finishedAt ?? job.startedAt;
-    if (!referenceDate || !job.result) {
-      continue;
-    }
-
-    const label = new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-    }).format(new Date(referenceDate));
-
-    const current = grouped.get(label) ?? { label, passed: 0, failed: 0, skipped: 0, total: 0 };
-    current.passed += job.result.passed;
-    current.failed += job.result.failed;
-    current.skipped += job.result.skipped;
-    current.total += job.result.total;
-    grouped.set(label, current);
-  }
-
-  return [...grouped.values()].slice(-7);
-}
-
-function groupFailures(failures: Array<{ category: string; message: string }>) {
-  const grouped = new Map<string, { key: string; label: string; count: number }>();
-
-  for (const failure of failures) {
-    const key = `${failure.category}:${failure.message}`;
-    const current = grouped.get(key) ?? {
-      key,
-      label: failure.message.length > 64 ? `${failure.message.slice(0, 61)}...` : failure.message,
-      count: 0,
-    };
-    current.count += 1;
-    grouped.set(key, current);
-  }
-
-  return [...grouped.values()].sort((a, b) => b.count - a.count).slice(0, 5);
 }
 
 function DistributionRow({ label, value, total, tone }: { label: string; value: number; total: number; tone: string }) {

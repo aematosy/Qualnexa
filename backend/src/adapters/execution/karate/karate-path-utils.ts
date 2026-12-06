@@ -49,11 +49,43 @@ export function buildKarateOptions(
 
   if (options.paths && options.paths.length > 0) {
     tokens.push(
-      ...options.paths,
+      ...mergeFeatureLines(
+        options.paths,
+      ),
     );
   }
 
   return tokens.length > 0
     ? tokens.join(" ")
     : undefined;
+}
+
+/**
+ * One path per feature with every selected line (`x.feature:16:17`): Karate
+ * keeps only one of several paths to the same feature, so two Examples rows
+ * given as separate paths would run the same row twice.
+ */
+export function mergeFeatureLines(
+  paths: string[],
+): string[] {
+
+  const merged = new Map<string, number[] | null>();
+
+  for (const path of paths) {
+    const match = /^(.*?\.feature)((?::\d+)*)$/.exec(path);
+    const base = match?.[1] ?? path;
+    const lines = (match?.[2] ?? "").split(":").filter(Boolean).map(Number);
+    const current = merged.get(base);
+
+    // A whole feature (no lines) wins over specific lines.
+    if (current === null || (current !== undefined && lines.length === 0)) {
+      merged.set(base, null);
+    } else if (lines.length === 0) {
+      merged.set(base, null);
+    } else {
+      merged.set(base, [...new Set([...(current ?? []), ...lines])]);
+    }
+  }
+
+  return [...merged.entries()].map(([base, lines]) => (lines && lines.length > 0 ? `${base}:${lines.join(":")}` : base));
 }

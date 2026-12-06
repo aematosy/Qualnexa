@@ -138,6 +138,10 @@ import {
 } from "./results/catalog-links/cucumber-result-linker.js";
 
 import {
+  testSourceRoutes,
+} from "./api/test-source-routes.js";
+
+import {
   analyticsRoutes,
 } from "./api/analytics-routes.js";
 
@@ -685,6 +689,10 @@ await settingsRoutes(
 );
 
 await analyticsRoutes(
+  app,
+);
+
+await testSourceRoutes(
   app,
 );
 

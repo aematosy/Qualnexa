@@ -23,8 +23,39 @@ const MAX_ARTIFACT_FILES = 500;
 
 const MIN_HTML_FILES_FOR_ZIP = 2;
 
-const REPORT_ZIP_NAME =
-  "reports.zip";
+/** `Karate demo` + 2026-12-06 14:30 → `karate-demo_061226_1430.zip` (local time). */
+export function reportZipName(
+  projectName: string,
+  at: Date,
+): string {
+
+  const slug =
+    projectName
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "reports";
+
+  const two = (value: number) => String(value).padStart(2, "0");
+
+  return `${slug}_${two(at.getDate())}${two(at.getMonth() + 1)}${two(at.getFullYear() % 100)}_${two(at.getHours())}${two(at.getMinutes())}.zip`;
+}
+
+export interface HarvestOptions {
+  /** The execution's own reports directory (framework reports written there win). */
+  reportsDirectory?: string | undefined;
+  /** Used to name the zipped bundle. */
+  projectName?: string | undefined;
+  startedAt?: Date | undefined;
+}
+
+/** Report folders Qualnexa asked the framework to write in the execution's reports directory. */
+function executionReportSources(
+  frameworkId: string,
+): string[] {
+  return frameworkId === "serenity" ? ["serenity"] : [];
+}
 
 function patternsForFramework(
   frameworkId: string,
@@ -204,29 +235,40 @@ export async function harvestArtifacts(
   destinationRoot: string,
   frameworkIds: string[],
   buildToolType?: string,
+  options: HarvestOptions = {},
 ): Promise<ExecutionArtifact[]> {
 
-  const patterns = [
-    ...new Set(
-      frameworkIds.flatMap(
-        (frameworkId) =>
-          patternsForFramework(
-            frameworkId,
-            buildToolType,
-          ),
-      ),
-    ),
-  ];
+  // Per framework: its report in the execution's reports directory when it
+  // was written there, otherwise its usual folders in the project.
+  const sources: { source: string; destination: string }[] = [];
+
+  for (const frameworkId of new Set(frameworkIds)) {
+    const own =
+      options.reportsDirectory
+        ? executionReportSources(frameworkId)
+            .map((folder) => ({ source: join(options.reportsDirectory as string, folder), destination: folder }))
+        : [];
+
+    const present = [];
+
+    for (const candidate of own) {
+      if (await pathExists(candidate.source)) {
+        present.push(candidate);
+      }
+    }
+
+    sources.push(
+      ...(present.length > 0
+        ? present
+        : patternsForFramework(frameworkId, buildToolType)
+            .map((pattern) => ({ source: join(workspaceRoot, pattern), destination: pattern }))),
+    );
+  }
 
   const collectedFiles:
     ExecutionArtifact[] = [];
 
-  for (const pattern of patterns) {
-    const sourcePath =
-      join(
-        workspaceRoot,
-        pattern,
-      );
+  for (const { source: sourcePath, destination: pattern } of sources) {
 
     if (!(await pathExists(sourcePath))) {
       continue;
@@ -271,6 +313,10 @@ export async function harvestArtifacts(
     const bundle =
       await bundleReportsAsZip(
         destinationRoot,
+        reportZipName(
+          options.projectName ?? "reports",
+          options.startedAt ?? new Date(),
+        ),
       );
 
     if (bundle) {
@@ -288,6 +334,7 @@ export async function harvestArtifacts(
 
 async function bundleReportsAsZip(
   destinationRoot: string,
+  zipName: string,
 ): Promise<ExecutionArtifact | undefined> {
 
   const temporaryZipPath =
@@ -296,7 +343,7 @@ async function bundleReportsAsZip(
   const finalZipPath =
     join(
       destinationRoot,
-      REPORT_ZIP_NAME,
+      zipName,
     );
 
   try {
@@ -314,10 +361,10 @@ async function bundleReportsAsZip(
       await stat(finalZipPath);
 
     return {
-      name: REPORT_ZIP_NAME,
+      name: zipName,
 
       relativePath:
-        REPORT_ZIP_NAME,
+        zipName,
 
       sizeBytes:
         stats.size,

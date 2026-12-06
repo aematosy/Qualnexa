@@ -2,11 +2,25 @@ import type {
   TestResultLinker,
 } from "../../core/execution/contracts.js";
 
+import type {
+  SelectedTest,
+} from "../../core/execution/model.js";
+
 import {
   unique,
 } from "../../core/execution/result-linking.js";
 
 const EXAMPLE = /^Example #\d+(?:\.\d+)*$/;
+
+/** Planned Examples rows carry ` · row N` after the scenario title. */
+function title(candidate: SelectedTest): string {
+  return candidate.name.replace(/ · row \d+$/, "").trim();
+}
+
+/** One test, even when it was planned once per Examples row. */
+function sameTest(candidates: SelectedTest[]): SelectedTest | undefined {
+  return unique([...new Map(candidates.map((candidate) => [candidate.id, candidate])).values()]);
+}
 
 /**
  * Cucumber (and Serenity BDD on top of it) reports the feature title as
@@ -25,14 +39,14 @@ export class CucumberResultLinker implements TestResultLinker {
     const suite = result.suite.trim();
 
     if (EXAMPLE.test(name)) {
-      return unique(candidates.filter((candidate) => candidate.name.trim() === suite));
+      return sameTest(candidates.filter((candidate) => title(candidate) === suite));
     }
 
-    const byTitle = candidates.filter((candidate) => candidate.name.trim() === name);
+    const byTitle = candidates.filter((candidate) => title(candidate) === name);
 
     return (
-      unique(byTitle.filter((candidate) => candidate.containerName.trim() === suite)) ??
-      unique(byTitle)
+      sameTest(byTitle.filter((candidate) => candidate.containerName.trim() === suite)) ??
+      sameTest(byTitle)
     );
   }
 }

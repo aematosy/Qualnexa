@@ -9,6 +9,7 @@ import type {
 import type {
   BuildInvocation,
   ExecutionPlan,
+  InvocationContext,
 } from "../../../core/execution/model.js";
 
 import type {
@@ -21,6 +22,7 @@ import {
 
 import {
   resolveFrameworkEnvironmentProperty,
+  resolveFrameworkReportProperties,
   resolveFrameworkTagStrategy,
 } from "../shared/framework-tag-strategy.js";
 
@@ -84,6 +86,7 @@ implements ExecutionRecipeProvider {
   async createInvocation(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    context?: InvocationContext,
   ): Promise<BuildInvocation> {
 
     const properties:
@@ -96,6 +99,16 @@ implements ExecutionRecipeProvider {
       project.frameworks.map(
         (framework) => framework.id,
       );
+
+    if (context) {
+      Object.assign(
+        properties,
+        resolveFrameworkReportProperties(
+          frameworkIds,
+          context.reportsDirectory,
+        ),
+      );
+    }
 
     if (plan.environment) {
       properties[

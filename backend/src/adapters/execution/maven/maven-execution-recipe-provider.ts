@@ -9,6 +9,7 @@ import type {
 import type {
   BuildInvocation,
   ExecutionPlan,
+  InvocationContext,
 } from "../../../core/execution/model.js";
 
 import type {
@@ -21,6 +22,7 @@ import {
 
 import {
   resolveFrameworkEnvironmentProperty,
+  resolveFrameworkReportProperties,
   resolveFrameworkTagStrategy,
 } from "../shared/framework-tag-strategy.js";
 
@@ -92,6 +94,7 @@ implements ExecutionRecipeProvider {
   async createInvocation(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    context?: InvocationContext,
   ): Promise<BuildInvocation> {
 
     const mavenProfiles =
@@ -133,6 +136,16 @@ implements ExecutionRecipeProvider {
         mavenProfiles,
         "labels",
       );
+
+    if (context) {
+      Object.assign(
+        properties,
+        resolveFrameworkReportProperties(
+          frameworkIds,
+          context.reportsDirectory,
+        ),
+      );
+    }
 
     if (plan.environment) {
       const targets =

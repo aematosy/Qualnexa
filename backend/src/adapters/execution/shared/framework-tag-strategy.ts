@@ -1,3 +1,7 @@
+import {
+  join,
+} from "node:path";
+
 export interface FrameworkTagStrategy {
   propertyName: string;
   formatValue: (expression: string) => string;
@@ -49,4 +53,24 @@ export function resolveFrameworkEnvironmentProperty(
   }
 
   return undefined;
+}
+
+/**
+ * Properties that send a framework's own report to the execution's reports
+ * directory, so it only contains this execution (Serenity aggregates every
+ * result left in its output directory, old runs included).
+ */
+export function resolveFrameworkReportProperties(
+  frameworkIds: string[],
+  reportsDirectory: string,
+): Record<string, string> {
+
+  if (frameworkIds.includes("serenity")) {
+    return {
+      "serenity.outputDirectory":
+        join(reportsDirectory, "serenity"),
+    };
+  }
+
+  return {};
 }

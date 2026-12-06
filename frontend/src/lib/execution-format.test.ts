@@ -27,3 +27,10 @@ test("formats durations compactly", () => {
   assert.equal(formatDuration(125_000), "2m 5s");
   assert.equal(formatDuration(120_000), "2m");
 });
+
+test("selected Examples rows are described", () => {
+  assert.equal(
+    describeSelection({ type: "TESTS", testIds: ["features/data.feature:8"], exampleLines: { "features/data.feature:8": [14, 15] } }),
+    "data.feature:8 · 2 example rows",
+  );
+});

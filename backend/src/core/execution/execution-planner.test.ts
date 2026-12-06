@@ -53,3 +53,16 @@ test("a mix warns, and selections without skipped tests have no check", () => {
   assert.equal(skippedCheck({ type: "LABELS", labels: ["@api"], labelMatch: "ANY" }).check?.status, "WARNING");
   assert.equal(skippedCheck({ type: "CONTAINER", containerId: "auth.feature" }).check, undefined);
 });
+
+test("chosen Examples rows become one planned run each, keeping the scenario id", () => {
+  const plan = planner.createPlan(project, {
+    projectId: "k",
+    selection: { type: "TESTS", testIds: ["auth.feature:8"], exampleLines: { "auth.feature:8": [15, 14, 14, 3] } },
+  });
+
+  assert.deepEqual(plan.selectedTests.map((test) => [test.id, test.line, test.name]), [
+    ["auth.feature:8", 14, "Token · row 14"],
+    ["auth.feature:8", 15, "Token · row 15"],
+  ]);
+  assert.equal(plan.testCount, 2);
+});

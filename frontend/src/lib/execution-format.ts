@@ -25,9 +25,16 @@ export function describeSelection(
       return fileName(selection.containerId);
 
     case "TESTS":
-      return selection.testIds.length === 1
-        ? fileName(selection.testIds[0] as string)
-        : `${selection.testIds.length} tests`;
+      {
+        const base =
+          selection.testIds.length === 1
+            ? fileName(selection.testIds[0] as string)
+            : `${selection.testIds.length} tests`;
+        const rows =
+          Object.values(selection.exampleLines ?? {}).reduce((sum, lines) => sum + lines.length, 0);
+
+        return rows > 0 ? `${base} · ${rows} example row${rows === 1 ? "" : "s"}` : base;
+      }
 
     case "LABELS": {
       const labels =

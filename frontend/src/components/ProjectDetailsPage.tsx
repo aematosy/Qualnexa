@@ -50,6 +50,11 @@ type ProjectTab = "OVERVIEW" | "RUNS";
 
 export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onBack, onExecute, onOpenReport }: Props) {
   const [activeTab, setActiveTab] = useState<ProjectTab>(initialTab);
+  // Words of the project's framework: Feature/Scenario, Spec/Test, File/Test…
+  const vocabulary = project.frameworks[0]?.vocabulary ?? { container: "Container", test: "Test", label: "Label" };
+  const containerWord = vocabulary.container.toLowerCase();
+  const testWord = vocabulary.test.toLowerCase();
+  const countOf = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [environmentFilter, setEnvironmentFilter] = useState<string>("ALL");
@@ -169,13 +174,13 @@ export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onB
         <section className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <MetricTile
             icon={<TestTube2 size={18} />}
-            label="Features"
+            label={`${vocabulary.container}s`}
             value={String(project.testCatalog.containers.length)}
             accent="text-[#0a84ff]"
           />
           <MetricTile
             icon={<Play size={18} />}
-            label="Scenarios"
+            label={`${vocabulary.test}s`}
             value={String(project.testCatalog.testCount)}
             accent="text-[#34c759]"
           />
@@ -278,14 +283,14 @@ export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onB
                 <div>
                   <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
                     <TestTube2 size={18} className="text-[var(--accent-strong)]" />
-                    Features & scenarios
+                    {vocabulary.container}s & {testWord}s
                   </div>
                   <p className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">
-                    Explore the discovered test tree and run the full project, a feature, a scenario or a tag.
+                    Explore the discovered test tree, open any {testWord} to read it, and run the full project, a {containerWord}, a {testWord} or a tag.
                   </p>
                 </div>
                 <div className="rounded-full bg-[var(--fill-quinary)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-                  {project.testCatalog.containers.length} features · {project.testCatalog.testCount} scenarios
+                  {countOf(project.testCatalog.containers.length, containerWord)} · {countOf(project.testCatalog.testCount, testWord)}
                 </div>
               </div>
 

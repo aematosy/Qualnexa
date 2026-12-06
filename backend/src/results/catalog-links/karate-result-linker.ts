@@ -2,6 +2,10 @@ import type {
   TestResultLinker,
 } from "../../core/execution/contracts.js";
 
+import type {
+  SelectedTest,
+} from "../../core/execution/model.js";
+
 import {
   unique,
 } from "../../core/execution/result-linking.js";
@@ -12,14 +16,34 @@ import {
 
 const FEATURE = /^\[([^\]]+)\]/;
 
-function closestAbove<T extends { line?: number | undefined }>(
-  candidates: readonly T[],
-  line: number,
-): T | undefined {
-  return candidates
-    .filter((candidate) => candidate.line !== undefined && candidate.line < line)
-    .sort((left, right) => (right.line ?? 0) - (left.line ?? 0))[0];
+/** The scenario's own line: catalog ids are `path:line`, even when a run targets an Examples row. */
+function scenarioLine(candidate: SelectedTest): number | undefined {
+  const fromId = /:(\d+)$/.exec(candidate.id)?.[1];
+  return fromId ? Number(fromId) : candidate.line;
 }
+
+/** Planned Examples rows carry ` · row N` after the scenario title. */
+function title(candidate: SelectedTest): string {
+  return candidate.name.replace(/ · row \d+$/, "").trim();
+}
+
+/** One test, even when it was planned once per Examples row. */
+function sameTest(candidates: SelectedTest[]): SelectedTest | undefined {
+  return unique([...new Map(candidates.map((candidate) => [candidate.id, candidate])).values()]);
+}
+
+function closestAbove(
+  candidates: readonly SelectedTest[],
+  line: number,
+): SelectedTest | undefined {
+  return sameTest(
+    candidates
+      .filter((candidate) => (scenarioLine(candidate) ?? Infinity) < line)
+      .sort((left, right) => (scenarioLine(right) ?? 0) - (scenarioLine(left) ?? 0))
+      .filter((candidate, _, sorted) => scenarioLine(candidate) === scenarioLine(sorted[0] as SelectedTest)),
+  );
+}
+
 const SCENARIO = /^\[[\d.]+:(\d+)\]\s*(.*)$/s;
 
 /**
@@ -50,12 +74,12 @@ export class KarateResultLinker implements TestResultLinker {
       );
 
     const line = scenario ? Number(scenario[1]) : undefined;
-    const title = (scenario?.[2] ?? result.name).trim();
+    const scenarioTitle = (scenario?.[2] ?? result.name).trim();
     const isExample = /^\[\d+\.\d+:/.test(result.name);
 
     return (
-      unique(inFeature.filter((candidate) => candidate.line === line)) ??
-      unique(inFeature.filter((candidate) => candidate.name.trim() === title)) ??
+      sameTest(inFeature.filter((candidate) => candidate.line === line)) ??
+      sameTest(inFeature.filter((candidate) => title(candidate) === scenarioTitle)) ??
       // Outline examples report the line of their Examples row: they belong
       // to the closest scenario declared above it.
       (isExample && line !== undefined ? closestAbove(inFeature, line) : undefined)

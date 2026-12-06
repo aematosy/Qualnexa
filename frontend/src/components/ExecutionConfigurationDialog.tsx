@@ -1004,7 +1004,10 @@ function describeSelection(
           );
 
         if (test) {
-          return test.name;
+          const rows = selection.exampleLines?.[test.id]?.length ?? 0;
+          return rows > 0
+            ? `${test.name} · ${rows} example row${rows === 1 ? "" : "s"}`
+            : test.name;
         }
       }
     }

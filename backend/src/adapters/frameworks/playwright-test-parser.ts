@@ -295,3 +295,29 @@ export function parsePlaywrightFile(
       };
     });
 }
+
+/**
+ * Lines (1-based, inclusive) of the call that starts on `line`, e.g. a
+ * `test(...)` block, ignoring brackets inside strings and comments.
+ */
+export function callBlockLines(
+  content: string,
+  line: number,
+): { startLine: number; endLine: number } | undefined {
+
+  const code = maskSource(content);
+  const lines = content.split("\n");
+  const offset = lines.slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);
+  const open = code.indexOf("(", offset);
+
+  if (open === -1 || lineOf(content, open) !== line) {
+    return undefined;
+  }
+
+  const close = matchingBracket(code, open);
+
+  return {
+    startLine: line,
+    endLine: close === -1 ? lines.length : lineOf(content, close),
+  };
+}

@@ -42,6 +42,7 @@ import {
 
 import {
   compactNumber,
+  displayTestName,
   formatElapsed,
   formatPercent,
   formatRelativeTime,
@@ -447,7 +448,7 @@ function FailingTestsPanel({ tests, nav, now }: { tests: TestInsight[]; nav: Das
               <button type="button" onClick={() => nav.onOpenReport(test.lastExecutionId)} className="group grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-[12px] px-2 py-2 text-left transition hover:bg-[var(--fill-quaternary)]">
                 <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-[var(--text-quaternary)]">{index + 1}</span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{test.name}</span>
+                  <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{displayTestName(test.name)}</span>
                   <span className="block truncate font-mono text-[10.5px] text-[var(--text-quaternary)]" title={testLocation(test)}>{test.projectName} · {testLocation(test)}</span>
                   {test.lastFailureMessage && <span className="mt-1 block truncate text-[11.5px] text-[var(--badge-red-text)]" title={test.lastFailureMessage}>{test.lastFailureMessage.split("\n")[0]}</span>}
                 </span>
@@ -481,7 +482,7 @@ function FlakyTestsPanel({ tests, nav }: { tests: TestInsight[]; nav: DashboardN
               <li key={test.key}>
                 <button type="button" onClick={() => nav.onOpenReport(test.lastExecutionId)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[12px] px-2 py-2 text-left transition hover:bg-[var(--fill-quaternary)]">
                   <span className="min-w-0">
-                    <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{test.name}</span>
+                    <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{displayTestName(test.name)}</span>
                     <span className="block truncate font-mono text-[10.5px] text-[var(--text-quaternary)]">{test.projectName} · {testLocation(test)}</span>
                   </span>
                   <span className="flex flex-col items-end gap-1">

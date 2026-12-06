@@ -19,6 +19,12 @@ export interface ExecutionSelection {
 
   labelMatch?: LabelMatchMode | undefined;
 
+  /**
+   * TESTS only: for parametrized scenarios, the lines of the Examples rows
+   * to run (by test id). A test without an entry runs every row.
+   */
+  exampleLines?: Record<string, number[]> | undefined;
+
 }
 
 export interface ExecutionRequest {

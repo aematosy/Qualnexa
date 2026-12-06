@@ -22,6 +22,12 @@ import {
   listProjects,
 } from "../core/project/project-store.js";
 
+import {
+  buildReports,
+} from "../core/analytics/reports-analytics.js";
+
+const STATUSES = ["QUEUED", "RUNNING", "PASSED", "FAILED", "ERROR", "CANCELLED", "TIMEOUT"] as const;
+
 const dashboardQuerySchema =
   z.object({
     days:
@@ -43,9 +49,57 @@ const dashboardQuerySchema =
         .default(0),
   });
 
+const reportsQuerySchema =
+  dashboardQuerySchema.extend({
+    projectId:
+      z.string()
+        .min(1)
+        .optional(),
+
+    // Repeated (?status=FAILED&status=ERROR) or comma separated.
+    status:
+      z.union([z.string(), z.array(z.string())])
+        .optional()
+        .transform((value) => (value === undefined ? [] : (Array.isArray(value) ? value : [value]).flatMap((item) => item.split(","))).filter(Boolean))
+        .pipe(z.array(z.enum(STATUSES))),
+  });
+
 export async function analyticsRoutes(
   app: FastifyInstance,
 ): Promise<void> {
+
+  app.get(
+    "/api/analytics/reports",
+    async (request, reply) => {
+      const parsed =
+        reportsQuerySchema.safeParse(
+          request.query,
+        );
+
+      if (!parsed.success) {
+        return reply.code(400).send({
+          message:
+            parsed.error.issues[0]?.message ??
+            "Invalid reports query.",
+        });
+      }
+
+      const options = {
+        days: parsed.data.days as (typeof DASHBOARD_PERIODS)[number],
+        tzOffsetMinutes: parsed.data.tzOffsetMinutes,
+        now: Date.now(),
+      };
+
+      return buildReports(
+        listExecutionsCreatedSince(
+          new Date(periodBounds(options).start).toISOString(),
+        ),
+        listProjects().map((project) => ({ id: project.id, name: project.name })),
+        { projectId: parsed.data.projectId, statuses: parsed.data.status },
+        options,
+      );
+    },
+  );
 
   app.get(
     "/api/analytics/dashboard",

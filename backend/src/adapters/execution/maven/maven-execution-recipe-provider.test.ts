@@ -195,3 +195,18 @@ test("Karate ALL without a covering runner uses one runner per folder", async ()
   assert.deepEqual(all.properties, {});
   assert.deepEqual(all.testClassFilter, ["ApiKarateTest", "UiKarateTest"]);
 });
+
+test("Serenity writes its report into the execution's reports directory", async () => {
+  const invocation = await provider.createInvocation(project("serenity", "/projects/s"),
+    plan({ type: "ALL" }, []), { reportsDirectory: "/data/reports/job-1" });
+  assert.equal(invocation.properties["serenity.outputDirectory"], "/data/reports/job-1/serenity");
+
+  const karate = await provider.createInvocation(project("karate", karateRoot), plan({ type: "ALL" }, []), { reportsDirectory: "/data/reports/job-2" });
+  assert.equal(karate.properties["serenity.outputDirectory"], undefined);
+});
+
+test("Karate merges several lines of one feature into a single path", async () => {
+  const rows = await provider.createInvocation(project("karate", karateRoot),
+    plan({ type: "TESTS", testIds: [] }, [scenario(api("data-driven.feature"), 16), scenario(api("data-driven.feature"), 17), scenario(api("auth.feature"), 8)]));
+  assert.deepEqual(rows.properties, { "karate.options": "classpath:features/api/data-driven.feature:16:17 classpath:features/api/auth.feature:8" });
+});

@@ -298,14 +298,44 @@ function resolveSelection(
           [],
         );
 
+      const exampleLines =
+        request.selection.exampleLines ??
+        {};
+
       return flattenTests(
         containers,
-      ).filter(
-        (test) =>
-          requestedIds.has(
-            test.id,
-          ),
-      );
+      )
+        .filter(
+          (test) =>
+            requestedIds.has(
+              test.id,
+            ),
+        )
+        .flatMap(
+          (test) => {
+            const rows =
+              [...new Set(exampleLines[test.id] ?? [])]
+                .filter(
+                  (line) =>
+                    test.line === undefined ||
+                    line > test.line,
+                )
+                .sort((left, right) => left - right);
+
+            // One planned run per chosen Examples row: frameworks select a
+            // row by its line (Karate, Cucumber); results still link to the
+            // scenario through its id.
+            return rows.length === 0
+              ? [test]
+              : rows.map(
+                  (line) => ({
+                    ...test,
+                    line,
+                    name: `${test.name} · row ${line}`,
+                  }),
+                );
+          },
+        );
     }
 
     case "LABELS": {

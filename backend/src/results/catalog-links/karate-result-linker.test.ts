@@ -48,3 +48,12 @@ test("outline examples link to the scenario above their Examples row", () => {
   // A plain scenario never falls back to "closest above".
   assert.equal(linker.link(reported("[features/api/csv-data-driven] Consultas", "[1:14] Otra cosa"), outline), undefined);
 });
+
+test("an Examples row planned on its own links back to its scenario", () => {
+  const feature = "src/test/resources/features/api/data-driven.feature";
+  const row = { ...planned(feature, 17, "Consultar reservas · row 17"), id: `${feature}:7` };
+  assert.equal(linker.link(reported("[features/api/data-driven] Datos", "[1.2:14] Consultar reservas"), [row])?.id, `${feature}:7`);
+
+  const parametrized = { ...planned(feature, 16, "Filtrar por <name> · row 16"), id: `${feature}:7` };
+  assert.equal(linker.link(reported("[features/api/data-driven] Datos", "[1.1:14] Filtrar por firstname"), [parametrized])?.id, `${feature}:7`);
+});

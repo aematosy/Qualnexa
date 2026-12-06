@@ -330,3 +330,96 @@ export function StatusStrip({ statuses, slots = 12 }: { statuses: ExecutionJobSt
     </span>
   );
 }
+
+export interface StackSeries {
+  key: string;
+  label: string;
+  color: string;
+}
+
+/** Stacked daily columns for any set of series (e.g. tests passed / failed / skipped). */
+export function DailyStackedChart({ points, series, ariaLabel, height = 230 }: { points: { date: string; values: Record<string, number>; note?: string }[]; series: StackSeries[]; ariaLabel: string; height?: number }) {
+  const [containerRef, width] = useElementWidth<HTMLDivElement>();
+  const [hovered, setHovered] = useState<number | null>(null);
+
+  const margin = { top: 12, right: 8, bottom: 26, left: 36 };
+  const innerWidth = Math.max(0, width - margin.left - margin.right);
+  const innerHeight = height - margin.top - margin.bottom;
+  const totals = points.map((point) => series.reduce((sum, item) => sum + (point.values[item.key] ?? 0), 0));
+  const ticks = niceTicks(Math.max(0, ...totals));
+  const top = ticks.at(-1) ?? 1;
+  const slot = points.length > 0 ? innerWidth / points.length : 0;
+  const barWidth = Math.max(4, Math.min(24, slot * 0.62));
+  const labelEvery = points.length <= 7 ? 1 : points.length <= 14 ? 2 : 5;
+  const y = (value: number) => margin.top + innerHeight - (value / top) * innerHeight;
+  const hoveredPoint = hovered === null ? undefined : points[hovered];
+
+  return (
+    <div ref={containerRef} className="relative w-full" style={{ height }}>
+      {width > 0 && (
+        <svg width={width} height={height} role="img" aria-label={ariaLabel} onMouseLeave={() => setHovered(null)}>
+          {ticks.map((tick) => (
+            <g key={tick}>
+              <line x1={margin.left} x2={width - margin.right} y1={y(tick)} y2={y(tick)} stroke={tick === 0 ? "var(--chart-axis)" : "var(--chart-grid)"} strokeWidth={1} shapeRendering="crispEdges" />
+              <text x={margin.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" className="fill-[var(--text-quaternary)] text-[10.5px] tabular-nums">{tick}</text>
+            </g>
+          ))}
+
+          {points.map((point, index) => {
+            const x = margin.left + index * slot + (slot - barWidth) / 2;
+            const segments = series.map((item) => ({ ...item, value: point.values[item.key] ?? 0 })).filter((segment) => segment.value > 0);
+            const isLast = index === points.length - 1;
+            let base = 0;
+
+            return (
+              <g key={point.date} opacity={hovered !== null && hovered !== index ? 0.4 : 1} style={{ transition: "opacity 120ms" }}>
+                {segments.map((segment, segmentIndex) => {
+                  const yTop = y(base + segment.value);
+                  const yBottom = y(base);
+                  base += segment.value;
+                  const gap = segmentIndex > 0 ? 2 : 0;
+                  return <path key={segment.key} d={columnPath(x, yTop, barWidth, Math.max(1, yBottom - yTop - gap), segmentIndex === segments.length - 1)} fill={segment.color} />;
+                })}
+                {(index % labelEvery === (points.length - 1) % labelEvery || isLast) && (
+                  <text x={x + barWidth / 2} y={height - 8} textAnchor="middle" className={`text-[10.5px] ${isLast ? "fill-[var(--text-secondary)] font-semibold" : "fill-[var(--text-quaternary)]"}`}>
+                    {isLast ? "Today" : formatDay(point.date)}
+                  </text>
+                )}
+                <rect x={margin.left + index * slot} y={margin.top} width={slot} height={innerHeight} fill="transparent" onMouseEnter={() => setHovered(index)} />
+              </g>
+            );
+          })}
+        </svg>
+      )}
+
+      {hoveredPoint && hovered !== null && (
+        <div
+          className="pointer-events-none absolute z-10 w-[188px] rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2.5 text-[11.5px] shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
+          style={{
+            left: (() => {
+              const center = margin.left + hovered * slot + slot / 2;
+              const right = center + barWidth / 2 + 10;
+              return right + 188 <= width ? right : Math.max(0, center - barWidth / 2 - 10 - 188);
+            })(),
+            top: 4,
+          }}
+        >
+          <div className="mb-1.5 font-semibold text-[var(--text-primary)]">{formatLongDay(hoveredPoint.date)}</div>
+          {series.map((item) => (
+            <div key={item.key} className="flex items-center justify-between gap-3 py-0.5">
+              <span className="flex items-center gap-1.5 text-[var(--text-tertiary)]"><span className="h-2 w-2 rounded-[2px]" style={{ background: item.color }} />{item.label}</span>
+              <span className="font-semibold tabular-nums text-[var(--text-primary)]">{hoveredPoint.values[item.key] ?? 0}</span>
+            </div>
+          ))}
+          {hoveredPoint.note && <div className="mt-1.5 border-t border-[var(--hairline)] pt-1.5 text-[var(--text-tertiary)]">{hoveredPoint.note}</div>}
+        </div>
+      )}
+
+      <table className="sr-only">
+        <caption>{ariaLabel}</caption>
+        <thead><tr><th>Day</th>{series.map((item) => <th key={item.key}>{item.label}</th>)}</tr></thead>
+        <tbody>{points.map((point) => <tr key={point.date}><td>{point.date}</td>{series.map((item) => <td key={item.key}>{point.values[item.key] ?? 0}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}

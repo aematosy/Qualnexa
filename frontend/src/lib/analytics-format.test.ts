@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   compactNumber,
+  displayTestName,
   formatDay,
   formatElapsed,
   formatPercent,
@@ -44,4 +45,10 @@ test("numbers, times and axis ticks", () => {
   assert.deepEqual(niceTicks(9), [0, 5, 10]);
   assert.deepEqual(niceTicks(0), [0, 1]);
   assert.deepEqual(niceTicks(37), [0, 10, 20, 30, 40]);
+});
+
+test("Karate run prefixes are hidden in test names", () => {
+  assert.equal(displayTestName("[1.2:14] Consultar reservas"), "Consultar reservas");
+  assert.equal(displayTestName("[3:8] Listar"), "Listar");
+  assert.equal(displayTestName("checkout › ship [x]"), "checkout › ship [x]");
 });
