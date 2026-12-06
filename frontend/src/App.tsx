@@ -61,6 +61,10 @@ import {
   ExecutionJobDialog,
 } from "./components/ExecutionJobDialog";
 import {
+  DashboardView,
+} from "./components/dashboard/DashboardView";
+
+import {
   HistorySection,
 } from "./components/HistorySection";
 import {
@@ -92,6 +96,7 @@ type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" |
 
 type ReportOrigin =
   | { type: "REPORTS" }
+  | { type: "DASHBOARD" }
   | { type: "PROJECT_RUNS"; projectId: string; projectName: string };
 
 type HashRoute =
@@ -545,13 +550,13 @@ function App() {
       const job = jobHistory.find((item) => item.id === route.executionId);
       if (!job) {
         setSelectedReportJobId(route.executionId);
-        setReportOrigin({ type: "REPORTS" });
+        setReportOrigin((current) => (current.type === "DASHBOARD" ? current : { type: "REPORTS" }));
         setActiveSection("REPORT_DETAIL");
         return;
       }
 
       setSelectedReportJobId(job.id);
-      setReportOrigin({ type: "REPORTS" });
+      setReportOrigin((current) => (current.type === "DASHBOARD" ? current : { type: "REPORTS" }));
       setActiveSection("REPORT_DETAIL");
       return;
     }
@@ -1019,7 +1024,7 @@ function App() {
               setSelectedProjectId(reportOrigin.projectId);
               setActiveSection("PROJECTS");
             } else {
-              setActiveSection("REPORTS");
+              setActiveSection(reportOrigin.type === "DASHBOARD" ? "DASHBOARD" : "REPORTS");
             }
             clearHashRoute();
           }}
@@ -1055,13 +1060,28 @@ function App() {
     }
 
     return (
-      <DashboardSection
-        loadingProjects={loadingProjects}
-        metrics={metrics}
-        projects={projects}
-        onAddProject={() => setAddProjectOpen(true)}
-        onGoToProjects={() => setActiveSection("PROJECTS")}
-        onGoToExecutions={() => setActiveSection("EXECUTIONS")}
+      <DashboardView
+        refreshKey={historyRefreshKey}
+        nav={{
+          onAddProject: () => setAddProjectOpen(true),
+          onGoToProjects: () => setActiveSection("PROJECTS"),
+          onGoToHistory: () => setActiveSection("HISTORY"),
+          onOpenProject: (projectId) => {
+            setSelectedProjectId(projectId);
+            setActiveSection("PROJECTS");
+            window.scrollTo({ top: 0 });
+          },
+          onOpenExecution: (jobId) => setRunningJobId(jobId),
+          onOpenReport: (jobId) => {
+            // The report reads from the job list; make sure it includes this execution.
+            void loadExecutionJobs();
+            setReportOrigin({ type: "DASHBOARD" });
+            setSelectedReportJobId(jobId);
+            setActiveSection("REPORT_DETAIL");
+            navigateToReport(jobId);
+            window.scrollTo({ top: 0 });
+          },
+        }}
       />
     );
   })();
@@ -1514,61 +1534,6 @@ function MetricCard({ title, value, detail, icon, tone = "neutral" }: { title: s
   );
 }
 
-function DashboardSection({ loadingProjects, metrics, projects, onAddProject, onGoToProjects, onGoToExecutions }: { loadingProjects: boolean; metrics: { projects: number; containers: number; tests: number; labels: number }; projects: ProjectManifest[]; onAddProject: () => void; onGoToProjects: () => void; onGoToExecutions: () => void }) {
-  return (
-    <>
-      <section className="mb-8 flex items-end justify-between gap-4">
-        <div>
-          <h2 className="text-[28px] font-semibold tracking-tight">Automation Overview</h2>
-          <p className="mt-1.5 text-[13px] text-[var(--text-tertiary)]">Discover, validate and execute automation projects from one place.</p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onAddProject}
-          className="flex items-center gap-2 rounded-full bg-[var(--accent-strong)] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,0.28)] transition hover:bg-[var(--accent-strong-hover)] active:scale-[0.97]"
-        >
-          <FolderGit2 size={16} />
-          Add Project
-        </button>
-      </section>
-
-      <section className="mb-8 grid grid-cols-1 gap-4 xl:grid-cols-4">
-        <MetricCard title="Projects" value={String(metrics.projects)} detail="Registered projects" icon={<FolderGit2 size={18} />} />
-        <MetricCard title="Test Containers" value={String(metrics.containers)} detail="Features, specs, modules..." icon={<TestTube2 size={18} />} />
-        <MetricCard title="Tests" value={String(metrics.tests)} detail="Discovered executable tests" icon={<Play size={18} />} />
-        <MetricCard title="Labels" value={String(metrics.labels)} detail="Tags, markers and labels" icon={<Tags size={18} />} />
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <DashboardActionCard
-            icon={<FolderGit2 size={18} />}
-            title="Projects workspace"
-            description="Open the project catalog, review registered repositories and navigate to project details."
-            actionLabel="Open projects"
-            onClick={onGoToProjects}
-          />
-          <DashboardActionCard
-            icon={<Play size={18} />}
-            title="Executions center"
-            description="Review recent execution plans and jump back into a project run configuration."
-            actionLabel="Open executions"
-            onClick={onGoToExecutions}
-          />
-        </div>
-
-        <div className="glass-dark rounded-[22px] border p-6 shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
-          <h3 className="text-[14px] font-semibold tracking-tight">Workspace summary</h3>
-          <p className="mt-2 text-[12.5px] leading-6 text-[var(--info-panel-muted)]">
-            {loadingProjects ? "Loading project insights..." : projects.length > 0 ? `You currently have ${projects.length} project${projects.length === 1 ? "" : "s"} ready for exploration and execution.` : "Add a project to start exploring tests and preparing executions."}
-          </p>
-        </div>
-      </section>
-    </>
-  );
-}
-
 function ProjectsSection({ loadingProjects, metrics, projectError, projects, onAddProject, onPrepareExecution, onSelectProject }: { loadingProjects: boolean; metrics: { projects: number; containers: number; tests: number; labels: number }; projectError: string | null; projects: ProjectManifest[]; onAddProject: () => void; onPrepareExecution: (projectId: string, selection: ExecutionSelection) => void; onSelectProject: (projectId: string) => void }) {
   return (
     <>
@@ -1768,26 +1733,6 @@ function ExecutionsSection({ jobs, onOpenProject, onOpenJob }: { jobs: Execution
         </div>
       </section>
     </>
-  );
-}
-
-function DashboardActionCard({ icon, title, description, actionLabel, onClick }: { icon: React.ReactNode; title: string; description: string; actionLabel: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="glass-panel group rounded-[24px] border border-[var(--hairline)] p-6 text-left shadow-[0_12px_32px_rgba(0,0,0,0.06)] transition hover:-translate-y-0.5 hover:border-[var(--accent-soft-border)] hover:bg-[var(--fill-quinary)]"
-    >
-      <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]">
-        {icon}
-      </div>
-      <div className="text-[18px] font-semibold tracking-tight">{title}</div>
-      <div className="mt-2 text-[13px] leading-6 text-[var(--text-quaternary)]">{description}</div>
-      <div className="mt-5 inline-flex items-center gap-2 text-[12.5px] font-semibold text-[var(--accent-strong)]">
-        {actionLabel}
-        <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
-      </div>
-    </button>
   );
 }
 
@@ -2056,8 +2001,8 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject }: 
     return (
       <>
         <div className="mb-6 flex items-center gap-3 text-[12.5px] text-[var(--text-quaternary)]">
-          <button type="button" onClick={onBack} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">{projectScoped ? `Back to ${origin.projectName} Runs` : "Back to Reports"}</button>
-          <span>{projectScoped ? "Projects" : "Reports"}</span>
+          <button type="button" onClick={onBack} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">{projectScoped ? `Back to ${origin.projectName} Runs` : origin.type === "DASHBOARD" ? "Back to Dashboard" : "Back to Reports"}</button>
+          <span>{projectScoped ? "Projects" : origin.type === "DASHBOARD" ? "Dashboard" : "Reports"}</span>
           <span>›</span>
           {projectScoped && <><span>{origin.projectName}</span><span>›</span><span>Runs</span><span>›</span></>}
           <span>Run detail unavailable</span>
@@ -2102,7 +2047,7 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject }: 
       <div className="mb-6 flex flex-wrap items-center gap-3 text-[12.5px] text-[var(--text-quaternary)]">
         <button type="button" onClick={onBack} className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">
           <ChevronRight size={14} className="rotate-180" />
-          {origin.type === "PROJECT_RUNS" ? `Back to ${origin.projectName} Runs` : "Back to Reports"}
+          {origin.type === "PROJECT_RUNS" ? `Back to ${origin.projectName} Runs` : origin.type === "DASHBOARD" ? "Back to Dashboard" : "Back to Reports"}
         </button>
         {origin.type === "PROJECT_RUNS" && (
           <button type="button" onClick={onBackToProject} className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">
@@ -2110,7 +2055,7 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject }: 
           </button>
         )}
         <div className="flex flex-wrap items-center gap-2 rounded-full bg-[var(--fill-quinary)] px-3 py-1.5">
-          <span>{origin.type === "PROJECT_RUNS" ? "Projects" : "Reports"}</span>
+          <span>{origin.type === "PROJECT_RUNS" ? "Projects" : origin.type === "DASHBOARD" ? "Dashboard" : "Reports"}</span>
           <span>/</span>
           <span>{origin.type === "PROJECT_RUNS" ? (project?.name ?? origin.projectName) : job.projectName}</span>
           {origin.type === "PROJECT_RUNS" && <><span>/</span><span>Runs</span></>}

@@ -138,6 +138,10 @@ import {
 } from "./results/catalog-links/cucumber-result-linker.js";
 
 import {
+  analyticsRoutes,
+} from "./api/analytics-routes.js";
+
+import {
   PythonExecutionRecipeProvider,
 } from "./adapters/execution/python/python-execution-recipe-provider.js";
 import {
@@ -677,6 +681,10 @@ await executionPreferencesRoutes(
 );
 
 await settingsRoutes(
+  app,
+);
+
+await analyticsRoutes(
   app,
 );
 

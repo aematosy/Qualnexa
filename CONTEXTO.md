@@ -44,7 +44,8 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 
 | Capa | Dónde | Notas |
 |---|---|---|
-| Frontend | `frontend/` React 19 + Vite + Tailwind | Casi todo en `App.tsx` + `components/`. Proxy `/api` → `127.0.0.1:8080`. Sidebar completo (Dashboard, Projects, Executions, Environments, History, Reports + detalle, Settings), traído de la rama `feature/execution-lifecycle-runs-fix`. |
+| Analytics | `backend/src/core/analytics/`, `api/analytics-routes.ts` | `GET /api/analytics/dashboard?days=7|14|30&tzOffsetMinutes=`: KPIs y periodo anterior, serie diaria, salud por proyecto, tests con más fallos e inestables, categorías, activas y recientes; calculado sobre las ejecuciones almacenadas. |
+| Frontend | `frontend/` React 19 + Vite + Tailwind | Casi todo en `App.tsx` + `components/` (Dashboard en `components/dashboard/`, gráficos SVG propios). Proxy `/api` → `127.0.0.1:8080`. Sidebar completo (Dashboard, Projects, Executions, Environments, History, Reports + detalle, Settings), traído de la rama `feature/execution-lifecycle-runs-fix`. |
 | API | `backend/src/api/*-routes.ts` (Fastify + zod) | Auth en `server.ts` (en memoria). Rutas de proyectos/ejecuciones sin auth. |
 | Dominio | `backend/src/core/{project,inspection,execution}` | `ExecutionPlanner`, `ExecutionService`, `execution-outcome.ts` (clasificación de estados). |
 | Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Playwright, Pytest. Ejecución: Maven, Gradle, Custom Command. |
@@ -93,6 +94,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
+- Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
@@ -121,15 +123,24 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Persistencia con SQLite integrado en Node (`node:sqlite`): sin dependencias nativas (problema de `._*` en exFAT), API síncrona que mantiene las firmas de los stores. Esquema híbrido: columnas para consultar, JSON para el resto. Journal `DELETE`, no WAL. |
 | 2026-12-05 | Re-registrar la misma ubicación conserva el `id` del proyecto. Logs a disco cada ≤2 s; al arrancar, ejecuciones `QUEUED`/`RUNNING` → `ERROR`. |
 | 2026-12-06 | `status` canónico (PASSED/FAILED/ERROR/CANCELLED/TIMEOUT); `lifecycleStatus`/`testResultStatus` de la rama fusionada se derivan de él, nunca se fijan aparte. |
-| 2026-12-06 | El histórico mejora las pantallas existentes del usuario (History, panel de ejecuciones del proyecto) en vez de crear otras. History usa `GET /api/executions` (paginado); Executions/Reports/Dashboard siguen con `GET /api/executions/jobs` (500 más recientes). |
+| 2026-12-06 | El histórico mejora las pantallas existentes del usuario (History, panel de ejecuciones del proyecto) en vez de crear otras. History usa `GET /api/executions` (paginado); Executions/Reports siguen con `GET /api/executions/jobs` (500 más recientes); el Dashboard usa `GET /api/analytics/dashboard` (desde 1.0.0). |
 | 2026-12-06 | Selección Cucumber/Serenity con `cucumber.features`; si un framework no puede aplicar la selección, el plan queda `BLOCKED` (o `WARNING` con Custom Command) en vez de ejecutar todo. Entorno de Serenity con `-Denvironment`. |
 | 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto `mtimeMs:size` previa), no por ventana de tiempo. |
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 | 2026-12-06 | Playwright y Pytest: Qualnexa pide JUnit XML en `<dataDir>/reports/<jobId>` (Playwright `--reporter=list,junit,html` + `PLAYWRIGHT_JUNIT_OUTPUT_FILE`; Pytest `python -m pytest --junitxml`, intérprete de `.venv`/`venv` o `python3`) sin tocar la config del proyecto. El entorno llega como `QUALNEXA_ENVIRONMENT` y, en Playwright, como `--project` solo si coincide con un project de la config. |
 | 2026-12-06 | Catálogo de Playwright con parser ligero propio (sin ejecutar `playwright --list` ni el compilador de TS): tests con título literal, id `ruta:línea`, etiquetas con `@` (título, `{ tag }`, describes); un test concreto se ejecuta por `ruta:línea` en vez de `--grep` por título. |
 | 2026-12-06 | Resultados por test enlazados con el catálogo (`catalogTestId`) mediante un `TestResultLinker` por framework (`results/catalog-links/`), buscando solo entre los tests del plan; sin correspondencia única no hay enlace (nunca se adivina). Entidades XML decodificadas con `htmlEntities`. |
+| 2026-12-06 | Dashboard de calidad calculado en el backend (`core/analytics`) a partir de las ejecuciones almacenadas, por día local del cliente (`tzOffsetMinutes`); tasas sobre ejecuciones terminadas no canceladas y `null` sin datos; gráficos SVG propios sin librerías nuevas, colores de estado reservados (`--status-*`) siempre con etiqueta/leyenda. |
 
 ## 9. Bitácora (versionada)
+
+### 1.0.0 — 2026-12-06
+- Dashboard "Quality Overview" rediseñado con datos reales: veredicto de salud, selector 7/14/30 días, franja "Live now" de ejecuciones activas con tiempo transcurrido, 5 KPIs con variación frente al periodo anterior y sparkline (pass rate de ejecuciones, ejecuciones, pass rate de tests, errores técnicos, duración media).
+- Gráfico diario de resultados (columnas apiladas con tooltip, leyenda y tabla accesible), donut de distribución, categorías de fallo, salud por proyecto (pass rate, últimas ejecuciones, última ejecución, duración), tests con más fallos e inestables, actividad reciente y cobertura del catálogo (tests del catálogo ejecutados en el periodo).
+- Navegación desde el Dashboard a proyecto, reporte (con "Back to Dashboard") y ejecución en vivo; refresco cada 5 s con ejecuciones activas y cada 30 s sin ellas.
+- Backend: `GET /api/analytics/dashboard` (zod), `core/analytics/dashboard-analytics.ts` puro con tests, lecturas nuevas en `execution-store.ts`.
+- 75 tests de backend, 13 de frontend; verificado en el navegador (claro y oscuro) con ejecuciones reales de las demos, Karate y Serenity.
+- Change archivado `2026-12-06-add-quality-dashboard`; nueva spec `quality-analytics`.
 
 ### 0.9.0 — 2026-12-06
 - Resultados por test especificados (suite, nombre, estado, duración, fallo con mensaje/stacktrace/categoría); la limitación "solo conteos" estaba desactualizada.

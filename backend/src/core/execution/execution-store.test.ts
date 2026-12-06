@@ -13,7 +13,10 @@ import type {
 import {
   getExecutionJob,
   InvalidCursorError,
+  listActiveExecutionJobs,
   listExecutions,
+  listExecutionsCreatedSince,
+  listLatestExecutionPerProject,
   INTERRUPTED_EXECUTION_MESSAGE,
   recoverInterruptedExecutions,
   resetExecutionMemory,
@@ -215,4 +218,26 @@ test("cursor pages return every execution once, even with ties and new execution
   assert.deepEqual(seen, ["e6", "e5", "e4", "e3", "e2", "e1", "e0"]);
   assert.equal(listExecutions({}, 100).nextCursor, undefined);
   assert.throws(() => listExecutions({}, 3, "not-a-cursor"), InvalidCursorError);
+});
+
+test("analytics reads: executions since a date, latest per project and active ones", () => {
+  current = useTempDatabase();
+
+  const day = (n: number) => Date.parse(`2026-12-0${n}T12:00:00.000Z`);
+
+  saveExecutionJob(job("old", "PASSED", { projectId: "a" }), day(1));
+  saveExecutionJob(job("a-new", "FAILED", { projectId: "a" }), day(4));
+  saveExecutionJob(job("b-run", "RUNNING", { projectId: "b" }), day(5));
+
+  assert.deepEqual(
+    listExecutionsCreatedSince("2026-12-03T00:00:00.000Z").map((item) => [item.job.id, item.createdAt]),
+    [["b-run", "2026-12-05T12:00:00.000Z"], ["a-new", "2026-12-04T12:00:00.000Z"]],
+  );
+
+  assert.deepEqual(
+    listLatestExecutionPerProject().map((item) => item.job.id).sort(),
+    ["a-new", "b-run"],
+  );
+
+  assert.deepEqual(listActiveExecutionJobs().map((item) => item.id), ["b-run"]);
 });

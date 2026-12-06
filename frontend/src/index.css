@@ -22,6 +22,16 @@
 }
 
 :root {
+  /* Execution status in charts (reserved: never used as a series color). */
+  --status-passed: #0aac23;
+  --status-failed: #dc3c3d;
+  --status-error: #f18a59;
+  --status-cancelled: #a1a1a6;
+  --status-running: #0a84ff;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --chart-surface: #ffffff;
+
   --text-primary: #1d1d1f;
   --text-secondary: #48484a;
   --text-tertiary: #6e6e73;
@@ -71,6 +81,15 @@
 }
 
 .dark {
+  --status-passed: #0aac23;
+  --status-failed: #dc3c3d;
+  --status-error: #f18a59;
+  --status-cancelled: #6e6e73;
+  --status-running: #5ac8fa;
+  --chart-grid: #303030;
+  --chart-axis: #474747;
+  --chart-surface: #1c1c1e;
+
   --color-accent-soft: rgba(10, 132, 255, 0.16);
   --color-canvas: #0b0b0d;
   --color-panel: #1c1c1e;
@@ -240,4 +259,17 @@ a:focus-visible {
 
 .animate-fade-in {
   animation: fade-in 0.18s ease-out;
+}
+
+@keyframes qn-pulse {
+  0% { transform: scale(1); opacity: 0.55; }
+  80%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
+.qn-pulse-ring {
+  animation: qn-pulse 1.6s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qn-pulse-ring { animation: none; }
 }

@@ -354,6 +354,65 @@ export function listExecutions(
   };
 }
 
+/** An execution with the time it was created (the analytics reference date). */
+export interface StoredExecution {
+  job: ExecutionJob;
+  createdAt: string;
+}
+
+function toStoredExecution(
+  row: { id: string; created_at: string; data: string },
+): StoredExecution {
+  return {
+    // Running executions are served from memory, like getExecutionJob.
+    job:
+      activeJobs.get(row.id) ??
+        withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
+    createdAt: row.created_at,
+  };
+}
+
+/** Executions created at or after `sinceIso`, newest first. */
+export function listExecutionsCreatedSince(
+  sinceIso: string,
+): StoredExecution[] {
+
+  const rows =
+    getDatabase()
+      .prepare(
+        `SELECT id, created_at, data FROM executions
+         WHERE created_at >= ?
+         ORDER BY created_at DESC, id DESC`,
+      )
+      .all(sinceIso) as { id: string; created_at: string; data: string }[];
+
+  return rows.map(toStoredExecution);
+}
+
+/** The most recent execution of each project, whenever it happened. */
+export function listLatestExecutionPerProject(): StoredExecution[] {
+
+  const rows =
+    getDatabase()
+      .prepare(
+        `SELECT e.id, e.created_at, e.data FROM executions e
+         WHERE e.id = (
+           SELECT i.id FROM executions i
+           WHERE i.project_id = e.project_id
+           ORDER BY i.created_at DESC, i.id DESC
+           LIMIT 1
+         )`,
+      )
+      .all() as { id: string; created_at: string; data: string }[];
+
+  return rows.map(toStoredExecution);
+}
+
+/** Executions QUEUED or RUNNING in this backend process. */
+export function listActiveExecutionJobs(): ExecutionJob[] {
+  return [...activeJobs.values()];
+}
+
 /** Test helper: forget in-memory state, as a backend restart would. */
 export function resetExecutionMemory(): void {
   activeJobs.clear();
