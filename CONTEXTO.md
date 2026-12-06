@@ -61,7 +61,7 @@ Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /a
 |---|---|---|---|
 | Serenity / Cucumber (Maven/Gradle) | Sí | Sí: tag, feature y scenario (`cucumber.features`); entorno con `-Denvironment` | JUnit XML (también en `<build><directory>` propio) |
 | Karate (Maven/Gradle) | Sí | Sí: tag, feature y scenario (`karate.options`) | JUnit XML (también en `<build><directory>` propio) |
-| Playwright | Sí (con fallos de catálogo, ver limitaciones) | Sí: spec, test (`--grep`), tag; entorno = project del config o `QUALNEXA_ENVIRONMENT` | JUnit (`--reporter=list,junit,html`) |
+| Playwright | Sí: tests con título literal (sin describes), id `ruta:línea`, tags `@x` de título, `{ tag }` y describes | Sí: spec, test (`ruta:línea`), tag (`--grep`); entorno = project del config o `QUALNEXA_ENVIRONMENT` | JUnit (`--reporter=list,junit,html`) |
 | Pytest | Sí: node ids, clases, markers `@x` | Sí: archivo, node id, `-m`; `.venv` del proyecto; `QUALNEXA_ENVIRONMENT` | JUnit (`--junitxml`) |
 | Cypress | No | Solo vía Custom Command | No |
 | JUnit / TestNG / Selenium | Sin adapter propio | Si son Maven/Gradle | JUnit XML |
@@ -92,7 +92,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
-- Catálogo de Playwright (adapter de la rama fusionada): cuenta `test.describe` como test, no detecta etiquetas declaradas con `{ tag }`, toma `@playwright` del import como etiqueta, y las etiquetas del archivo se aplican a todos sus tests al planificar (el conteo "planned" sale inflado; la ejecución por `--grep` sí es exacta). Las etiquetas de Playwright van sin `@` (`smoke`).
+- Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
@@ -126,8 +126,16 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto `mtimeMs:size` previa), no por ventana de tiempo. |
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 | 2026-12-06 | Playwright y Pytest: Qualnexa pide JUnit XML en `<dataDir>/reports/<jobId>` (Playwright `--reporter=list,junit,html` + `PLAYWRIGHT_JUNIT_OUTPUT_FILE`; Pytest `python -m pytest --junitxml`, intérprete de `.venv`/`venv` o `python3`) sin tocar la config del proyecto. El entorno llega como `QUALNEXA_ENVIRONMENT` y, en Playwright, como `--project` solo si coincide con un project de la config. |
+| 2026-12-06 | Catálogo de Playwright con parser ligero propio (sin ejecutar `playwright --list` ni el compilador de TS): tests con título literal, id `ruta:línea`, etiquetas con `@` (título, `{ tag }`, describes); un test concreto se ejecuta por `ruta:línea` en vez de `--grep` por título. |
 
 ## 9. Bitácora (versionada)
+
+### 0.8.0 — 2026-12-06
+- Catálogo de Playwright corregido: `test.describe`, `test.step`, hooks y tests comentados ya no cuentan; etiquetas de `{ tag }` y de los describes detectadas; `@playwright` del import ya no es etiqueta; el spec no reparte etiquetas a todos sus tests (los tests planificados por etiqueta coinciden con los ejecutados).
+- Tests de Playwright identificados por `ruta:línea`; la selección de un test ejecuta `playwright test ruta:línea` (catálogos antiguos sin línea siguen con `--grep` por título hasta re-inspeccionar).
+- Etiquetas de Playwright con `@` (`@smoke`), como Cucumber, Karate y Pytest.
+- 57 tests de backend; E2E de demos (26 checks) en verde.
+- Change archivado `2026-12-06-fix-playwright-catalog`; specs: project-registry (9 req), framework-execution.
 
 ### 0.7.0 — 2026-12-06
 - Ejecución real de Playwright y Pytest (roadmap paso 6): receta Pytest (`python -m pytest`, node ids, `-m` para markers) y catálogo Pytest con tests en clases `Test*` y markers de test/clase/módulo como `@etiqueta`.

@@ -45,6 +45,11 @@ Para proyectos Karate, para proyectos basados en Cucumber (Serenity BDD, Cucumbe
 - **WHEN** se ejecuta un plan Playwright con selección `CONTAINER` de un archivo spec
 - **THEN** solo se ejecutan los tests de ese archivo
 
+#### Scenario: Un test de Playwright
+
+- **WHEN** se ejecuta un plan Playwright con selección `TESTS` de un test que comparte título con otro test del mismo proyecto
+- **THEN** solo se ejecuta el test elegido, identificado por su archivo y línea
+
 ### Requirement: Selección no aplicable
 
 Cuando la selección del plan no es "todos los tests" y el framework del proyecto no puede aplicarla, el sistema MUST NOT ejecutar todo el proyecto en silencio: el plan SHALL incluir un check `test-selection` en `BLOCKED` si se usaría la receta de build, o en `WARNING` si se usará un Custom Command (que se ejecuta tal cual, sin aplicar la selección).

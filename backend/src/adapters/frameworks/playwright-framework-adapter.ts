@@ -24,6 +24,10 @@ import {
 } from "../../core/inspection/file-finder.js";
 
 import {
+  parsePlaywrightFile,
+} from "./playwright-test-parser.js";
+
+import {
   readJsonIfExists,
   readTextIfExists,
 } from "../../core/inspection/file-utils.js";
@@ -275,42 +279,17 @@ export class PlaywrightFrameworkAdapter
           file,
         );
 
-      const fileLabels =
-        extractPlaywrightTags(content);
+      const tests =
+        parsePlaywrightFile(
+          content,
+          relativePath,
+        );
 
-      fileLabels.forEach(
-        (label) => labels.add(label),
-      );
-
-      const tests = [
-        ...content.matchAll(
-          /\btest(?:\.\w+)?\s*\(\s*["'`]([^"'`]+)["'`]/g,
-        ),
-      ].map(
-        (match, index) => {
-          const name =
-            match[1] ??
-            `Test ${index + 1}`;
-
-          const testLabels =
-            extractTagsFromTitle(name);
-
-          testLabels.forEach(
+      tests.forEach(
+        (test) =>
+          test.labels.forEach(
             (label) => labels.add(label),
-          );
-
-          return {
-            id:
-              `${relativePath}:${index + 1}`,
-
-            name,
-
-            path:
-              relativePath,
-
-            labels: testLabels,
-          };
-        },
+          ),
       );
 
       testCount +=
@@ -324,7 +303,7 @@ export class PlaywrightFrameworkAdapter
         path: relativePath,
         vocabulary:
           baseDescriptor.vocabulary,
-        labels: fileLabels,
+        labels: [],
         tests,
       });
     }
@@ -355,37 +334,5 @@ function extractPlaywrightProjects(
 
   return [
     ...new Set(projectNames),
-  ];
-}
-
-function extractPlaywrightTags(
-  source: string,
-): string[] {
-
-  const discovered = new Set<string>();
-
-  for (const match of source.matchAll(/@([A-Za-z0-9_-]+)/g)) {
-    const label = match[1]?.trim();
-
-    if (label) {
-      discovered.add(label);
-    }
-  }
-
-  return [
-    ...discovered,
-  ].sort();
-}
-
-function extractTagsFromTitle(
-  value: string,
-): string[] {
-
-  return [
-    ...new Set(
-      [...value.matchAll(/@([A-Za-z0-9_-]+)/g)]
-        .map((match) => match[1]?.trim() ?? "")
-        .filter(Boolean),
-    ),
   ];
 }

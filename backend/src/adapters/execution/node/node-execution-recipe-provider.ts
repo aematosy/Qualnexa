@@ -98,31 +98,11 @@ function buildPlaywrightInvocation(
   } else if (
     plan.selection.type === "TESTS"
   ) {
-    const distinctPaths = [
-      ...new Set(
-        selectedTests.map(
-          (test) => test.path,
-        ),
-      ),
-    ];
-
     commandArguments.push(
-      ...distinctPaths,
+      ...testLocationArguments(
+        selectedTests,
+      ),
     );
-
-    const grepPattern =
-      buildRegexAlternation(
-        selectedTests.map(
-          (test) => test.name,
-        ),
-      );
-
-    if (grepPattern) {
-      commandArguments.push(
-        "--grep",
-        grepPattern,
-      );
-    }
   } else if (
     plan.selection.type === "LABELS"
   ) {
@@ -203,6 +183,54 @@ function buildPlaywrightInvocation(
     arguments: commandArguments,
     environment,
   };
+}
+
+/**
+ * Tests with a line run by location (`path:line`), which is exact even when
+ * titles repeat. If any test comes from a catalog inspected before lines
+ * were recorded, all of them run by file plus `--grep` on the title.
+ */
+function testLocationArguments(
+  selectedTests: ExecutionPlan["selectedTests"],
+): string[] {
+
+  if (
+    selectedTests.every(
+      (test) => test.line !== undefined,
+    )
+  ) {
+    return [
+      ...new Set(
+        selectedTests.map(
+          (test) => `${test.path}:${test.line}`,
+        ),
+      ),
+    ];
+  }
+
+  const args = [
+    ...new Set(
+      selectedTests.map(
+        (test) => test.path,
+      ),
+    ),
+  ];
+
+  const grepPattern =
+    buildRegexAlternation(
+      selectedTests.map(
+        (test) => test.name,
+      ),
+    );
+
+  if (grepPattern) {
+    args.push(
+      "--grep",
+      grepPattern,
+    );
+  }
+
+  return args;
 }
 
 function buildLabelPattern(

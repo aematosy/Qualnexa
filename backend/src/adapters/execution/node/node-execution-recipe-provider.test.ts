@@ -62,8 +62,14 @@ test("selection by spec, test and tag is kept", async () => {
   const bySpec = await provider.createInvocation(project, plan({ type: "CONTAINER", containerId: spec }, [selected("adds item")]), context);
   assert.deepEqual(bySpec.arguments.slice(0, 3), ["playwright", "test", spec]);
 
-  const byTest = await provider.createInvocation(project, plan({ type: "TESTS", testIds: [] }, [selected("adds item")]), context);
-  assert.ok(byTest.arguments.includes("--grep"));
+  const located = [{ ...selected("adds item"), line: 7 }, { ...selected("adds item"), id: `${spec}:12`, line: 12 }];
+  const byTest = await provider.createInvocation(project, plan({ type: "TESTS", testIds: [] }, located), context);
+  assert.deepEqual(byTest.arguments.slice(0, 4), ["playwright", "test", `${spec}:7`, `${spec}:12`]);
+  assert.ok(!byTest.arguments.includes("--grep"));
+
+  // Catalogs inspected before lines were recorded keep the title filter.
+  const legacy = await provider.createInvocation(project, plan({ type: "TESTS", testIds: [] }, [selected("adds item")]), context);
+  assert.deepEqual(legacy.arguments.slice(0, 5), ["playwright", "test", spec, "--grep", "adds item"]);
 
   const byTag = await provider.createInvocation(project, plan({ type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" }), context);
   assert.ok(byTag.arguments.includes("--grep"));
