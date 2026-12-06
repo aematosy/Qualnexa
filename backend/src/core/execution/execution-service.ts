@@ -22,10 +22,16 @@ import type {
 } from "./model.js";
 
 import {
-  appendExecutionOutput,
-  getExecutionJob,
   saveExecutionJob,
 } from "./execution-store.js";
+
+import {
+  appendLogEntries,
+} from "./execution-log-store.js";
+
+import {
+  LogLineSplitter,
+} from "./log-line-splitter.js";
 
 import {
   describeUnexpectedError,
@@ -56,6 +62,21 @@ const DEFAULT_TIMEOUT_MS =
   30 * 60 * 1000;
 
 const CANCEL_KILL_ESCALATION_MS = 5000;
+
+function logSystem(
+  jobId: string,
+  text: string,
+): void {
+  appendLogEntries(
+    jobId,
+    [
+      {
+        stream: "system",
+        text,
+      },
+    ],
+  );
+}
 
 export class ExecutionService {
 
@@ -91,6 +112,11 @@ export class ExecutionService {
 
     this.cancelledJobIds.add(
       jobId,
+    );
+
+    logSystem(
+      jobId,
+      "Cancellation requested; stopping the process.",
     );
 
     handle.kill("SIGTERM");
@@ -144,15 +170,14 @@ export class ExecutionService {
 
       trigger,
 
-      stdout:
-        "",
-
-      stderr:
-        "",
-
       artifacts:
         [],
     };
+
+    logSystem(
+      job.id,
+      `Queued (trigger ${trigger}).`,
+    );
 
     saveExecutionJob(job);
 
@@ -178,6 +203,17 @@ export class ExecutionService {
           preferences,
         );
     } catch (error) {
+      const message =
+        describeUnexpectedError(
+          error,
+          "Unable to prepare execution command.",
+        );
+
+      logSystem(
+        job.id,
+        `Finished: ERROR — ${message}`,
+      );
+
       saveExecutionJob({
         ...job,
 
@@ -188,10 +224,7 @@ export class ExecutionService {
           new Date().toISOString(),
 
         error:
-          describeUnexpectedError(
-            error,
-            "Unable to prepare execution command.",
-          ),
+          message,
       });
 
       return;
@@ -210,16 +243,34 @@ export class ExecutionService {
         `${specification.executable} ${specification.arguments.join(" ")}`,
     };
 
+    // Only the command and directory are logged: environment variable
+    // values may hold secrets and are applied, never printed.
+    logSystem(job.id, `Command: ${running.command}`);
+    logSystem(job.id, `Working directory: ${specification.workingDirectory}`);
+
+    const javaHome =
+      plan.runtimeSelection?.javaHome;
+
+    if (javaHome) {
+      logSystem(job.id, `Java: ${javaHome}`);
+    }
+
     saveExecutionJob(running);
+
+    const splitter =
+      new LogLineSplitter();
 
     try {
       const result =
         await this.processExecutor.execute(
           specification,
           (chunk) => {
-            appendExecutionOutput(
+            appendLogEntries(
               job.id,
-              chunk,
+              splitter.push(
+                chunk.stream,
+                chunk.text,
+              ),
             );
           },
 
@@ -228,8 +279,15 @@ export class ExecutionService {
               job.id,
               handle,
             );
+
+            logSystem(job.id, "Process started.");
           },
         );
+
+      appendLogEntries(
+        job.id,
+        splitter.flush(),
+      );
 
       this.activeProcesses.delete(
         job.id,
@@ -286,6 +344,22 @@ export class ExecutionService {
           () => [],
         );
 
+      if (result.timedOut && !wasCancelled) {
+        logSystem(job.id, "Timeout reached; the process was stopped.");
+      }
+
+      logSystem(job.id, `Process exited with code ${result.exitCode}.`);
+
+      logSystem(
+        job.id,
+        executionResult
+          ? `Results: ${executionResult.total} tests, ${executionResult.passed} passed, ${executionResult.failed} failed, ` +
+            `${executionResult.skipped} skipped (${executionResult.source}).`
+          : "Results: no test reports found.",
+      );
+
+      logSystem(job.id, `Artifacts: ${artifacts.length} collected.`);
+
       const outcome =
         resolveProcessOutcome({
           wasCancelled,
@@ -304,6 +378,11 @@ export class ExecutionService {
             executionResult,
         });
 
+      logSystem(
+        job.id,
+        `Finished: ${outcome.status}${outcome.error ? ` — ${outcome.error}` : ""}`,
+      );
+
       saveExecutionJob({
         ...running,
 
@@ -316,12 +395,6 @@ export class ExecutionService {
 
         exitCode:
           result.exitCode,
-
-        stdout:
-          result.stdout,
-
-        stderr:
-          result.stderr,
 
         result:
           executionResult,
@@ -341,9 +414,25 @@ export class ExecutionService {
         job.id,
       );
 
+      const message =
+        describeUnexpectedError(
+          error,
+          "Execution failed unexpectedly.",
+        );
+
       // Keep any output captured before the failure.
+      appendLogEntries(
+        job.id,
+        splitter.flush(),
+      );
+
+      logSystem(
+        job.id,
+        `Finished: ERROR — ${message}`,
+      );
+
       saveExecutionJob({
-        ...(getExecutionJob(job.id) ?? running),
+        ...running,
 
         status:
           "ERROR",
@@ -352,10 +441,7 @@ export class ExecutionService {
           new Date().toISOString(),
 
         error:
-          describeUnexpectedError(
-            error,
-            "Execution failed unexpectedly.",
-          ),
+          message,
       });
     }
   }

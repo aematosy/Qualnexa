@@ -169,10 +169,6 @@ export type ProcessSpawnListener = (
 export interface ProcessResult {
   exitCode: number;
 
-  stdout: string;
-
-  stderr: string;
-
   startedAt: string;
 
   finishedAt: string;
@@ -243,10 +239,6 @@ export interface ExecutionJob {
 
   exitCode?: number | undefined;
 
-  stdout: string;
-
-  stderr: string;
-
   error?: string | undefined;
 
   command?: string | undefined;
@@ -254,4 +246,37 @@ export interface ExecutionJob {
   result?: ExecutionResult | undefined;
 
   artifacts: ExecutionArtifact[];
+}
+
+/**
+ * One line of an execution's log. `system` entries are written by Qualnexa
+ * itself (queued, command, exit code, final status...); the others are
+ * the process output. `seq` starts at 1 and increases by one per entry.
+ */
+export type ExecutionLogStream =
+  | "stdout"
+  | "stderr"
+  | "system";
+
+export interface ExecutionLogEntry {
+  seq: number;
+
+  timestamp: string;
+
+  stream: ExecutionLogStream;
+
+  text: string;
+}
+
+export interface ExecutionLogPage {
+  executionId: string;
+
+  entries: ExecutionLogEntry[];
+
+  /** Last seq returned, or the requested `after` when nothing is new. */
+  lastSeq: number;
+
+  hasMore: boolean;
+
+  finished: boolean;
 }

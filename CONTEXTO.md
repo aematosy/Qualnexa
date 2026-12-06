@@ -52,7 +52,7 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 | Entorno | `backend/src/environment/` | Doctor, discovery y selección de JDK. |
 | Persistencia | `backend/src/infrastructure/persistence/database.ts` (`node:sqlite`) | Proyectos, preferencias y ejecuciones en `<QUALNEXA_DATA_DIR>/qualnexa.db` (por defecto `backend/.data/`). Planes, usuarios y sesiones siguen en memoria. |
 
-Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /api/executions/jobs` (202, background) → polling `GET /api/executions/jobs/:id` (1,2 s) → estado final + resultado + artifacts.
+Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /api/executions/jobs` (202, background) → polling `GET /api/executions/jobs/:id` + `GET /api/executions/jobs/:id/logs?after=<seq>` (1,2 s) → estado final + resultado + artifacts.
 
 ## 4. Soporte de frameworks hoy
 
@@ -75,8 +75,8 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 1 | Estados `ERROR`/`TIMEOUT`, `trigger`, ERROR vs FAILED | ✅ Hecho (commit `9aa0de4`) |
 | — | Selección automática de JDK por proyecto | ✅ Hecho (change archivado `2026-12-05-add-java-runtime-auto-selection`) |
 | 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ✅ Hecho (change archivado `2026-12-05-persist-projects-and-executions`) |
-| 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?since=` | ⏭️ Siguiente — proponer con OpenSpec |
-| 4 | `GET /api/executions?projectId=` (listado e histórico) | Pendiente |
+| 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?after=` | ✅ Hecho (change archivado `2026-12-05-structured-execution-logs`) |
+| 4 | `GET /api/executions?projectId=` (listado e histórico) | ⏭️ Siguiente — proponer con OpenSpec |
 | 5 | Validar E2E con proyecto Maven real y Custom Command | Pendiente |
 | 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | Pendiente |
 
@@ -86,7 +86,8 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Proyectos subidos como zip viven en el `tmpdir` del sistema; tras reiniciar el equipo sus ejecuciones terminan en `ERROR`.
 - Si el backend muere, los procesos de tests lanzados pueden seguir vivos (no se guarda el `pid`).
 - `parameters` del plan se aceptan pero no llegan al comando.
-- Logs: un string por stream, sin timestamps; el polling devuelve el job completo.
+- El diálogo de configuración guarda el Custom Command separando argumentos por espacios, sin respetar comillas: `sh -c '…'` se rompe (usar un script, p. ej. `sh run.sh`).
+- El diálogo de logs muestra como máximo las últimas 5.000 líneas; el log completo está en `GET /api/executions/jobs/:id/logs`.
 - Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
@@ -111,8 +112,17 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Se usa OpenSpec para todo cambio de comportamiento; este archivo resume estado y bitácora. |
 | 2026-12-05 | Persistencia con SQLite integrado en Node (`node:sqlite`): sin dependencias nativas (problema de `._*` en exFAT), API síncrona que mantiene las firmas de los stores. Esquema híbrido: columnas para consultar, JSON para el resto. Journal `DELETE`, no WAL. |
 | 2026-12-05 | Re-registrar la misma ubicación conserva el `id` del proyecto. Logs a disco cada ≤2 s; al arrancar, ejecuciones `QUEUED`/`RUNNING` → `ERROR`. |
+| 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 
 ## 9. Bitácora (versionada)
+
+### 0.4.0 — 2026-12-05
+- Logs estructurados: entradas con secuencia, hora y stream (`stdout`, `stderr`, `system`) en `execution_logs` (migración de esquema v2 que convierte los logs existentes).
+- Mensajes del runner en el log (cola, comando, directorio, Java, inicio, cancelación, timeout, código de salida, resultados, artifacts, estado final).
+- `GET /api/executions/jobs/:id/logs?after=&limit=`; **BREAKING**: `GET /api/executions/jobs/:id` sin `stdout`/`stderr`.
+- UI de logs incremental con hora por línea y colores por stream; executor sin copia en memoria de la salida y con decodificación UTF-8 por stream.
+- 24 tests del backend; E2E de logs (27), estados (8), JDK (7) y persistencia (15). `.claude/launch.json` para levantar backend y frontend en el navegador integrado (para pruebas aisladas, arrancar el backend con un `QUALNEXA_DATA_DIR` temporal).
+- Change archivado `2026-12-05-structured-execution-logs`; `execution-lifecycle` con 14 requisitos.
 
 ### 0.3.0 — 2026-12-05
 - Persistencia de proyectos, preferencias de ejecución y ejecuciones en `<QUALNEXA_DATA_DIR>/qualnexa.db` (`node:sqlite`, migraciones por `PRAGMA user_version`); artifacts bajo el mismo directorio.

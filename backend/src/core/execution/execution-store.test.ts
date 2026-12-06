@@ -11,14 +11,18 @@ import type {
 } from "./model.js";
 
 import {
-  appendExecutionOutput,
   getExecutionJob,
   INTERRUPTED_EXECUTION_MESSAGE,
-  LOG_FLUSH_INTERVAL_MS,
   recoverInterruptedExecutions,
   resetExecutionMemory,
   saveExecutionJob,
 } from "./execution-store.js";
+
+import {
+  appendLogEntries,
+  readLogEntries,
+  resetLogMemory,
+} from "./execution-log-store.js";
 
 import {
   getDatabase,
@@ -32,6 +36,7 @@ let current: ReturnType<typeof useTempDatabase> | undefined;
 
 afterEach(() => {
   resetExecutionMemory();
+  resetLogMemory();
   current?.dispose();
   current = undefined;
 });
@@ -39,6 +44,7 @@ afterEach(() => {
 /** Simulates a backend restart: memory is lost, the database file stays. */
 function restart(): void {
   resetExecutionMemory();
+  resetLogMemory();
   current?.reopen();
 }
 
@@ -55,22 +61,19 @@ function job(
     frameworks: ["Karate"],
     status,
     trigger: "MANUAL",
-    stdout: "",
-    stderr: "",
     artifacts: [],
     ...overrides,
   };
 }
 
-function storedStdout(
+function storedLogCount(
   id: string,
-): string {
-  const row =
+): number {
+  return (
     getDatabase()
-      .prepare("SELECT data FROM executions WHERE id = ?")
-      .get(id) as { data: string };
-
-  return (JSON.parse(row.data) as ExecutionJob).stdout;
+      .prepare("SELECT COUNT(*) AS n FROM execution_logs WHERE execution_id = ?")
+      .get(id) as { n: number }
+  ).n;
 }
 
 test("a finished execution reads the same after a restart", () => {
@@ -82,8 +85,6 @@ test("a finished execution reads the same after a restart", () => {
       finishedAt: "2026-12-05T10:01:00.000Z",
       durationMs: 60000,
       exitCode: 1,
-      stdout: "out",
-      stderr: "err",
       command: "mvn -B test",
       result: { total: 2, passed: 1, failed: 1, skipped: 0, flaky: 0, source: "junit-xml" },
       artifacts: [{ name: "report.zip", relativePath: "report.zip", sizeBytes: 10 }],
@@ -98,52 +99,32 @@ test("a finished execution reads the same after a restart", () => {
   assert.equal(getExecutionJob("missing"), undefined);
 });
 
-test("output is visible at once but written at most once per interval", () => {
+test("every state change writes pending log entries", () => {
   current = useTempDatabase();
 
-  const t0 = 1_000_000;
+  saveExecutionJob(job("e2", "QUEUED"));
+  appendLogEntries("e2", [{ stream: "stdout", text: "a" }], 1_000_000);
+  appendLogEntries("e2", [{ stream: "stdout", text: "b" }], 1_000_010);
+  assert.equal(storedLogCount("e2"), 1, "second entry still pending");
 
-  saveExecutionJob(job("e2", "RUNNING"), t0);
+  saveExecutionJob(job("e2", "RUNNING"));
+  assert.equal(storedLogCount("e2"), 2);
 
-  appendExecutionOutput("e2", { stream: "stdout", text: "a" }, t0 + 10);
-  appendExecutionOutput("e2", { stream: "stdout", text: "b" }, t0 + 20);
-  appendExecutionOutput("e2", { stream: "stderr", text: "x" }, t0 + 30);
-
-  assert.equal(getExecutionJob("e2")?.stdout, "ab");
-  assert.equal(getExecutionJob("e2")?.stderr, "x");
-  assert.equal(storedStdout("e2"), "", "not written before the interval");
-
-  appendExecutionOutput("e2", { stream: "stdout", text: "c" }, t0 + LOG_FLUSH_INTERVAL_MS);
-
-  assert.equal(storedStdout("e2"), "abc", "written once the interval elapsed");
+  appendLogEntries("e2", [{ stream: "stdout", text: "c" }], 1_000_020);
+  saveExecutionJob(job("e2", "PASSED"));
+  assert.equal(storedLogCount("e2"), 3);
 });
 
-test("output followed by silence still reaches the disk", async () => {
-  current = useTempDatabase();
-
-  saveExecutionJob(job("e3", "RUNNING"));
-  appendExecutionOutput("e3", { stream: "stdout", text: "last line" });
-
-  assert.equal(storedStdout("e3"), "");
-
-  await new Promise((resolve) => setTimeout(resolve, LOG_FLUSH_INTERVAL_MS + 200));
-
-  assert.equal(storedStdout("e3"), "last line");
-});
-
-test("startup recovery marks only active executions as ERROR", () => {
+test("startup recovery marks only active executions as ERROR and closes their log", () => {
   current = useTempDatabase();
 
   const statuses: ExecutionJobStatus[] =
     ["QUEUED", "RUNNING", "PASSED", "FAILED", "ERROR", "CANCELLED", "TIMEOUT"];
 
   for (const status of statuses) {
-    saveExecutionJob(
-      job(status, status, {
-        startedAt: "2026-12-05T10:00:00.000Z",
-        stdout: `logs of ${status}`,
-      }),
-    );
+    saveExecutionJob(job(status, status, { startedAt: "2026-12-05T10:00:00.000Z" }));
+    appendLogEntries(status, [{ stream: "stdout", text: `logs of ${status}` }]);
+    saveExecutionJob(job(status, status, { startedAt: "2026-12-05T10:00:00.000Z" }));
   }
 
   restart();
@@ -161,12 +142,21 @@ test("startup recovery marks only active executions as ERROR", () => {
     assert.equal(recoveredJob?.status, "ERROR");
     assert.equal(recoveredJob?.error, INTERRUPTED_EXECUTION_MESSAGE);
     assert.equal(recoveredJob?.finishedAt, "2026-12-05T10:05:00.000Z");
-    assert.equal(recoveredJob?.stdout, `logs of ${status}`);
+    assert.equal(recoveredJob?.durationMs, 5 * 60 * 1000);
+
+    assert.deepEqual(
+      readLogEntries(status, 0, 10).entries.map((entry) => [entry.stream, entry.text]),
+      [
+        ["stdout", `logs of ${status}`],
+        ["system", `Finished: ERROR — ${INTERRUPTED_EXECUTION_MESSAGE}`],
+      ],
+    );
   }
 
   for (const status of ["PASSED", "FAILED", "ERROR", "CANCELLED", "TIMEOUT"] as const) {
     assert.equal(getExecutionJob(status)?.status, status);
     assert.equal(getExecutionJob(status)?.error, undefined);
+    assert.equal(readLogEntries(status, 0, 10).entries.length, 1);
   }
 
   assert.equal(recoverInterruptedExecutions(), 0, "idempotent");

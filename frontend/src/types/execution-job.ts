@@ -52,9 +52,6 @@ export interface ExecutionJob {
 
   exitCode?: number;
 
-  stdout: string;
-  stderr: string;
-
   error?: string;
 
   command?: string;
@@ -62,6 +59,26 @@ export interface ExecutionJob {
   result?: ExecutionResult;
 
   artifacts: ExecutionArtifact[];
+}
+
+export type ExecutionLogStream =
+  | "stdout"
+  | "stderr"
+  | "system";
+
+export interface ExecutionLogEntry {
+  seq: number;
+  timestamp: string;
+  stream: ExecutionLogStream;
+  text: string;
+}
+
+export interface ExecutionLogPage {
+  executionId: string;
+  entries: ExecutionLogEntry[];
+  lastSeq: number;
+  hasMore: boolean;
+  finished: boolean;
 }
 
 export interface CustomCommandConfig {

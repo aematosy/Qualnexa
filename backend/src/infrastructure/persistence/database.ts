@@ -10,6 +10,14 @@ import {
   DatabaseSync,
 } from "node:sqlite";
 
+import {
+  migrateToExecutionLogs,
+} from "./migration-v2-execution-logs.js";
+
+type Migration =
+  | string
+  | ((db: DatabaseSync) => void);
+
 /**
  * Ordered schema migrations. Index + 1 is the schema version stored in
  * PRAGMA user_version; never edit an applied migration, append a new one.
@@ -18,7 +26,7 @@ import {
  * the fields needed to query (identity, ownership, status, dates) get
  * their own columns.
  */
-const MIGRATIONS: string[] = [
+const MIGRATIONS: Migration[] = [
   `
   CREATE TABLE projects (
     id TEXT PRIMARY KEY,
@@ -48,6 +56,8 @@ const MIGRATIONS: string[] = [
   CREATE INDEX executions_by_project
     ON executions (project_id, created_at);
   `,
+
+  migrateToExecutionLogs,
 ];
 
 let database: DatabaseSync | undefined;
@@ -64,21 +74,31 @@ function currentSchemaVersion(
   return row?.user_version ?? 0;
 }
 
-function migrate(
+/**
+ * Applies pending migrations, each in its own transaction, up to
+ * `targetVersion` (all of them by default; tests use a lower target).
+ */
+export function migrate(
   db: DatabaseSync,
+  targetVersion: number = MIGRATIONS.length,
 ): void {
 
   for (
     let version = currentSchemaVersion(db);
-    version < MIGRATIONS.length;
+    version < targetVersion;
     version += 1
   ) {
+    const migration =
+      MIGRATIONS[version] as Migration;
+
     db.exec("BEGIN");
 
     try {
-      db.exec(
-        MIGRATIONS[version] as string,
-      );
+      if (typeof migration === "string") {
+        db.exec(migration);
+      } else {
+        migration(db);
+      }
 
       db.exec(
         `PRAGMA user_version = ${version + 1}`,

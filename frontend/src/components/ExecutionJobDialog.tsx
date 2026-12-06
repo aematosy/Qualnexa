@@ -17,6 +17,8 @@ import {
 
 import type {
   ExecutionJob,
+  ExecutionLogEntry,
+  ExecutionLogPage,
 } from "../types/execution-job";
 
 type Props = {
@@ -25,6 +27,29 @@ type Props = {
 };
 
 const POLL_INTERVAL_MS = 1200;
+
+const LOG_PAGE_SIZE = 1000;
+
+// Rendering hundreds of thousands of lines would freeze the dialog; the
+// full log stays available through the API.
+const MAX_RENDERED_LOG_LINES = 5000;
+
+const STREAM_CLASS: Record<ExecutionLogEntry["stream"], string> = {
+  stdout: "text-[#d1d1d6]",
+  stderr: "text-[#ff6961]",
+  system: "text-[#64d2ff]",
+};
+
+function formatLogTime(
+  timestamp: string,
+): string {
+  return new Date(timestamp).toLocaleTimeString(
+    undefined,
+    {
+      hour12: false,
+    },
+  );
+}
 
 const TERMINAL_STATUSES =
   new Set([
@@ -58,10 +83,21 @@ export function ExecutionJobDialog({
     setStopping,
   ] = useState(false);
 
+  const [
+    logEntries,
+    setLogEntries,
+  ] = useState<ExecutionLogEntry[]>(
+    [],
+  );
+
   const logsRef =
     useRef<HTMLDivElement | null>(
       null,
     );
+
+  // Follow new log lines only while the user is at the bottom.
+  const followLogsRef =
+    useRef(true);
 
   useEffect(() => {
     if (!jobId) {
@@ -70,9 +106,52 @@ export function ExecutionJobDialog({
     }
 
     setStopping(false);
+    setLogEntries([]);
+    followLogsRef.current = true;
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastSeq = 0;
+
+    // Reads every log page available now; returns whether the log is complete.
+    async function fetchNewLogs(): Promise<boolean> {
+      for (;;) {
+        const response =
+          await fetch(
+            `/api/executions/jobs/${jobId}/logs?after=${lastSeq}&limit=${LOG_PAGE_SIZE}`,
+          );
+
+        if (!response.ok) {
+          throw new Error(
+            "Unable to load execution logs.",
+          );
+        }
+
+        const page =
+          (await response.json()) as ExecutionLogPage;
+
+        if (cancelled) {
+          return false;
+        }
+
+        if (page.entries.length > 0) {
+          setLogEntries(
+            (previous) =>
+              [
+                ...previous,
+                ...page.entries,
+              ].slice(-MAX_RENDERED_LOG_LINES),
+          );
+        }
+
+        lastSeq =
+          page.lastSeq;
+
+        if (!page.hasMore) {
+          return page.finished;
+        }
+      }
+    }
 
     async function poll() {
       try {
@@ -95,12 +174,21 @@ export function ExecutionJobDialog({
         }
 
         setJob(data);
+
+        const logsComplete =
+          await fetchNewLogs();
+
+        if (cancelled) {
+          return;
+        }
+
         setError(null);
 
         if (
           !TERMINAL_STATUSES.has(
             data.status,
-          )
+          ) ||
+          !logsComplete
         ) {
           timer =
             setTimeout(
@@ -139,11 +227,27 @@ export function ExecutionJobDialog({
   }, [jobId]);
 
   useEffect(() => {
-    if (logsRef.current) {
+    if (
+      logsRef.current &&
+      followLogsRef.current
+    ) {
       logsRef.current.scrollTop =
         logsRef.current.scrollHeight;
     }
-  }, [job?.stdout, job?.stderr]);
+  }, [logEntries]);
+
+  function handleLogsScroll() {
+    const element =
+      logsRef.current;
+
+    if (element) {
+      followLogsRef.current =
+        element.scrollHeight -
+          element.scrollTop -
+          element.clientHeight <
+        24;
+    }
+  }
 
   async function stopExecution() {
     if (!jobId) {
@@ -333,16 +437,36 @@ export function ExecutionJobDialog({
 
                 <div
                   ref={logsRef}
+                  onScroll={handleLogsScroll}
                   className="max-h-72 overflow-y-auto rounded-[16px] bg-[#1c1c1e] p-4 font-mono text-[11.5px] leading-5 text-[#d1d1d6]"
                 >
-                  <pre className="whitespace-pre-wrap">
-                    {job.stdout || "(no output yet)"}
-                  </pre>
+                  {logEntries.length === 0 ? (
+                    <div className="text-[#8e8e93]">
+                      (no output yet)
+                    </div>
+                  ) : (
+                    <>
+                      {(logEntries[0]?.seq ?? 1) > 1 && (
+                        <div className="mb-1 text-[#8e8e93]">
+                          Showing the last {logEntries.length} lines.
+                        </div>
+                      )}
 
-                  {job.stderr && (
-                    <pre className="mt-2 whitespace-pre-wrap text-[#ff6961]">
-                      {job.stderr}
-                    </pre>
+                      {logEntries.map((entry) => (
+                        <div
+                          key={entry.seq}
+                          className="flex gap-3"
+                        >
+                          <span className="shrink-0 select-none text-[#636366]">
+                            {formatLogTime(entry.timestamp)}
+                          </span>
+
+                          <span className={`min-w-0 whitespace-pre-wrap break-all ${STREAM_CLASS[entry.stream]}`}>
+                            {entry.text || "\u00a0"}
+                          </span>
+                        </div>
+                      ))}
+                    </>
                   )}
                 </div>
               </section>

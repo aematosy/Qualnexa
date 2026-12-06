@@ -2,15 +2,17 @@ import type {
   ExecutionJob,
   ExecutionJobStatus,
   ExecutionPlan,
-  ProcessOutputChunk,
 } from "./model.js";
 
 import {
   getDatabase,
 } from "../../infrastructure/persistence/database.js";
 
-/** Running executions write their logs to disk at most this often. */
-export const LOG_FLUSH_INTERVAL_MS = 2000;
+import {
+  appendLogEntries,
+  closeLogs,
+  flushLogs,
+} from "./execution-log-store.js";
 
 const ACTIVE_STATUSES =
   new Set<ExecutionJobStatus>([
@@ -28,19 +30,13 @@ const plans =
     ExecutionPlan
   >();
 
-// Active executions are served from memory so polling sees new output
-// immediately; disk is the source of truth for everything else.
+// Active executions are served from memory; disk is the source of truth
+// for everything else. Logs live in execution-log-store.
 const activeJobs =
   new Map<
     string,
     ExecutionJob
   >();
-
-const lastFlushAt =
-  new Map<string, number>();
-
-const pendingFlushes =
-  new Map<string, NodeJS.Timeout>();
 
 export function saveExecutionPlan(
   plan: ExecutionPlan,
@@ -57,22 +53,19 @@ export function getExecutionPlan(
   return plans.get(id);
 }
 
-function cancelPendingFlush(
-  jobId: string,
-): void {
-
-  const timer =
-    pendingFlushes.get(jobId);
-
-  if (timer) {
-    clearTimeout(timer);
-    pendingFlushes.delete(jobId);
-  }
+export function isActiveStatus(
+  status: ExecutionJobStatus,
+): boolean {
+  return ACTIVE_STATUSES.has(status);
 }
 
-function writeJob(
+/**
+ * Stores an execution and writes it to disk immediately, together with
+ * any pending log entries. Call it on every state change.
+ */
+export function saveExecutionJob(
   job: ExecutionJob,
-  now: number,
+  now: number = Date.now(),
 ): void {
 
   getDatabase()
@@ -98,108 +91,16 @@ function writeJob(
       JSON.stringify(job),
     );
 
-  lastFlushAt.set(
-    job.id,
-    now,
-  );
-}
-
-/**
- * Stores an execution and writes it to disk immediately. Use it for every
- * state change; use appendExecutionOutput for log output.
- */
-export function saveExecutionJob(
-  job: ExecutionJob,
-  now: number = Date.now(),
-): void {
-
-  cancelPendingFlush(job.id);
-
-  writeJob(
-    job,
-    now,
-  );
-
-  if (ACTIVE_STATUSES.has(job.status)) {
+  if (isActiveStatus(job.status)) {
     activeJobs.set(
       job.id,
       job,
     );
+
+    flushLogs(job.id);
   } else {
     activeJobs.delete(job.id);
-    lastFlushAt.delete(job.id);
-  }
-}
-
-/**
- * Appends process output to an active execution. Readers see it at once;
- * it is written to disk at most every LOG_FLUSH_INTERVAL_MS, and a trailing
- * write makes sure output followed by silence also reaches the disk.
- */
-export function appendExecutionOutput(
-  jobId: string,
-  chunk: ProcessOutputChunk,
-  now: number = Date.now(),
-): void {
-
-  const current =
-    activeJobs.get(jobId);
-
-  if (!current) {
-    return;
-  }
-
-  const updated: ExecutionJob = {
-    ...current,
-
-    stdout:
-      chunk.stream === "stdout"
-        ? current.stdout + chunk.text
-        : current.stdout,
-
-    stderr:
-      chunk.stream === "stderr"
-        ? current.stderr + chunk.text
-        : current.stderr,
-  };
-
-  activeJobs.set(
-    jobId,
-    updated,
-  );
-
-  const elapsed =
-    now - (lastFlushAt.get(jobId) ?? 0);
-
-  if (elapsed >= LOG_FLUSH_INTERVAL_MS) {
-    cancelPendingFlush(jobId);
-    writeJob(updated, now);
-    return;
-  }
-
-  if (!pendingFlushes.has(jobId)) {
-    const timer =
-      setTimeout(
-        () => {
-          pendingFlushes.delete(jobId);
-
-          const latest =
-            activeJobs.get(jobId);
-
-          if (latest) {
-            writeJob(latest, Date.now());
-          }
-        },
-        LOG_FLUSH_INTERVAL_MS - elapsed,
-      );
-
-    // Never keep the process alive just to flush logs.
-    timer.unref();
-
-    pendingFlushes.set(
-      jobId,
-      timer,
-    );
+    closeLogs(job.id);
   }
 }
 
@@ -228,8 +129,8 @@ export function getExecutionJob(
 
 /**
  * Marks as ERROR every execution left QUEUED or RUNNING by a previous
- * backend process. Must run at startup, before any execution starts.
- * Returns how many executions were recovered.
+ * backend process, closing its log with a `system` entry. Must run at
+ * startup, before any execution starts. Returns how many were recovered.
  */
 export function recoverInterruptedExecutions(
   now: number = Date.now(),
@@ -248,6 +149,17 @@ export function recoverInterruptedExecutions(
   for (const row of rows) {
     const job =
       JSON.parse(row.data) as ExecutionJob;
+
+    appendLogEntries(
+      job.id,
+      [
+        {
+          stream: "system",
+          text: `Finished: ERROR — ${INTERRUPTED_EXECUTION_MESSAGE}`,
+        },
+      ],
+      now,
+    );
 
     saveExecutionJob(
       {
@@ -275,13 +187,6 @@ export function recoverInterruptedExecutions(
 
 /** Test helper: forget in-memory state, as a backend restart would. */
 export function resetExecutionMemory(): void {
-
-  for (const timer of pendingFlushes.values()) {
-    clearTimeout(timer);
-  }
-
-  pendingFlushes.clear();
-  lastFlushAt.clear();
   activeJobs.clear();
   plans.clear();
 }

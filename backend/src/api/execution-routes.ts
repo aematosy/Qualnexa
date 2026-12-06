@@ -52,6 +52,18 @@ import {
   resolveJavaRuntime,
 } from "../environment/jdk-selection.js";
 
+import {
+  readLogEntries,
+} from "../core/execution/execution-log-store.js";
+
+import {
+  isActiveStatus,
+} from "../core/execution/execution-store.js";
+
+import type {
+  ExecutionLogPage,
+} from "../core/execution/model.js";
+
 const selectionSchema =
   z.discriminatedUnion(
     "type",
@@ -135,6 +147,28 @@ const requestSchema =
         ]),
       )
         .optional(),
+  });
+
+const DEFAULT_LOG_PAGE_SIZE = 1000;
+
+const MAX_LOG_PAGE_SIZE = 5000;
+
+const logQuerySchema =
+  z.object({
+    after:
+      z.coerce
+        .number()
+        .int()
+        .min(0)
+        .default(0),
+
+    limit:
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_LOG_PAGE_SIZE)
+        .default(DEFAULT_LOG_PAGE_SIZE),
   });
 
 const startJobSchema =
@@ -373,6 +407,83 @@ export async function executionRoutes(
       }
 
       return job;
+    },
+  );
+
+  app.get(
+    "/api/executions/jobs/:id/logs",
+    async (
+      request,
+      reply,
+    ) => {
+
+      const { id } =
+        request.params as {
+          id: string;
+        };
+
+      const parsed =
+        logQuerySchema.safeParse(
+          request.query,
+        );
+
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "Invalid log query: 'after' must be an integer >= 0 and 'limit' an integer between 1 and 5000.",
+
+            issues:
+              parsed.error.issues,
+          });
+      }
+
+      const job =
+        getExecutionJob(id);
+
+      if (!job) {
+        return reply
+          .code(404)
+          .send({
+            message:
+              "Execution job not found.",
+          });
+      }
+
+      // Read the status before the entries: if the execution was already
+      // finished, every entry it will ever have is on this page or later.
+      const finished =
+        !isActiveStatus(
+          job.status,
+        );
+
+      const {
+        entries,
+        hasMore,
+      } =
+        readLogEntries(
+          id,
+          parsed.data.after,
+          parsed.data.limit,
+        );
+
+      const page: ExecutionLogPage = {
+        executionId:
+          id,
+
+        entries,
+
+        lastSeq:
+          entries.at(-1)?.seq ??
+          parsed.data.after,
+
+        hasMore,
+
+        finished,
+      };
+
+      return page;
     },
   );
 
