@@ -29,6 +29,9 @@ artifacts/
 node_modules/
 .aider*
 
+# Persisted data (database, artifacts)
+backend/.data/
+
 # Build outputs
 backend/dist/
 frontend/dist/

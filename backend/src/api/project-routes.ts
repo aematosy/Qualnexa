@@ -101,11 +101,10 @@ export async function projectRoutes(
             },
           );
 
-        saveProject(
+        // Re-registering a location keeps its id: return what was stored.
+        return saveProject(
           manifest,
         );
-
-        return manifest;
       } catch (error) {
         return reply
           .code(400)

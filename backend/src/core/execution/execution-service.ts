@@ -22,6 +22,7 @@ import type {
 } from "./model.js";
 
 import {
+  appendExecutionOutput,
   getExecutionJob,
   saveExecutionJob,
 } from "./execution-store.js";
@@ -216,28 +217,10 @@ export class ExecutionService {
         await this.processExecutor.execute(
           specification,
           (chunk) => {
-            const current =
-              getExecutionJob(
-                job.id,
-              );
-
-            if (!current) {
-              return;
-            }
-
-            saveExecutionJob({
-              ...current,
-
-              stdout:
-                chunk.stream === "stdout"
-                  ? current.stdout + chunk.text
-                  : current.stdout,
-
-              stderr:
-                chunk.stream === "stderr"
-                  ? current.stderr + chunk.text
-                  : current.stderr,
-            });
+            appendExecutionOutput(
+              job.id,
+              chunk,
+            );
           },
 
           (handle) => {

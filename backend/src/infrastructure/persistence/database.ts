@@ -1,0 +1,148 @@
+import {
+  mkdirSync,
+} from "node:fs";
+
+import {
+  dirname,
+} from "node:path";
+
+import {
+  DatabaseSync,
+} from "node:sqlite";
+
+/**
+ * Ordered schema migrations. Index + 1 is the schema version stored in
+ * PRAGMA user_version; never edit an applied migration, append a new one.
+ *
+ * Domain objects are stored as JSON in `manifest` / `data` columns; only
+ * the fields needed to query (identity, ownership, status, dates) get
+ * their own columns.
+ */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    location TEXT NOT NULL UNIQUE,
+    manifest TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE execution_preferences (
+    project_id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE executions (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    trigger TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    data TEXT NOT NULL
+  );
+
+  CREATE INDEX executions_by_project
+    ON executions (project_id, created_at);
+  `,
+];
+
+let database: DatabaseSync | undefined;
+
+function currentSchemaVersion(
+  db: DatabaseSync,
+): number {
+
+  const row =
+    db.prepare(
+      "PRAGMA user_version",
+    ).get() as { user_version: number } | undefined;
+
+  return row?.user_version ?? 0;
+}
+
+function migrate(
+  db: DatabaseSync,
+): void {
+
+  for (
+    let version = currentSchemaVersion(db);
+    version < MIGRATIONS.length;
+    version += 1
+  ) {
+    db.exec("BEGIN");
+
+    try {
+      db.exec(
+        MIGRATIONS[version] as string,
+      );
+
+      db.exec(
+        `PRAGMA user_version = ${version + 1}`,
+      );
+
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+/**
+ * Opens (creating if needed) the database at `path`, applies pending
+ * migrations and makes it the active database for the stores.
+ * Throws if the file cannot be created or opened.
+ */
+export function openDatabase(
+  path: string,
+): DatabaseSync {
+
+  closeDatabase();
+
+  mkdirSync(
+    dirname(path),
+    {
+      recursive: true,
+    },
+  );
+
+  const db =
+    new DatabaseSync(path);
+
+  // Rollback journal instead of WAL: WAL relies on shared memory, which is
+  // unreliable on non-APFS volumes such as the exFAT disk used in development.
+  db.exec("PRAGMA journal_mode = DELETE");
+
+  migrate(db);
+
+  database = db;
+
+  return db;
+}
+
+export function getDatabase(): DatabaseSync {
+
+  if (!database) {
+    throw new Error(
+      "Database is not open. Call openDatabase() during startup.",
+    );
+  }
+
+  return database;
+}
+
+export function closeDatabase(): void {
+
+  database?.close();
+  database = undefined;
+}
+
+export function schemaVersion(): number {
+  return currentSchemaVersion(
+    getDatabase(),
+  );
+}

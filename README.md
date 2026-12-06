@@ -24,7 +24,7 @@ Architecture:
 
 - Frontend: React + TypeScript + Vite (`frontend/`)
 - Backend: Fastify + TypeScript (`backend/`)
-- Persistence: in-memory (no database yet)
+- Persistence: SQLite (`node:sqlite`) in `QUALNEXA_DATA_DIR` (default `backend/.data/`); users, sessions and plans still in memory
 - Email delivery: Resend in production, local mailbox fallback in development
 - Execution: local process execution (no container isolation yet)
 

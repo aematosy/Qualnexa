@@ -22,6 +22,7 @@ Validaciones antes de cerrar un cambio:
 
 ```bash
 npm --prefix backend run typecheck
+npm --prefix backend test
 npm --prefix frontend run build
 npx openspec validate --all --strict
 ```
@@ -49,7 +50,7 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 | Proceso | `backend/src/infrastructure/process/node-process-executor.ts` | `spawn` sin shell, grupo de procesos, timeout y kill de árbol. |
 | Resultados | `backend/src/results/` | Solo JUnit XML (surefire/failsafe/Gradle). Artifacts → `backend/.data/artifacts/<jobId>`. |
 | Entorno | `backend/src/environment/` | Doctor, discovery y selección de JDK. |
-| Persistencia | `Map` en memoria | **Se pierde todo al reiniciar**, salvo artifacts en disco. |
+| Persistencia | `backend/src/infrastructure/persistence/database.ts` (`node:sqlite`) | Proyectos, preferencias y ejecuciones en `<QUALNEXA_DATA_DIR>/qualnexa.db` (por defecto `backend/.data/`). Planes, usuarios y sesiones siguen en memoria. |
 
 Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /api/executions/jobs` (202, background) → polling `GET /api/executions/jobs/:id` (1,2 s) → estado final + resultado + artifacts.
 
@@ -73,15 +74,17 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 |---|---|---|
 | 1 | Estados `ERROR`/`TIMEOUT`, `trigger`, ERROR vs FAILED | ✅ Hecho (commit `9aa0de4`) |
 | — | Selección automática de JDK por proyecto | ✅ Hecho (change archivado `2026-12-05-add-java-runtime-auto-selection`) |
-| 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ⏭️ Siguiente — proponer con OpenSpec |
-| 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?since=` | Pendiente |
+| 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ✅ Hecho (change archivado `2026-12-05-persist-projects-and-executions`) |
+| 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?since=` | ⏭️ Siguiente — proponer con OpenSpec |
 | 4 | `GET /api/executions?projectId=` (listado e histórico) | Pendiente |
 | 5 | Validar E2E con proyecto Maven real y Custom Command | Pendiente |
 | 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | Pendiente |
 
 ## 6. Limitaciones conocidas
 
-- Persistencia solo en memoria (proyectos, planes, ejecuciones, preferencias, usuarios).
+- Usuarios, sesiones y planes de ejecución siguen en memoria (se pierden al reiniciar).
+- Proyectos subidos como zip viven en el `tmpdir` del sistema; tras reiniciar el equipo sus ejecuciones terminan en `ERROR`.
+- Si el backend muere, los procesos de tests lanzados pueden seguir vivos (no se guarda el `pid`).
 - `parameters` del plan se aceptan pero no llegan al comando.
 - Logs: un string por stream, sin timestamps; el polling devuelve el job completo.
 - Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
@@ -89,7 +92,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
-- No hay tests automatizados en el repo; las pruebas E2E se han hecho con scripts temporales contra el backend en un puerto de prueba.
+- Tests unitarios del backend: `npm --prefix backend test` (`node:test`). Las pruebas E2E se hacen con scripts temporales contra el backend en un puerto de prueba y un `QUALNEXA_DATA_DIR` temporal.
 
 ## 7. Entorno local (máquina de desarrollo)
 
@@ -106,8 +109,16 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | `FAILED` solo con resultados parseados que muestran fallos; el resto de terminaciones anómalas son `ERROR`. |
 | 2026-12-05 | La JDK se decide al crear el plan (check `java-runtime`) y la ejecución usa exactamente esa. Orden: fijada → exacta → superior más cercana → por defecto. Nunca se toca el Java del sistema. |
 | 2026-12-05 | Se usa OpenSpec para todo cambio de comportamiento; este archivo resume estado y bitácora. |
+| 2026-12-05 | Persistencia con SQLite integrado en Node (`node:sqlite`): sin dependencias nativas (problema de `._*` en exFAT), API síncrona que mantiene las firmas de los stores. Esquema híbrido: columnas para consultar, JSON para el resto. Journal `DELETE`, no WAL. |
+| 2026-12-05 | Re-registrar la misma ubicación conserva el `id` del proyecto. Logs a disco cada ≤2 s; al arrancar, ejecuciones `QUEUED`/`RUNNING` → `ERROR`. |
 
 ## 9. Bitácora (versionada)
+
+### 0.3.0 — 2026-12-05
+- Persistencia de proyectos, preferencias de ejecución y ejecuciones en `<QUALNEXA_DATA_DIR>/qualnexa.db` (`node:sqlite`, migraciones por `PRAGMA user_version`); artifacts bajo el mismo directorio.
+- Identidad estable del proyecto por ubicación; recuperación de ejecuciones interrumpidas al arrancar; logs a disco con throttling de 2 s.
+- Primeros tests del backend (`npm --prefix backend test`, 14 tests). E2E de reinicio y de caída verificados.
+- Specs: nueva `project-registry`; `execution-lifecycle` +2 requisitos. Change archivado `2026-12-05-persist-projects-and-executions`.
 
 ### 0.2.0 — 2026-12-05
 - OpenSpec inicializado (skills de Claude en `.claude/skills`), specs base: `execution-lifecycle`, `java-runtime-selection`.

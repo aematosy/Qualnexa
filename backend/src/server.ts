@@ -9,6 +9,7 @@ import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import cookie from "@fastify/cookie";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import * as bcrypt from "bcrypt";
 
 import {
@@ -135,6 +136,15 @@ import {
 import {
   environmentRoutes,
 } from "./api/environment-routes.js";
+import {
+  dataDirectory,
+} from "./config/data-dir.js";
+import {
+  openDatabase,
+} from "./infrastructure/persistence/database.js";
+import {
+  recoverInterruptedExecutions,
+} from "./core/execution/execution-store.js";
 
 import {
   executionPreferencesRoutes,
@@ -160,6 +170,41 @@ const app =
   Fastify({
     logger: true,
   });
+
+// Persistence must be ready before any route can read or write data, and
+// executions interrupted by a previous stop must not stay RUNNING forever.
+const databasePath =
+  join(
+    dataDirectory(),
+    "qualnexa.db",
+  );
+
+try {
+  openDatabase(
+    databasePath,
+  );
+
+  const recovered =
+    recoverInterruptedExecutions();
+
+  app.log.info(
+    {
+      databasePath,
+      recoveredExecutions: recovered,
+    },
+    "persistence ready",
+  );
+} catch (error) {
+  app.log.error(
+    {
+      databasePath,
+      err: error,
+    },
+    "unable to open the Qualnexa database; set QUALNEXA_DATA_DIR to a writable directory",
+  );
+
+  process.exit(1);
+}
 
 await app.register(
   cors,
