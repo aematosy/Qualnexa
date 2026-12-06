@@ -440,20 +440,16 @@ export class ExecutionService {
         DEFAULT_TIMEOUT_MS;
     }
 
-    const hasJavaRuntime =
-      project.runtimes.some(
-        (runtime) =>
-          runtime.type === "JAVA",
-      );
+    // Chosen at planning time from the user's pinned JDK or the
+    // project's declared Java version (see environment/jdk-selection.ts).
+    const javaHome =
+      plan.runtimeSelection?.javaHome;
 
-    if (
-      preferences?.jdkPath &&
-      hasJavaRuntime
-    ) {
+    if (javaHome) {
       specification =
         applyJdkOverride(
           specification,
-          preferences.jdkPath,
+          javaHome,
         );
     }
 

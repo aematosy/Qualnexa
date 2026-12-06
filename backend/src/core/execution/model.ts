@@ -81,9 +81,20 @@ export interface ExecutionPlan {
 
   readiness: ReadinessCheck[];
 
+  runtimeSelection?:
+    RuntimeSelection | undefined;
+
   status:
     | "READY"
     | "BLOCKED";
+}
+
+/**
+ * Runtime installations chosen for an execution at planning time.
+ * Undefined values mean the process inherits the backend's environment.
+ */
+export interface RuntimeSelection {
+  javaHome?: string | undefined;
 }
 
 /**

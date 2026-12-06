@@ -48,6 +48,10 @@ import {
   artifactsDirectoryFor,
 } from "../config/artifacts-dir.js";
 
+import {
+  resolveJavaRuntime,
+} from "../environment/jdk-selection.js";
+
 const selectionSchema =
   z.discriminatedUnion(
     "type",
@@ -219,6 +223,23 @@ export async function executionRoutes(
                 ),
             },
           );
+
+        const javaRuntime =
+          await resolveJavaRuntime(
+            project,
+            preferences?.jdkPath,
+          );
+
+        if (javaRuntime) {
+          plan.readiness.push(
+            javaRuntime.readiness,
+          );
+
+          plan.runtimeSelection = {
+            javaHome:
+              javaRuntime.javaHome,
+          };
+        }
 
         saveExecutionPlan(
           plan,

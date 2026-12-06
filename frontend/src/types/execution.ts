@@ -64,6 +64,10 @@ export interface ExecutionPlan {
 
   readiness: ReadinessCheck[];
 
+  runtimeSelection?: {
+    javaHome?: string;
+  };
+
   status:
     | "READY"
     | "BLOCKED";

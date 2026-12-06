@@ -109,6 +109,12 @@ export function ExecutionConfigurationDialog({
     setCustomTimeoutMinutes,
   ] = useState("30");
 
+  const requiredJavaVersion =
+    project?.runtimes.find(
+      (runtime) =>
+        runtime.type === "JAVA",
+    )?.versionConstraint;
+
   const requiresJava =
     useMemo(
       () =>
@@ -686,7 +692,9 @@ export function ExecutionConfigurationDialog({
                 className="w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
               >
                 <option value="">
-                  System default
+                  {requiredJavaVersion
+                    ? `Automatic — Java ${requiredJavaVersion} required by the project`
+                    : "Automatic — system default"}
                 </option>
 
                 {jdks.map((jdk) => (
@@ -708,8 +716,9 @@ export function ExecutionConfigurationDialog({
               </select>
 
               <p className="mt-2 text-[11.5px] leading-5 text-[var(--text-quaternary)]">
-                Runs this execution with the selected JDK without changing
-                your system's default Java installation.
+                Automatic picks the installed JDK matching the project's Java
+                version (or the closest newer one). Choose a JDK to pin it for
+                this project. Your system's default Java is never changed.
               </p>
             </section>
           )}
