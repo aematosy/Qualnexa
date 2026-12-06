@@ -1,3 +1,7 @@
+import type {
+  ExecutionSelection,
+} from "./execution";
+
 export interface ExecutionFailure {
   testId: string;
   testName: string;
@@ -115,6 +119,10 @@ export interface ExecutionJob {
 
   environment?: string;
 
+  /** What the plan selected; absent on executions created before 0.6.0. */
+  selection?: ExecutionSelection;
+  plannedTestCount?: number;
+
   status: ExecutionJobStatus;
 
   lifecycleStatus?: ExecutionLifecycleStatus;
@@ -200,4 +208,30 @@ export interface ExecutionPreferences {
   projectId: string;
   jdkPath?: string;
   customCommand?: CustomCommandConfig;
+}
+
+/** One row of GET /api/executions (no logs, artifact count only). */
+export interface ExecutionSummary {
+  id: string;
+  projectId: string;
+  projectName: string;
+  frameworks: string[];
+  environment?: string;
+  selection?: ExecutionSelection;
+  plannedTestCount?: number;
+  status: ExecutionJobStatus;
+  trigger: ExecutionTrigger;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  exitCode?: number;
+  result?: ExecutionResult;
+  error?: string;
+  artifactCount: number;
+}
+
+export interface ExecutionListPage {
+  items: ExecutionSummary[];
+  nextCursor?: string;
 }

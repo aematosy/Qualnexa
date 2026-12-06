@@ -21,6 +21,10 @@ import type {
 } from "../types/execution";
 
 import {
+  describeSelection,
+} from "../lib/execution-format.ts";
+
+import {
   TestTreePanel,
 } from "./TestTreePanel";
 
@@ -434,11 +438,14 @@ function ProjectRunsSection({ project, runs, totalRuns, failedRuns, passRate, la
             </label>
             <select value={statusFilter} onChange={(event) => onStatusChange(event.target.value)} className="rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] outline-none transition focus:border-[var(--accent-strong)] focus:ring-2 focus:ring-[var(--accent-soft-border)]">
               <option value="ALL">Status</option>
-              <option value="COMPLETED">COMPLETED</option>
+              {/* Canonical statuses: the filter compares run.status. */}
+              <option value="PASSED">PASSED</option>
+              <option value="FAILED">FAILED</option>
               <option value="ERROR">ERROR</option>
+              <option value="TIMEOUT">TIMEOUT</option>
+              <option value="CANCELLED">CANCELLED</option>
               <option value="RUNNING">RUNNING</option>
               <option value="QUEUED">QUEUED</option>
-              <option value="CANCELLED">CANCELLED</option>
             </select>
             <select value={environmentFilter} onChange={(event) => onEnvironmentChange(event.target.value)} className="rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] outline-none transition focus:border-[var(--accent-strong)] focus:ring-2 focus:ring-[var(--accent-soft-border)]">
               <option value="ALL">Environment</option>
@@ -490,7 +497,9 @@ function ProjectRunsSection({ project, runs, totalRuns, failedRuns, passRate, la
                   <div className="min-w-0 text-[14px] font-semibold text-[var(--text-primary)]" title={`Execution ID: ${summary.fullExecutionId}`}>{summary.runLabel}</div>
                   <div className="min-w-0">
                     <div className="truncate text-[13px] font-medium text-[var(--text-primary)]" title={summary.nameLabel}>{summary.nameLabel}</div>
-                    <div className="truncate text-[11px] text-[var(--text-quaternary)]">{summary.frameworkLabel}</div>
+                    <div className="truncate text-[11px] text-[var(--text-quaternary)]" title={describeSelection(run.selection)}>
+                      {summary.frameworkLabel} · <span className="font-mono">{describeSelection(run.selection)}</span>
+                    </div>
                   </div>
                   <RunDesktopCell label="Env" value={summary.environmentLabel} subdued={summary.environmentLabel === "—"} />
                   <RunDesktopCell label="Tests" value={summary.scenariosLabel} subdued={summary.scenariosLabel === "—"} />

@@ -4,6 +4,19 @@ import {
   test,
 } from "node:test";
 
+import {
+  getExecutionJob,
+  resetExecutionMemory,
+} from "./execution-store.js";
+
+import {
+  resetLogMemory,
+} from "./execution-log-store.js";
+
+import {
+  useTempDatabase,
+} from "../../test-support/temp-database.js";
+
 import type {
   ExecutionPlan,
   ExecutionSelection,
@@ -98,4 +111,25 @@ test("no check when everything runs or the framework applies the selection", () 
   assert.equal(service.assessSelection(serenity, plan({ type: "CONTAINER", containerId: "x" })), undefined);
   assert.equal(service.assessSelection(serenity, plan({ type: "TESTS", testIds: ["x"] })), undefined);
   assert.equal(service.assessSelection(serenity, plan({ type: "LABELS", labels: ["@a"] })), undefined);
+});
+
+test("a new execution records the plan's selection and planned test count", () => {
+  const database = useTempDatabase();
+
+  try {
+    const smoke = { ...plan({ type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" }), testCount: 4 };
+    const job = service.createJob(serenity, smoke, "MANUAL");
+
+    resetExecutionMemory();
+    resetLogMemory();
+    database.reopen();
+
+    const stored = getExecutionJob(job.id);
+    assert.deepEqual(stored?.selection, { type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" });
+    assert.equal(stored?.plannedTestCount, 4);
+  } finally {
+    resetExecutionMemory();
+    resetLogMemory();
+    database.dispose();
+  }
 });

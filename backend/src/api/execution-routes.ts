@@ -58,7 +58,9 @@ import {
 } from "../core/execution/execution-log-store.js";
 
 import {
+  InvalidCursorError,
   isActiveStatus,
+  listExecutions,
 } from "../core/execution/execution-store.js";
 
 import type {
@@ -147,6 +149,55 @@ const requestSchema =
           z.boolean(),
         ]),
       )
+        .optional(),
+  });
+
+const EXECUTION_STATUSES = [
+  "QUEUED",
+  "RUNNING",
+  "PASSED",
+  "FAILED",
+  "ERROR",
+  "CANCELLED",
+  "TIMEOUT",
+] as const;
+
+const historyQuerySchema =
+  z.object({
+    projectId:
+      z.string()
+        .min(1)
+        .optional(),
+
+    // ?status=FAILED&status=ERROR arrives as an array, a single one as a string.
+    status:
+      z.union([
+        z.enum(EXECUTION_STATUSES),
+        z.array(
+          z.enum(EXECUTION_STATUSES),
+        ),
+      ])
+        .optional()
+        .transform(
+          (value) =>
+            value === undefined
+              ? undefined
+              : Array.isArray(value)
+                ? value
+                : [value],
+        ),
+
+    limit:
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(200)
+        .default(50),
+
+    cursor:
+      z.string()
+        .min(1)
         .optional(),
   });
 
@@ -477,6 +528,57 @@ export async function executionRoutes(
       }
 
       return job;
+    },
+  );
+
+  app.get(
+    "/api/executions",
+    async (
+      request,
+      reply,
+    ) => {
+
+      const parsed =
+        historyQuerySchema.safeParse(
+          request.query,
+        );
+
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "Invalid history query: 'status' must be an execution status and 'limit' an integer between 1 and 200.",
+
+            issues:
+              parsed.error.issues,
+          });
+      }
+
+      try {
+        return listExecutions(
+          {
+            projectId:
+              parsed.data.projectId,
+
+            statuses:
+              parsed.data.status,
+          },
+          parsed.data.limit,
+          parsed.data.cursor,
+        );
+      } catch (error) {
+        if (error instanceof InvalidCursorError) {
+          return reply
+            .code(400)
+            .send({
+              message:
+                "Invalid cursor: use the nextCursor returned by a previous page.",
+            });
+        }
+
+        throw error;
+      }
     },
   );
 

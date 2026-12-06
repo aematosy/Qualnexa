@@ -307,6 +307,12 @@ export interface ExecutionJob {
 
   environment?: string | undefined;
 
+  /** What the plan selected; absent on executions created before 0.6.0. */
+  selection?: ExecutionSelection | undefined;
+
+  /** Tests the plan expected to run. */
+  plannedTestCount?: number | undefined;
+
   /** Canonical status (see ExecutionJobStatus). */
   status: ExecutionJobStatus;
 
@@ -368,4 +374,47 @@ export interface ExecutionLogPage {
   hasMore: boolean;
 
   finished: boolean;
+}
+
+/** One row of the execution history: the job without heavy fields. */
+export interface ExecutionSummary {
+  id: string;
+
+  projectId: string;
+  projectName: string;
+
+  frameworks: string[];
+
+  environment?: string | undefined;
+
+  selection?: ExecutionSelection | undefined;
+
+  plannedTestCount?: number | undefined;
+
+  status: ExecutionJobStatus;
+
+  trigger: ExecutionTrigger;
+
+  createdAt: string;
+
+  startedAt?: string | undefined;
+
+  finishedAt?: string | undefined;
+
+  durationMs?: number | undefined;
+
+  exitCode?: number | undefined;
+
+  result?: ExecutionResult | undefined;
+
+  error?: string | undefined;
+
+  artifactCount: number;
+}
+
+export interface ExecutionListPage {
+  items: ExecutionSummary[];
+
+  /** Opaque cursor for the next page; absent when there are no more. */
+  nextCursor?: string | undefined;
 }

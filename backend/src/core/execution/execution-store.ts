@@ -1,7 +1,9 @@
 import type {
   ExecutionJob,
   ExecutionJobStatus,
+  ExecutionListPage,
   ExecutionPlan,
+  ExecutionSummary,
 } from "./model.js";
 
 import {
@@ -211,6 +213,145 @@ export function listExecutionJobs(
       activeJobs.get(row.id) ??
         withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
   );
+}
+
+export interface ExecutionListFilters {
+  projectId?: string | undefined;
+  statuses?: ExecutionJobStatus[] | undefined;
+}
+
+interface HistoryCursor {
+  createdAt: string;
+  id: string;
+}
+
+export class InvalidCursorError extends Error {}
+
+function encodeCursor(
+  cursor: HistoryCursor,
+): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+function decodeCursor(
+  value: string,
+): HistoryCursor {
+  try {
+    const parsed =
+      JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Partial<HistoryCursor>;
+
+    if (
+      typeof parsed.createdAt === "string" &&
+      typeof parsed.id === "string"
+    ) {
+      return {
+        createdAt: parsed.createdAt,
+        id: parsed.id,
+      };
+    }
+  } catch {
+    // Fall through to the error below.
+  }
+
+  throw new InvalidCursorError(
+    "Invalid cursor.",
+  );
+}
+
+function toSummary(
+  job: ExecutionJob,
+  createdAt: string,
+): ExecutionSummary {
+  return {
+    id: job.id,
+    projectId: job.projectId,
+    projectName: job.projectName,
+    frameworks: job.frameworks,
+    environment: job.environment,
+    selection: job.selection,
+    plannedTestCount: job.plannedTestCount,
+    status: job.status,
+    trigger: job.trigger,
+    createdAt,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    durationMs: job.durationMs,
+    exitCode: job.exitCode,
+    result: job.result,
+    error: job.error,
+    artifactCount: job.artifacts.length,
+  };
+}
+
+/**
+ * Execution history, newest first. Keyset pagination on (created_at, id)
+ * keeps pages stable while new executions are created. Throws
+ * InvalidCursorError for a cursor this function did not produce.
+ */
+export function listExecutions(
+  filters: ExecutionListFilters,
+  limit: number,
+  cursor?: string | undefined,
+): ExecutionListPage {
+
+  const conditions: string[] = [];
+  const parameters: string[] = [];
+
+  if (filters.projectId) {
+    conditions.push("project_id = ?");
+    parameters.push(filters.projectId);
+  }
+
+  if (filters.statuses && filters.statuses.length > 0) {
+    conditions.push(`status IN (${filters.statuses.map(() => "?").join(", ")})`);
+    parameters.push(...filters.statuses);
+  }
+
+  if (cursor) {
+    const after =
+      decodeCursor(cursor);
+
+    conditions.push("(created_at < ? OR (created_at = ? AND id < ?))");
+    parameters.push(after.createdAt, after.createdAt, after.id);
+  }
+
+  const rows =
+    getDatabase()
+      .prepare(
+        `SELECT id, created_at, data FROM executions
+         ${conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""}
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`,
+      )
+      .all(...parameters, limit + 1) as { id: string; created_at: string; data: string }[];
+
+  const page =
+    rows.slice(0, limit);
+
+  const items =
+    page.map(
+      (row) =>
+        toSummary(
+          // Running executions are served from memory, like getExecutionJob.
+          activeJobs.get(row.id) ??
+            withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
+          row.created_at,
+        ),
+    );
+
+  const last =
+    page.at(-1);
+
+  return {
+    items,
+    nextCursor:
+      rows.length > limit && last
+        ? encodeCursor({
+            createdAt: last.created_at,
+            id: last.id,
+          })
+        : undefined,
+  };
 }
 
 /** Test helper: forget in-memory state, as a backend restart would. */

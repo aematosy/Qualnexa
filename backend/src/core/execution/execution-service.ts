@@ -267,6 +267,12 @@ export class ExecutionService {
       lifecycleStatus:
         "QUEUED",
 
+      selection:
+        plan.selection,
+
+      plannedTestCount:
+        plan.testCount,
+
       status:
         "QUEUED",
 

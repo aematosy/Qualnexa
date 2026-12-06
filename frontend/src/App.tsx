@@ -60,6 +60,12 @@ import {
 import {
   ExecutionJobDialog,
 } from "./components/ExecutionJobDialog";
+import {
+  HistorySection,
+} from "./components/HistorySection";
+import {
+  JobStatusPill,
+} from "./components/JobStatusPill";
 
 import {
   EnvironmentDoctorPanel,
@@ -254,6 +260,8 @@ function App() {
   const [doctorLoading, setDoctorLoading] = useState(false);
   const [doctorError, setDoctorError] = useState<string | null>(null);
   const [jobHistory, setJobHistory] = useState<ExecutionJob[]>([]);
+  // Bumped when an execution dialog closes so the History section reloads.
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [jobHistoryLoading, setJobHistoryLoading] = useState(false);
   const [jobHistoryError, setJobHistoryError] = useState<string | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
@@ -976,11 +984,9 @@ function App() {
     if (activeSection === "HISTORY") {
       return (
         <HistorySection
-          loading={jobHistoryLoading}
-          error={jobHistoryError}
-          jobs={jobHistory}
-          onRefresh={() => void loadExecutionJobs()}
+          projects={projects}
           onOpenJob={(jobId) => setRunningJobId(jobId)}
+          refreshKey={historyRefreshKey}
         />
       );
     }
@@ -1243,7 +1249,13 @@ function App() {
       <AddProjectDialog open={addProjectOpen} onClose={() => setAddProjectOpen(false)} onSubmit={handleAddProject} />
       <ExecutionConfigurationDialog project={executionConfiguration ? projects.find((project) => project.id === executionConfiguration.projectId) ?? null : null} selection={executionConfiguration?.selection ?? null} onClose={() => setExecutionConfiguration(null)} onConfirm={(projectId, selection, environment) => { setExecutionConfiguration(null); void prepareExecution(projectId, selection, environment); }} />
       <ExecutionPlanDialog plan={executionPlan} loading={executionLoading} error={executionError} onExecute={executeCurrentPlan} onClose={() => { setExecutionPlan(null); setExecutionError(null); }} />
-      <ExecutionJobDialog jobId={runningJobId} onClose={() => setRunningJobId(null)} />
+      <ExecutionJobDialog
+        jobId={runningJobId}
+        onClose={() => {
+          setRunningJobId(null);
+          setHistoryRefreshKey((key) => key + 1);
+        }}
+      />
     </>
   );
 }
@@ -1850,57 +1862,6 @@ function EnvironmentsSection({ loading, error, report, projects, onRefresh }: { 
   );
 }
 
-function HistorySection({ loading, error, jobs, onRefresh, onOpenJob }: { loading: boolean; error: string | null; jobs: ExecutionJob[]; onRefresh: () => void; onOpenJob: (jobId: string) => void }) {
-  return (
-    <>
-      <section className="mb-8 flex items-end justify-between gap-4">
-        <div>
-          <h2 className="text-[28px] font-semibold tracking-tight">History</h2>
-          <p className="mt-1.5 text-[13px] text-[var(--text-tertiary)]">Track executed jobs, their status and open the full execution log.</p>
-        </div>
-
-        <button type="button" onClick={onRefresh} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-2.5 text-[13px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">
-          Refresh
-        </button>
-      </section>
-
-      {error && <InlineAlert title="History unavailable" message={error} />}
-
-      <section className="glass-panel overflow-hidden rounded-[22px] border border-[var(--hairline)] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)]">
-        <div className="border-b border-[var(--hairline)] px-6 py-5">
-          <h3 className="text-[15px] font-semibold tracking-tight">Execution jobs</h3>
-          <p className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">Latest jobs started from the execution workflow.</p>
-        </div>
-
-        {loading ? (
-          <div className="px-6 py-10 text-center text-[13px] text-[var(--text-quaternary)]">Loading execution history...</div>
-        ) : jobs.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <History size={28} className="mx-auto text-[var(--text-quinary)]" />
-            <div className="mt-3 text-[14px] font-medium">No execution history yet</div>
-            <div className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">Run a project to start building historical execution data.</div>
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--hairline)]">
-            {jobs.map((job) => (
-              <button key={job.id} type="button" onClick={() => onOpenJob(job.id)} className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition hover:bg-[var(--fill-quinary)]">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <div className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">{job.projectName}</div>
-                    <JobStatusPill status={job.status} />
-                  </div>
-                  <div className="mt-1 text-[12.5px] text-[var(--text-secondary)]">{job.frameworks.join(", ") || "Custom command"}</div>
-                  <div className="mt-1 text-[12px] text-[var(--text-quaternary)]">{job.environment ?? "Default environment"} · {job.startedAt ? formatDateTime(job.startedAt) : "Pending start"}</div>
-                </div>
-                <div className="text-right text-[12px] text-[var(--text-quaternary)]">{job.durationMs !== undefined ? `${(job.durationMs / 1000).toFixed(1)}s` : "—"}</div>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
-    </>
-  );
-}
 
 function ReportsSection({ loading, error, jobs, onViewReport }: { loading: boolean; error: string | null; jobs: ExecutionJob[]; onViewReport: (jobId: string) => void }) {
   const reportableJobs = jobs.filter((job) => job.result || job.artifacts.length > 0);
@@ -2366,19 +2327,6 @@ function InlineAlert({ title, message }: { title: string; message: string }) {
   );
 }
 
-function JobStatusPill({ status }: { status: ExecutionJob["status"] }) {
-  const tone = status === "PASSED"
-    ? "text-[var(--badge-green-text)] bg-[#34c759]/10"
-    : status === "FAILED"
-      ? "text-[var(--badge-red-text)] bg-[#ff3b30]/10"
-      : status === "ERROR" || status === "TIMEOUT"
-        ? "text-[var(--badge-orange-text)] bg-[#ff9f0a]/10"
-      : status === "CANCELLED"
-        ? "text-[var(--text-tertiary)] bg-[var(--fill-secondary)]"
-        : "text-[var(--accent-strong)] bg-[var(--accent-soft-surface)]";
-
-  return <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] ${tone}`}>{status.replace("_", " ")}</span>;
-}
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-US", {

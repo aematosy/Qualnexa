@@ -12,6 +12,8 @@ import type {
 
 import {
   getExecutionJob,
+  InvalidCursorError,
+  listExecutions,
   INTERRUPTED_EXECUTION_MESSAGE,
   recoverInterruptedExecutions,
   resetExecutionMemory,
@@ -162,4 +164,55 @@ test("startup recovery marks only active executions as ERROR and closes their lo
   }
 
   assert.equal(recoverInterruptedExecutions(), 0, "idempotent");
+});
+
+test("history is newest first, filterable by project and statuses, without logs", () => {
+  current = useTempDatabase();
+
+  const t0 = Date.UTC(2026, 11, 6, 9, 0, 0);
+  saveExecutionJob(job("a", "PASSED", { projectId: "p1" }), t0);
+  saveExecutionJob(job("b", "FAILED", { projectId: "p2", selection: { type: "ALL" }, plannedTestCount: 3 }), t0 + 1000);
+  saveExecutionJob(job("c", "ERROR", { projectId: "p1", artifacts: [{ name: "r.zip", relativePath: "r.zip", sizeBytes: 1 }] }), t0 + 2000);
+  saveExecutionJob(job("d", "RUNNING", { projectId: "p1" }), t0 + 3000);
+  appendLogEntries("d", [{ stream: "stdout", text: "secret log line" }]);
+
+  assert.deepEqual(listExecutions({}, 50).items.map((item) => item.id), ["d", "c", "b", "a"]);
+  assert.deepEqual(listExecutions({ projectId: "p1" }, 50).items.map((item) => item.id), ["d", "c", "a"]);
+  assert.deepEqual(listExecutions({ statuses: ["FAILED", "ERROR"] }, 50).items.map((item) => item.id), ["c", "b"]);
+  assert.deepEqual(listExecutions({ projectId: "p1", statuses: ["RUNNING"] }, 50).items.map((item) => item.id), ["d"]);
+
+  const [running, errored] = listExecutions({ projectId: "p1" }, 2).items;
+  assert.equal(running?.status, "RUNNING");
+  assert.equal(running?.createdAt, new Date(t0 + 3000).toISOString());
+  assert.equal(errored?.artifactCount, 1);
+  assert.ok(!JSON.stringify(listExecutions({}, 50)).includes("secret log line"), "no logs in summaries");
+
+  const failed = listExecutions({ statuses: ["FAILED"] }, 50).items[0];
+  assert.deepEqual([failed?.selection, failed?.plannedTestCount], [{ type: "ALL" }, 3]);
+});
+
+test("cursor pages return every execution once, even with ties and new executions", () => {
+  current = useTempDatabase();
+
+  const t0 = Date.UTC(2026, 11, 6, 9, 0, 0);
+  for (let index = 0; index < 7; index += 1) {
+    // Pairs share created_at to exercise the id tie-breaker.
+    saveExecutionJob(job(`e${index}`, "PASSED"), t0 + Math.floor(index / 2) * 1000);
+  }
+
+  const seen: string[] = [];
+  let page = listExecutions({}, 3);
+  seen.push(...page.items.map((item) => item.id));
+
+  // A new execution between pages must not shift or repeat anything.
+  saveExecutionJob(job("newer", "QUEUED"), t0 + 60_000);
+
+  while (page.nextCursor) {
+    page = listExecutions({}, 3, page.nextCursor);
+    seen.push(...page.items.map((item) => item.id));
+  }
+
+  assert.deepEqual(seen, ["e6", "e5", "e4", "e3", "e2", "e1", "e0"]);
+  assert.equal(listExecutions({}, 100).nextCursor, undefined);
+  assert.throws(() => listExecutions({}, 3, "not-a-cursor"), InvalidCursorError);
 });

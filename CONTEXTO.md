@@ -77,9 +77,9 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | — | Selección automática de JDK por proyecto | ✅ Hecho (change archivado `2026-12-05-add-java-runtime-auto-selection`) |
 | 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ✅ Hecho (change archivado `2026-12-05-persist-projects-and-executions`) |
 | 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?after=` | ✅ Hecho (change archivado `2026-12-05-structured-execution-logs`) |
-| 4 | `GET /api/executions?projectId=` (listado e histórico) | ⏸️ En pausa: WIP de `add-execution-history` en `git stash`; replantear sobre las secciones Executions/History ya existentes |
+| 4 | `GET /api/executions?projectId=` (listado e histórico) | ✅ Hecho (change archivado `2026-12-06-add-execution-history`) |
 | 5 | Validar E2E con proyecto Maven real y Custom Command | ✅ Hecho con `Karate_v2_demo` y `serenity-screenplay` (tag, feature, scenario; change archivado `2026-12-06-fix-maven-cucumber-execution`) |
-| 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | Pendiente |
+| 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | 🟡 Playwright (npm) llegó con la rama fusionada; falta pytest y validarlo con un proyecto real |
 
 ## 6. Limitaciones conocidas
 
@@ -118,16 +118,25 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Se usa OpenSpec para todo cambio de comportamiento; este archivo resume estado y bitácora. |
 | 2026-12-05 | Persistencia con SQLite integrado en Node (`node:sqlite`): sin dependencias nativas (problema de `._*` en exFAT), API síncrona que mantiene las firmas de los stores. Esquema híbrido: columnas para consultar, JSON para el resto. Journal `DELETE`, no WAL. |
 | 2026-12-05 | Re-registrar la misma ubicación conserva el `id` del proyecto. Logs a disco cada ≤2 s; al arrancar, ejecuciones `QUEUED`/`RUNNING` → `ERROR`. |
+| 2026-12-06 | `status` canónico (PASSED/FAILED/ERROR/CANCELLED/TIMEOUT); `lifecycleStatus`/`testResultStatus` de la rama fusionada se derivan de él, nunca se fijan aparte. |
+| 2026-12-06 | El histórico mejora las pantallas existentes del usuario (History, panel de ejecuciones del proyecto) en vez de crear otras. History usa `GET /api/executions` (paginado); Executions/Reports/Dashboard siguen con `GET /api/executions/jobs` (500 más recientes). |
 | 2026-12-06 | Selección Cucumber/Serenity con `cucumber.features`; si un framework no puede aplicar la selección, el plan queda `BLOCKED` (o `WARNING` con Custom Command) en vez de ejecutar todo. Entorno de Serenity con `-Denvironment`. |
 | 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto `mtimeMs:size` previa), no por ventana de tiempo. |
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 
 ## 9. Bitácora (versionada)
 
+### 0.6.0 — 2026-12-06
+- `GET /api/executions`: histórico paginado (cursor keyset estable) y filtrable por proyecto y estados; sin logs.
+- Cada ejecución registra su selección (todos/tag/feature/scenario) y los tests planificados.
+- Sección History con filtros, "Load more", columna "qué se ejecutó" y totales; panel de ejecuciones del proyecto con selección por fila y filtro de estado canónico (arregla el filtro "COMPLETED" roto por la fusión).
+- `JobStatusPill` y `lib/execution-format.ts` compartidos. 43 tests de backend, 10 de frontend; E2E del listado (21) y regresión completa.
+- Change archivado `2026-12-06-add-execution-history`; nueva spec `execution-history`.
+
 ### 0.5.1 — 2026-12-06
 - Fusionada la rama del usuario `origin/feature/execution-lifecycle-runs-fix` (commit `2975270`, no estaba en `main`): las 7 secciones del menú, adapters Node/Playwright, `/api/settings/*`, detalle por test, categorías de fallo y reporte nativo.
 - `status` sigue siendo el canónico; `lifecycleStatus` y `testResultStatus` se derivan de él (`core/execution/execution-status.ts`). Resultados antiguos se completan con `tests`/`failures` vacíos al leerlos.
-- El trabajo en curso de `add-execution-history` quedó en `git stash` (`stash@{0}`): su página "Executions" duplica la sección del usuario; hay que replantear el change sobre las secciones existentes (conservando el endpoint paginado y la selección registrada).
+- El trabajo en curso de `add-execution-history` se guardó en `git stash` durante la fusión y se replanteó sobre las secciones existentes (ver 0.6.0).
 
 ### 0.5.0 — 2026-12-06
 - Validado el E2E con dos proyectos reales (Karate y Serenity) ejecutando por tag, feature y scenario.
