@@ -23,6 +23,7 @@ Validaciones antes de cerrar un cambio:
 ```bash
 npm --prefix backend run typecheck
 npm --prefix backend test
+npm --prefix frontend test
 npm --prefix frontend run build
 npx openspec validate --all --strict
 ```
@@ -86,7 +87,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Proyectos subidos como zip viven en el `tmpdir` del sistema; tras reiniciar el equipo sus ejecuciones terminan en `ERROR`.
 - Si el backend muere, los procesos de tests lanzados pueden seguir vivos (no se guarda el `pid`).
 - `parameters` del plan se aceptan pero no llegan al comando.
-- El diálogo de configuración guarda el Custom Command separando argumentos por espacios, sin respetar comillas: `sh -c '…'` se rompe (usar un script, p. ej. `sh run.sh`).
+- El diálogo de configuración no permite editar las variables de entorno del Custom Command (se conservan las guardadas por API).
 - El diálogo de logs muestra como máximo las últimas 5.000 líneas; el log completo está en `GET /api/executions/jobs/:id/logs`.
 - Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
@@ -115,6 +116,12 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 
 ## 9. Bitácora (versionada)
+
+### 0.4.1 — 2026-12-05
+- Custom Command: los argumentos se interpretan con comillas y escapes estilo POSIX (`frontend/src/lib/command-line.ts`), se muestran entrecomillados al recargar (ida y vuelta exacta), una comilla sin cerrar bloquea "Prepare execution", y guardar desde el diálogo conserva las variables de entorno.
+- "Prepare execution" espera a que se guarden las preferencias antes de crear el plan (antes podía usar las anteriores, incluida la JDK fijada).
+- Primeros tests del frontend (`npm --prefix frontend test`, `node --test`, 8 tests). Verificado en el navegador.
+- Change archivado `2026-12-05-fix-custom-command-editing`; `project-registry` con 5 requisitos.
 
 ### 0.4.0 — 2026-12-05
 - Logs estructurados: entradas con secuencia, hora y stream (`stdout`, `stderr`, `system`) en `execution_logs` (migración de esquema v2 que convierte los logs existentes).

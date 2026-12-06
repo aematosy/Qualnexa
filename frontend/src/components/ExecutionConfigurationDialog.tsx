@@ -30,6 +30,11 @@ import type {
   JdkCandidate,
 } from "../types/environment";
 
+import {
+  formatCommandArguments,
+  parseCommandArguments,
+} from "../lib/command-line.ts";
+
 
 type Props = {
   project: ProjectManifest | null;
@@ -109,6 +114,29 @@ export function ExecutionConfigurationDialog({
     setCustomTimeoutMinutes,
   ] = useState("30");
 
+  // Not editable here yet: kept as loaded so saving never drops them.
+  const [
+    customEnvironment,
+    setCustomEnvironment,
+  ] = useState<Record<string, string> | undefined>(
+    undefined,
+  );
+
+  const parsedCustomArguments =
+    useMemo(
+      () =>
+        parseCommandArguments(
+          customArguments,
+        ),
+      [customArguments],
+    );
+
+  const customArgumentsError =
+    customCommandEnabled &&
+    !parsedCustomArguments.ok
+      ? parsedCustomArguments.error
+      : null;
+
   const requiredJavaVersion =
     project?.runtimes.find(
       (runtime) =>
@@ -182,9 +210,13 @@ export function ExecutionConfigurationDialog({
           );
 
           setCustomArguments(
-            preferences.customCommand.arguments.join(
-              " ",
+            formatCommandArguments(
+              preferences.customCommand.arguments,
             ),
+          );
+
+          setCustomEnvironment(
+            preferences.customCommand.environment,
           );
 
           setCustomWorkingDirectory(
@@ -200,6 +232,7 @@ export function ExecutionConfigurationDialog({
           );
         } else {
           setCustomCommandEnabled(false);
+          setCustomEnvironment(undefined);
         }
       } catch {
         // Keep defaults if preferences cannot be loaded.
@@ -342,8 +375,11 @@ export function ExecutionConfigurationDialog({
     "LABELS";
 
   const canPrepare =
-    !requiresLabelSelection ||
-    selectedLabels.length > 0;
+    (
+      !requiresLabelSelection ||
+      selectedLabels.length > 0
+    ) &&
+    !customArgumentsError;
 
   function toggleLabel(
     label: string,
@@ -362,7 +398,7 @@ export function ExecutionConfigurationDialog({
     );
   }
 
-  function confirm() {
+  async function confirm() {
     const resolvedSelection:
       ExecutionSelection =
       activeSelection.type ===
@@ -381,7 +417,9 @@ export function ExecutionConfigurationDialog({
           }
         : activeSelection;
 
-    void savePreferences();
+    // The plan reads the saved preferences (custom command, pinned JDK),
+    // so they must be stored before it is prepared.
+    await savePreferences();
 
     onConfirm(
       activeProject.id,
@@ -402,13 +440,12 @@ export function ExecutionConfigurationDialog({
               customExecutable.trim(),
 
             arguments:
-              customArguments
-                .trim()
-                .split(/\s+/)
-                .filter(
-                  (value) =>
-                    value.length > 0,
-                ),
+              parsedCustomArguments.ok
+                ? parsedCustomArguments.arguments
+                : [],
+
+            environment:
+              customEnvironment,
 
             workingDirectory:
               customWorkingDirectory.trim() ||
@@ -790,8 +827,24 @@ export function ExecutionConfigurationDialog({
                           )
                         }
                         placeholder="test -Dkarate.env=qa"
-                        className="w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-[11.5px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
+                        aria-invalid={Boolean(customArgumentsError)}
+                        className={`w-full rounded-[10px] border bg-[var(--surface)] px-3 py-2 font-mono text-[11.5px] outline-none transition focus:ring-2 ${
+                          customArgumentsError
+                            ? "border-[#ff3b30] focus:border-[#ff3b30] focus:ring-[#ff3b30]/25"
+                            : "border-[var(--hairline-strong)] focus:border-accent focus:ring-accent/25"
+                        }`}
                       />
+
+                      <p
+                        className={`mt-1 text-[11px] ${
+                          customArgumentsError
+                            ? "text-[var(--badge-red-text)]"
+                            : "text-[var(--text-quaternary)]"
+                        }`}
+                      >
+                        {customArgumentsError ??
+                          "Quote arguments that contain spaces, e.g. -c 'echo hello; exit 1'. Nothing is expanded by a shell."}
+                      </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
@@ -860,9 +913,9 @@ export function ExecutionConfigurationDialog({
             disabled={
               !canPrepare
             }
-            onClick={
-              confirm
-            }
+            onClick={() => {
+              void confirm();
+            }}
             className="flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm shadow-accent/30 transition hover:bg-accent-dark active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--fill-secondary)] disabled:text-[var(--text-quinary)] disabled:shadow-none"
           >
             <Play size={15} />
