@@ -44,7 +44,7 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 
 | Capa | Dónde | Notas |
 |---|---|---|
-| Frontend | `frontend/` React 19 + Vite + Tailwind | Casi todo en `App.tsx` + `components/`. Proxy `/api` → `127.0.0.1:8080`. Sidebar: solo Dashboard funciona. |
+| Frontend | `frontend/` React 19 + Vite + Tailwind | Casi todo en `App.tsx` + `components/`. Proxy `/api` → `127.0.0.1:8080`. Sidebar completo (Dashboard, Projects, Executions, Environments, History, Reports + detalle, Settings), traído de la rama `feature/execution-lifecycle-runs-fix`. |
 | API | `backend/src/api/*-routes.ts` (Fastify + zod) | Auth en `server.ts` (en memoria). Rutas de proyectos/ejecuciones sin auth. |
 | Dominio | `backend/src/core/{project,inspection,execution}` | `ExecutionPlanner`, `ExecutionService`, `execution-outcome.ts` (clasificación de estados). |
 | Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Playwright, Pytest. Ejecución: Maven, Gradle, Custom Command. |
@@ -77,7 +77,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | — | Selección automática de JDK por proyecto | ✅ Hecho (change archivado `2026-12-05-add-java-runtime-auto-selection`) |
 | 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ✅ Hecho (change archivado `2026-12-05-persist-projects-and-executions`) |
 | 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?after=` | ✅ Hecho (change archivado `2026-12-05-structured-execution-logs`) |
-| 4 | `GET /api/executions?projectId=` (listado e histórico) | ⏭️ Siguiente — proponer con OpenSpec |
+| 4 | `GET /api/executions?projectId=` (listado e histórico) | ⏸️ En pausa: WIP de `add-execution-history` en `git stash`; replantear sobre las secciones Executions/History ya existentes |
 | 5 | Validar E2E con proyecto Maven real y Custom Command | ✅ Hecho con `Karate_v2_demo` y `serenity-screenplay` (tag, feature, scenario; change archivado `2026-12-06-fix-maven-cucumber-execution`) |
 | 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | Pendiente |
 
@@ -123,6 +123,11 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 
 ## 9. Bitácora (versionada)
+
+### 0.5.1 — 2026-12-06
+- Fusionada la rama del usuario `origin/feature/execution-lifecycle-runs-fix` (commit `2975270`, no estaba en `main`): las 7 secciones del menú, adapters Node/Playwright, `/api/settings/*`, detalle por test, categorías de fallo y reporte nativo.
+- `status` sigue siendo el canónico; `lifecycleStatus` y `testResultStatus` se derivan de él (`core/execution/execution-status.ts`). Resultados antiguos se completan con `tests`/`failures` vacíos al leerlos.
+- El trabajo en curso de `add-execution-history` quedó en `git stash` (`stash@{0}`): su página "Executions" duplica la sección del usuario; hay que replantear el change sobre las secciones existentes (conservando el endpoint paginado y la selección registrada).
 
 ### 0.5.0 — 2026-12-06
 - Validado el E2E con dos proyectos reales (Karate y Serenity) ejecutando por tag, feature y scenario.
