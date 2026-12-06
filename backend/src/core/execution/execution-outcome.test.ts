@@ -61,3 +61,10 @@ test("start errors are explained", () => {
   assert.match(describeUnexpectedError(notFound, "fallback"), /command not found/);
   assert.equal(describeUnexpectedError("weird", "fallback"), "fallback");
 });
+
+test("a report with 0 tests is an ERROR even with exit 0, and names the planned tests", () => {
+  const empty = resolveProcessOutcome({ ...base, exitCode: 0, result: results(0, 0), plannedTestCount: 1 });
+  assert.equal(empty.status, "ERROR");
+  assert.match(empty.error ?? "", /1 test\(s\) were planned but the framework reported 0 tests/);
+  assert.match(empty.error ?? "", /@ignore/);
+});

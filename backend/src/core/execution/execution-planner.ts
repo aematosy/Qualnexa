@@ -132,6 +132,58 @@ export class ExecutionPlanner {
             : "Selection did not match any tests.",
     });
 
+    const skippedLabels =
+      new Set(
+        project.frameworks.flatMap(
+          (framework) =>
+            framework.skippedLabels ?? [],
+        ),
+      );
+
+    const skippedTests =
+      selectedTests.filter(
+        (test) =>
+          test.labels.some(
+            (label) => skippedLabels.has(label),
+          ),
+      );
+
+    if (skippedTests.length > 0) {
+      const labels =
+        [...skippedLabels]
+          .filter(
+            (label) =>
+              skippedTests.some(
+                (test) => test.labels.includes(label),
+              ),
+          )
+          .join(", ");
+
+      const frameworks =
+        project.frameworks
+          .filter(
+            (framework) =>
+              (framework.skippedLabels ?? []).length > 0,
+          )
+          .map(
+            (framework) => framework.displayName,
+          )
+          .join(", ");
+
+      readiness.push({
+        id: "skipped-labels",
+        label: "Skipped by the framework",
+        status:
+          skippedTests.length === selectedTests.length
+            ? "BLOCKED"
+            : "WARNING",
+        message:
+          skippedTests.length === selectedTests.length
+            ? `The selected test(s) are tagged ${labels}, which ${frameworks} never runs. Remove the tag to execute them.`
+            : `${skippedTests.length} of ${selectedTests.length} selected test(s) are tagged ${labels} and will not run.`,
+      });
+    }
+
     const blocked =
       readiness.some(
         (check) =>

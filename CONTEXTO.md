@@ -134,6 +134,11 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 
 ## 9. Bitácora (versionada)
 
+### 1.0.1 — 2026-12-06
+- Bug: una ejecución de Karate de un scenario con `@ignore` terminaba `PASSED` con 0 tests. Ahora un reporte con 0 tests termina en `ERROR` explicando cuántos se planificaron y por qué pueden no haberse ejecutado.
+- El plan avisa de los tests que el framework nunca ejecuta (`skippedLabels`; Karate `@ignore`): `BLOCKED` si es toda la selección, `WARNING` si es parte. Proyectos Karate registrados antes deben re-inspeccionarse (el proyecto `karate` del entorno de desarrollo ya lo está).
+- 78 tests de backend; E2E real con `Karate_v2_demo`. Change archivado `2026-12-06-fix-empty-test-runs`.
+
 ### 1.0.0 — 2026-12-06
 - Dashboard "Quality Overview" rediseñado con datos reales: veredicto de salud, selector 7/14/30 días, franja "Live now" de ejecuciones activas con tiempo transcurrido, 5 KPIs con variación frente al periodo anterior y sparkline (pass rate de ejecuciones, ejecuciones, pass rate de tests, errores técnicos, duración media).
 - Gráfico diario de resultados (columnas apiladas con tooltip, leyenda y tabla accesible), donut de distribución, categorías de fallo, salud por proyecto (pass rate, últimas ejecuciones, última ejecución, duración), tests con más fallos e inestables, actividad reciente y cobertura del catálogo (tests del catálogo ejecutados en el periodo).

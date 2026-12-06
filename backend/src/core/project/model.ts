@@ -68,6 +68,9 @@ export interface FrameworkDescriptor {
   vocabulary: CatalogVocabulary;
 
   selectors: TestSelectorDescriptor[];
+
+  /** Labels whose tests the framework itself never runs (e.g. Karate's @ignore). */
+  skippedLabels?: string[] | undefined;
 }
 
 export interface TestCaseDescriptor {

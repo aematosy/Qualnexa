@@ -545,6 +545,9 @@ export class ExecutionService {
 
           result:
             executionResult,
+
+          plannedTestCount:
+            plan.testCount,
         });
 
       logSystem(

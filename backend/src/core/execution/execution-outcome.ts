@@ -13,6 +13,9 @@ export interface ProcessOutcomeInput {
   exitCode: number;
 
   result?: ExecutionResult | undefined;
+
+  /** Tests the plan expected to run, to explain an empty report. */
+  plannedTestCount?: number | undefined;
 }
 
 export interface ExecutionOutcome {
@@ -52,11 +55,25 @@ export function resolveProcessOutcome(
     };
   }
 
+  // A report that lists no tests proves that nothing ran: never a PASSED.
+  if (input.result && input.result.total === 0) {
+    const planned =
+      input.plannedTestCount && input.plannedTestCount > 0
+        ? `${input.plannedTestCount} test(s) were planned but `
+        : "";
+
+    return {
+      status:
+        "ERROR",
+
+      error:
+        `No tests were executed: ${planned}the framework reported 0 tests. ` +
+        "They may be excluded by the project's runner (tags such as @ignore, filters) or the selection matched nothing.",
+    };
+  }
+
   const result =
-    input.result &&
-    input.result.total > 0
-      ? input.result
-      : undefined;
+    input.result;
 
   if (result) {
     if (result.failed > 0) {

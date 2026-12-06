@@ -68,6 +68,11 @@ Una Execution SHALL tener uno de estos estados: `QUEUED`, `RUNNING`, `PASSED`, `
 - **WHEN** el ejecutable no existe, el directorio de trabajo no existe o no hay permisos
 - **THEN** la Execution termina en `ERROR` con un mensaje que explica la causa, conservando los logs capturados hasta ese momento
 
+#### Scenario: Reporte sin tests
+
+- **WHEN** el framework genera su reporte pero este lista 0 tests (por ejemplo, el scenario elegido está excluido por `@ignore`), aunque el exit code sea 0
+- **THEN** la Execution termina en `ERROR` con un mensaje que indica cuántos tests se planificaron y que el framework no ejecutó ninguno
+
 ### Requirement: Origen de la ejecución
 
 Toda Execution SHALL registrar su origen (`trigger`): `MANUAL`, `SCHEDULED`, `API`, `CI` o `RETRY`. Las ejecuciones iniciadas desde la UI MUST registrarse como `MANUAL`.
