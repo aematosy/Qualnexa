@@ -68,10 +68,12 @@ test("a Gherkin scenario comes with its tags, Background and selectable Examples
   assert.ok(source.code.startsWith("  @smoke\n  Scenario Outline"));
   assert.ok(!source.code.includes("@other"));
   assert.equal(source.background?.code, "  Background:\n    * url base");
-  assert.deepEqual(source.examples, [{
-    line: 12, name: undefined, header: ["name", "value"], origin: "inline",
+  const [examples] = source.examples;
+  assert.deepEqual({ ...examples, version: undefined }, {
+    line: 12, name: undefined, header: ["name", "value"], origin: "inline", editable: true, version: undefined,
     rows: [{ line: 14, values: ["firstname", "'Sally'"] }, { line: 15, values: ["lastname", "'Brown'"] }],
-  }]);
+  });
+  assert.match(examples?.version ?? "", /^[0-9a-f]{16}$/);
 });
 
 test("Karate Examples read from a CSV show its rows", async () => {
@@ -79,6 +81,8 @@ test("Karate Examples read from a CSV show its rows", async () => {
   const [table] = source.examples;
   assert.equal(table?.origin, "file");
   assert.equal(table?.dataFile, "data/rows.csv");
+  assert.equal(table?.dataFormat, "csv");
+  assert.equal(table?.editable, true);
   assert.deepEqual(table?.header, ["a", "b"]);
   assert.deepEqual(table?.rows.map((row) => row.values), [["1", "x, y"], ["2", "z"]]);
 });

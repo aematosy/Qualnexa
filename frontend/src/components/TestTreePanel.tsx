@@ -26,9 +26,11 @@ import {
 type Props = {
   project: ProjectManifest;
   onSelectTest: (selection: ExecutionSelection) => void;
+  /** Called when editing data changed the project (its catalog was rebuilt). */
+  onProjectUpdated?: (project: ProjectManifest) => void;
 };
 
-export function TestTreePanel({ project, onSelectTest }: Props) {
+export function TestTreePanel({ project, onSelectTest, onProjectUpdated }: Props) {
   const [expandedContainers, setExpandedContainers] = useState<string[]>(
     () => project.testCatalog.containers.slice(0, 1).map((container) => container.id),
   );
@@ -186,6 +188,7 @@ export function TestTreePanel({ project, onSelectTest }: Props) {
                             projectId={project.id}
                             testId={test.id}
                             onRunRows={(lines) => onSelectTest({ type: "TESTS", testIds: [test.id], exampleLines: { [test.id]: lines } })}
+                            onProjectUpdated={onProjectUpdated}
                           />
                         </div>
                       )}

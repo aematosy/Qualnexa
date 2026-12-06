@@ -1129,6 +1129,7 @@ function App() {
           onExecute={(selection) => {
             configureExecution(selectedProject.id, selection);
           }}
+          onProjectUpdated={(updated) => setProjects((current) => current.map((item) => (item.id === updated.id ? updated : item)))}
           onOpenReport={(jobId) => {
             setReportOrigin({ type: "PROJECT_RUNS", projectId: selectedProject.id, projectName: selectedProject.name });
             setSelectedReportJobId(jobId);

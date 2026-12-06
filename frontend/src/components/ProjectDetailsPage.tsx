@@ -44,11 +44,12 @@ type Props = {
   onBack: () => void;
   onExecute: (selection: ExecutionSelection) => void;
   onOpenReport: (jobId: string) => void;
+  onProjectUpdated?: (project: ProjectManifest) => void;
 };
 
 type ProjectTab = "OVERVIEW" | "RUNS";
 
-export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onBack, onExecute, onOpenReport }: Props) {
+export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onBack, onExecute, onOpenReport, onProjectUpdated }: Props) {
   const [activeTab, setActiveTab] = useState<ProjectTab>(initialTab);
   // Words of the project's framework: Feature/Scenario, Spec/Test, File/Test…
   const vocabulary = project.frameworks[0]?.vocabulary ?? { container: "Container", test: "Test", label: "Label" };
@@ -295,7 +296,7 @@ export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onB
               </div>
 
               {project.testCatalog.containers.length > 0 ? (
-                <TestTreePanel project={project} onSelectTest={onExecute} />
+                <TestTreePanel project={project} onSelectTest={onExecute} onProjectUpdated={onProjectUpdated} />
               ) : (
                 <div className="flex min-h-[280px] flex-col items-center justify-center rounded-[24px] border border-dashed border-[var(--hairline-strong)] bg-[var(--fill-quinary)] px-8 text-center">
                   <TestTube2 size={36} className="mb-4 text-[var(--text-quaternary)]" />

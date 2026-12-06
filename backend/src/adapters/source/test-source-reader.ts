@@ -15,6 +15,23 @@ import {
 } from "../frameworks/playwright-test-parser.js";
 
 import {
+  contentVersion,
+  fileVersion,
+  formatCsv,
+  gherkinCells,
+  parseCsv,
+  readExcelRows,
+  rewriteInlineExamples,
+  validateRows,
+  writeExcelRows,
+  writeTextAtomically,
+} from "./examples-data.js";
+
+export {
+  parseCsv,
+} from "./examples-data.js";
+
+import {
   findFiles,
 } from "../../core/inspection/file-finder.js";
 
@@ -34,7 +51,13 @@ export interface ExamplesTable {
   rows: ExamplesRow[];
   /** `inline` rows can be chosen one by one; `file` rows come from a data file. */
   origin: "inline" | "file";
+  /** Data file relative to the project (CSV or Excel), when `origin` is `file`. */
   dataFile?: string | undefined;
+  dataFormat?: "csv" | "xlsx" | undefined;
+  sheet?: string | undefined;
+  /** Version of the file that holds these rows, required to save them. */
+  version: string;
+  editable: boolean;
 }
 
 export interface TestSource {
@@ -50,7 +73,7 @@ export interface TestSource {
 
 const SCENARIO_START = /^\s*(Scenario|Scenario Outline|Scenario Template|Example|Rule|Feature)\s*:/;
 const BACKGROUND = /^\s*Background\s*:/;
-const DATA_FILE = /read\(\s*['"](?:classpath:)?([^'"]+\.(?:csv|json))['"]\s*\)/;
+const DATA_FILE = /read\(\s*['"](?:classpath:|this:)?([^'"]+\.(?:csv|xlsx))['"]\s*\)/i;
 
 function languageOf(path: string): SourceLanguage {
   switch (extname(path).toLowerCase()) {
@@ -68,63 +91,24 @@ function languageOf(path: string): SourceLanguage {
   }
 }
 
-function cells(line: string): string[] {
-  const trimmed = line.trim();
-  return trimmed.slice(1, trimmed.endsWith("|") ? -1 : undefined).split("|").map((cell) => cell.trim());
+/** The data file a `read('…')` points at, searched under the project. */
+async function findDataFile(projectRoot: string, reference: string): Promise<string | undefined> {
+  const normalized = reference.replace(/^\.?\//, "");
+  const candidates = await findFiles(projectRoot, (path) => path.replaceAll("\\", "/").endsWith(`/${normalized}`));
+  return candidates.sort((left, right) => left.length - right.length)[0];
 }
 
-/** Minimal CSV: commas, double quotes with "" escapes, first row is the header. */
-export function parseCsv(content: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-
-  for (let index = 0; index < content.length; index += 1) {
-    const char = content[index] as string;
-
-    if (quoted) {
-      if (char === "\"" && content[index + 1] === "\"") {
-        cell += "\"";
-        index += 1;
-      } else if (char === "\"") {
-        quoted = false;
-      } else {
-        cell += char;
-      }
-    } else if (char === "\"") {
-      quoted = true;
-    } else if (char === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && content[index + 1] === "\n") index += 1;
-      row.push(cell);
-      if (row.some((value) => value.trim() !== "")) rows.push(row.map((value) => value.trim()));
-      row = [];
-      cell = "";
-    } else {
-      cell += char;
-    }
+async function readDataFile(file: string): Promise<{ rows: string[][]; format: "csv" | "xlsx"; sheet?: string | undefined; version: string }> {
+  if (file.toLowerCase().endsWith(".xlsx")) {
+    const excel = await readExcelRows(file);
+    return { rows: excel.rows, format: "xlsx", sheet: excel.sheet, version: await fileVersion(file) };
   }
 
-  row.push(cell);
-  if (row.some((value) => value.trim() !== "")) rows.push(row.map((value) => value.trim()));
-  return rows;
+  const content = await readFile(file, "utf8");
+  return { rows: parseCsv(content), format: "csv", version: contentVersion(content) };
 }
 
-async function readDataFile(projectRoot: string, reference: string): Promise<{ path: string; rows: string[][] } | undefined> {
-  const candidates = await findFiles(projectRoot, (path) => path.replaceAll("\\", "/").endsWith(`/${reference}`));
-  const file = candidates[0];
-
-  if (!file || !file.toLowerCase().endsWith(".csv")) {
-    return undefined;
-  }
-
-  return { path: relative(projectRoot, file), rows: parseCsv(await readFile(file, "utf8")) };
-}
-
-async function gherkinSource(projectRoot: string, path: string, lines: string[], line: number): Promise<Omit<TestSource, "path" | "language">> {
+async function gherkinSource(projectRoot: string, lines: string[], line: number, fileVersionValue: string): Promise<Omit<TestSource, "path" | "language">> {
   // Tags and comments right above the scenario belong to it.
   let start = line;
   while (start > 1 && /^\s*(@|#)/.test(lines[start - 2] ?? "")) start -= 1;
@@ -146,19 +130,29 @@ async function gherkinSource(projectRoot: string, path: string, lines: string[],
     const tableLines: { line: number; values: string[] }[] = [];
     let cursor = index + 1;
     while (cursor < end && /^\s*(\||#|$)/.test(lines[cursor] ?? "")) {
-      if (/^\s*\|/.test(lines[cursor] ?? "")) tableLines.push({ line: cursor + 1, values: cells(lines[cursor] ?? "") });
+      if (/^\s*\|/.test(lines[cursor] ?? "")) tableLines.push({ line: cursor + 1, values: gherkinCells(lines[cursor] ?? "") });
       cursor += 1;
     }
 
     const [first, ...rest] = tableLines;
     const reference = first && first.values.length === 1 ? DATA_FILE.exec(first.values[0] ?? "")?.[1] : undefined;
 
+    const hasComments = tableLines.length > 0 && lines.slice((first?.line ?? 1) - 1, tableLines.at(-1)?.line).some((text) => /^\s*#/.test(text));
+
     if (reference) {
-      const data = await readDataFile(projectRoot, reference);
+      const file = await findDataFile(projectRoot, reference);
+      const data = file ? await readDataFile(file).catch(() => undefined) : undefined;
       const [header = [], ...rows] = data?.rows ?? [];
-      examples.push({ line: index + 1, name: match[1] || undefined, header, rows: rows.map((values) => ({ values })), origin: "file", dataFile: data?.path ?? reference });
+      examples.push({
+        line: index + 1, name: match[1] || undefined, header, rows: rows.map((values) => ({ values })), origin: "file",
+        dataFile: file ? relative(projectRoot, file) : reference, dataFormat: data?.format, sheet: data?.sheet,
+        version: data?.version ?? "", editable: Boolean(data) && header.length > 0,
+      });
     } else if (first) {
-      examples.push({ line: index + 1, name: match[1] || undefined, header: first.values, rows: rest.map((row) => ({ line: row.line, values: row.values })), origin: "inline" });
+      examples.push({
+        line: index + 1, name: match[1] || undefined, header: first.values, rows: rest.map((row) => ({ line: row.line, values: row.values })),
+        origin: "inline", version: fileVersionValue, editable: !hasComments,
+      });
     }
   }
 
@@ -208,7 +202,8 @@ export async function readTestSource(
     throw new Error("The test file is outside the project.");
   }
 
-  const content = (await readFile(join(file), "utf8")).replace(/\r\n/g, "\n");
+  const raw = await readFile(join(file), "utf8");
+  const content = raw.replace(/\r\n/g, "\n");
   const lines = content.split("\n");
   const language = languageOf(test.path);
   const line = Math.min(Math.max(1, test.line ?? 1), lines.length);
@@ -218,7 +213,7 @@ export async function readTestSource(
   }
 
   if (language === "gherkin") {
-    return { path: test.path, language, ...(await gherkinSource(root, test.path, lines, line)) };
+    return { path: test.path, language, ...(await gherkinSource(root, lines, line, contentVersion(raw))) };
   }
 
   if (language === "python") {
@@ -235,4 +230,67 @@ export async function readTestSource(
   const startLine = Math.max(1, line - 2);
   const endLine = Math.min(lines.length, line + 30);
   return { path: test.path, language, startLine, endLine, code: lines.slice(startLine - 1, endLine).join("\n"), examples: [] };
+}
+
+export class ExamplesConflictError extends Error {}
+export class ExamplesValidationError extends Error {}
+
+/**
+ * Saves the rows of one Examples table: inline tables are rewritten in the
+ * feature file; tables read from a CSV or Excel file are written to that
+ * file. The header cannot change (the scenario's <parameters> use it).
+ * `version` must match the file as it is now, or nothing is written.
+ */
+export async function saveExamples(
+  projectRoot: string,
+  test: { path: string; line?: number | undefined },
+  request: { examplesLine: number; version: string; rows: string[][] },
+): Promise<{ origin: "inline" | "file"; file: string }> {
+
+  const source = await readTestSource(projectRoot, test);
+  const table = source.examples.find((candidate) => candidate.line === request.examplesLine);
+
+  if (!table) {
+    throw new ExamplesValidationError(`No Examples table on line ${request.examplesLine}.`);
+  }
+
+  if (!table.editable) {
+    throw new ExamplesValidationError("These Examples cannot be edited from Qualnexa.");
+  }
+
+  const rows = request.rows.map((row) => row.map((value) => String(value)));
+  const invalid = validateRows(table.header, rows);
+
+  if (invalid) {
+    throw new ExamplesValidationError(invalid);
+  }
+
+  if (table.version !== request.version) {
+    throw new ExamplesConflictError("The data changed since it was opened. Reload it and apply your edits again.");
+  }
+
+  const root = resolve(projectRoot);
+
+  if (table.origin === "inline") {
+    const file = resolve(root, test.path);
+    const content = await readFile(file, "utf8");
+    await writeTextAtomically(file, rewriteInlineExamples(content, table.line, table.header, rows));
+    return { origin: "inline", file: test.path };
+  }
+
+  const file = resolve(root, table.dataFile ?? "");
+  const inside = relative(root, file);
+
+  if (inside.startsWith("..") || isAbsolute(inside)) {
+    throw new ExamplesValidationError("The data file is outside the project.");
+  }
+
+  if (table.dataFormat === "xlsx") {
+    await writeExcelRows(file, rows);
+  } else {
+    const original = await readFile(file, "utf8");
+    await writeTextAtomically(file, formatCsv([table.header, ...rows], original));
+  }
+
+  return { origin: "file", file: inside };
 }

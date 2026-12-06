@@ -694,6 +694,7 @@ await analyticsRoutes(
 
 await testSourceRoutes(
   app,
+  inspectionService,
 );
 
 try {

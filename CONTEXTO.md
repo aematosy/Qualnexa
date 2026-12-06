@@ -95,6 +95,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
+- Edición de datos: Excel solo en la primera hoja; tablas de Examples con comentarios entre filas no se editan desde Qualnexa; Examples dinámicos que no sean `read('…csv|xlsx')` solo se muestran.
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
@@ -134,6 +135,12 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-06 | Filas de Examples: una ejecución planificada por fila con la línea de la fila y el id del scenario; los frameworks seleccionan por línea (Karate `feature:16:17`, Cucumber `path:line`). Reportes de framework en el directorio de la ejecución cuando el framework lo permite (Serenity `serenity.outputDirectory`). |
 
 ## 9. Bitácora (versionada)
+
+### 1.2.0 — 2026-12-06
+- "Prepare data" → **Edit data**: editar celdas, añadir y borrar filas de Examples y guardarlas en su origen: tabla en línea del `.feature` (reescrita alineada), CSV (mismo delimitador/comillas/BOM) o Excel `.xlsx` (primera hoja; conserva cabecera, estilos y otras hojas). Cabecera fija (la usan los `<parámetros>`).
+- `PUT /api/projects/:id/tests/examples` con control de versión (hash del archivo → 409 si cambió fuera), validación (422) y escritura atómica; al editar un `.feature` se reinspecciona el proyecto.
+- Nueva dependencia backend `exceljs` (MIT); `npm audit` reporta avisos moderados en sus dependencias transitivas (archiver, uuid, glob) — uso limitado a leer/escribir libros locales. Aviso previo e independiente: `fast-xml-parser <=5.12.0` (moderado, se corrige con `npm audit fix`).
+- 99 tests de backend; verificado sobre una copia de `Karate_v2_demo` (fila en línea y fila de CSV añadidas y ejecutadas, 409, 422, edición desde la UI). Change archivado `2026-12-06-add-examples-data-editor`.
 
 ### 1.1.0 — 2026-12-06
 - Explorador de tests: cada test del árbol se despliega para ver su código (Gherkin resaltado con tags, Background y Examples; bloque `test(...)` de Playwright; función de Pytest). Endpoint `GET /api/projects/:id/tests/source?testId=`. Vocabulario por framework (Feature/Scenario, Spec/Test) en el árbol y en la página del proyecto.

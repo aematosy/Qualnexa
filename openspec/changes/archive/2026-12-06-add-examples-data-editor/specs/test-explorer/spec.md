@@ -1,0 +1,43 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Datos de Examples desde archivo
+
+Cuando los Examples se cargan desde un archivo CSV o Excel (`read('…csv')`, `read('…xlsx')`; en Excel, la primera hoja), el sistema SHALL mostrar sus filas e indicar que se ejecutan juntas.
+
+#### Scenario: Examples desde CSV
+
+- **WHEN** se pide el código de `csv-data-driven.feature:7`
+- **THEN** sus Examples tienen origen `file`, el archivo de datos y sus filas
+
+#### Scenario: Examples desde Excel
+
+- **WHEN** un Scenario Outline lee sus Examples de `data/users.xlsx`
+- **THEN** sus Examples tienen origen `file`, formato `xlsx`, el nombre de la hoja y sus filas
+
+## ADDED Requirements
+
+### Requirement: Edición de datos de Examples
+
+El sistema SHALL permitir sustituir las filas de una tabla de Examples (editar, añadir y borrar filas) y guardarlas en su origen: la tabla en línea del `.feature`, o el archivo CSV o Excel del que se leen. La cabecera MUST conservarse, cada fila MUST tener tantos valores como la cabecera y no MUST haber filas vacías. Si el archivo cambió desde que se leyó, el guardado MUST rechazarse sin escribir nada.
+
+#### Scenario: Añadir una fila en línea
+
+- **WHEN** se guarda la tabla de `data-driven.feature` con una fila nueva `'lastname' | 'Smith'`
+- **THEN** el `.feature` contiene la tabla alineada con esa fila y la fila se puede ejecutar sola
+
+#### Scenario: Añadir una fila a un CSV
+
+- **WHEN** se guarda una fila nueva en los Examples de `csv-data-driven.feature`
+- **THEN** la fila se añade al CSV con su mismo formato y la siguiente ejecución la incluye
+
+#### Scenario: Archivo modificado fuera de Qualnexa
+
+- **WHEN** se intenta guardar con una versión que ya no coincide con el archivo
+- **THEN** la respuesta es 409 y el archivo no cambia
+
+#### Scenario: Fila con un número de valores incorrecto
+
+- **WHEN** una fila tiene menos valores que la cabecera
+- **THEN** la respuesta es 422 y el archivo no cambia
