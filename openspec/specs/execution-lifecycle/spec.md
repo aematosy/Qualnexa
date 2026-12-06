@@ -269,3 +269,8 @@ Cada resultado por test SHALL enlazarse con el test del catálogo planificado en
 
 - **WHEN** se consulta una ejecución guardada antes de este cambio
 - **THEN** sus resultados se devuelven igual que antes, sin `catalogTestId`
+
+#### Scenario: Ejemplos de un Scenario Outline de Karate
+
+- **WHEN** Karate reporta `[1.2:14] Filtrar reservas desde CSV - lastname=Brown`, una fila de Examples del outline declarado en la línea 7
+- **THEN** su resultado se enlaza con `…/csv-data-driven.feature:7`

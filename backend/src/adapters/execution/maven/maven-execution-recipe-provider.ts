@@ -151,7 +151,9 @@ implements ExecutionRecipeProvider {
       }
     }
 
-    if (plan.selection.type !== "ALL") {
+    // ALL goes through the strategy too: it may pick which runner to use
+    // (Karate) so that a project with several runners does not run twice.
+    {
       const matchingStrategy =
         this.selectionStrategies.find(
           (strategy) =>

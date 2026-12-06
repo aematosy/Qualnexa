@@ -367,6 +367,31 @@ function App() {
     void loadSettingsSummary();
   }, []);
 
+  // Keep the job list (Executions, Reports, project runs) current while any
+  // execution is queued or running, so finished runs never stay "Running".
+  // The Executions section also polls on its own, so it sees executions
+  // started elsewhere (API, CI, another tab).
+  const hasActiveJobs = jobHistory.some((job) => job.status === "QUEUED" || job.status === "RUNNING");
+  const watchesJobs = hasActiveJobs || activeSection === "EXECUTIONS";
+
+  useEffect(() => {
+    if (!watchesJobs) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      void loadExecutionJobs({ silent: true });
+    }, hasActiveJobs ? 3000 : 5000);
+
+    return () => window.clearInterval(timer);
+  }, [watchesJobs, hasActiveJobs]);
+
+  useEffect(() => {
+    if (activeSection === "EXECUTIONS" || activeSection === "REPORTS") {
+      void loadExecutionJobs({ silent: true });
+    }
+  }, [activeSection]);
+
   useEffect(() => {
     syncStateFromHash(window.location.hash);
 
@@ -455,8 +480,11 @@ function App() {
     }
   }
 
-  async function loadExecutionJobs() {
-    setJobHistoryLoading(true);
+  async function loadExecutionJobs(options?: { silent?: boolean }) {
+    // Background refreshes keep the current content instead of a loading state.
+    if (!options?.silent) {
+      setJobHistoryLoading(true);
+    }
     setJobHistoryError(null);
 
     try {
@@ -1275,6 +1303,7 @@ function App() {
         onClose={() => {
           setRunningJobId(null);
           setHistoryRefreshKey((key) => key + 1);
+          void loadExecutionJobs();
         }}
       />
     </>

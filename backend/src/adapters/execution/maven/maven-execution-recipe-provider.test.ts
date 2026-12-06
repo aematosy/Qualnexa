@@ -161,3 +161,37 @@ test("Serenity receives the environment as -Denvironment", async () => {
 
   assert.deepEqual(invocation.properties, { environment: "ci", "cucumber.features": login });
 });
+
+test("Karate runs a selection once, in the runner that covers all of it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "qualnexa-karate-all-"));
+
+  try {
+    for (const [name, path] of [["AllKarateTest", "features"], ["ApiKarateTest", "features/api"], ["UiKarateTest", "features/ui"]] as const) {
+      const file = join(root, "src/test/java/demo", `${name}.java`);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, `class ${name} { Karate x() { return Karate.run("classpath:${path}"); } }`);
+    }
+
+    const karate = project("karate", root);
+    const both = [scenario(api("auth.feature"), 8), scenario(ui("orangehrm-login.feature"), 5)];
+
+    const all = await provider.createInvocation(karate, plan({ type: "ALL" }, both));
+    assert.deepEqual(all.properties, {});
+    assert.deepEqual(all.testClassFilter, ["AllKarateTest"]);
+
+    const byTag = await provider.createInvocation(karate, plan({ type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" }, both));
+    assert.deepEqual(byTag.testClassFilter, ["AllKarateTest"]);
+
+    const apiOnly = await provider.createInvocation(karate, plan({ type: "CONTAINER", containerId: api("auth.feature") }, [scenario(api("auth.feature"), 8)]));
+    assert.deepEqual(apiOnly.testClassFilter, ["ApiKarateTest"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Karate ALL without a covering runner uses one runner per folder", async () => {
+  const all = await provider.createInvocation(project("karate", karateRoot),
+    plan({ type: "ALL" }, [scenario(api("auth.feature"), 8), scenario(ui("orangehrm-login.feature"), 5)]));
+  assert.deepEqual(all.properties, {});
+  assert.deepEqual(all.testClassFilter, ["ApiKarateTest", "UiKarateTest"]);
+});

@@ -19,6 +19,7 @@ import {
 
 import {
   discoverKarateRunners,
+  findCoveringRunner,
   findMostSpecificRunner,
 } from "./karate-runner-discovery.js";
 
@@ -120,15 +121,22 @@ implements FrameworkSelectionStrategy {
         });
     }
 
-    if (!karateOptions) {
-      return undefined;
-    }
-
     const testClassFilter =
       await this.resolveTestClassFilter(
         workspaceRoot,
         selectedTests,
       );
+
+    // ALL: no karate.options, only the runner that covers every feature
+    // (`mvn test` alone would run each runner, repeating scenarios).
+    if (!karateOptions) {
+      return testClassFilter.length > 0
+        ? {
+            properties: {},
+            testClassFilter,
+          }
+        : undefined;
+    }
 
     return {
       properties: {
@@ -171,6 +179,20 @@ implements FrameworkSelectionStrategy {
         ),
       ),
     ];
+
+    // One runner for the whole selection when one covers it: runners that
+    // receive the same karate.options paths would otherwise run them twice.
+    const covering =
+      findCoveringRunner(
+        distinctFeaturePaths,
+        runners,
+      );
+
+    if (covering) {
+      return [
+        covering.className,
+      ];
+    }
 
     const classNames =
       new Set<string>();

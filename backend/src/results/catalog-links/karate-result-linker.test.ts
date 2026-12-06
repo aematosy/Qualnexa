@@ -40,3 +40,11 @@ test("outline examples fall back to the title; other features never match", () =
   assert.equal(linker.link(reported("[features/api/other] X", "[1:9] Crear una reserva aislada"), candidates), undefined);
   assert.equal(linker.link(reported("demo.Runner", "[1:9] Crear una reserva aislada"), candidates), undefined);
 });
+
+test("outline examples link to the scenario above their Examples row", () => {
+  const csv = "src/test/resources/features/api/csv-data-driven.feature";
+  const outline = [planned(csv, 7, "Filtrar reservas desde CSV - <paramName>"), planned(csv, 30, "Otro")];
+  assert.equal(linker.link(reported("[features/api/csv-data-driven] Consultas", "[1.2:14] Filtrar reservas desde CSV - lastname=Brown"), outline)?.id, `${csv}:7`);
+  // A plain scenario never falls back to "closest above".
+  assert.equal(linker.link(reported("[features/api/csv-data-driven] Consultas", "[1:14] Otra cosa"), outline), undefined);
+});

@@ -98,7 +98,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
-- Tests unitarios del backend: `npm --prefix backend test` (`node:test`). Las pruebas E2E se hacen con scripts temporales contra el backend en un puerto de prueba y un `QUALNEXA_DATA_DIR` temporal.
+- Tests unitarios del backend: `npm --prefix backend test` (`node:test`). E2E completo: `e2e/full_e2e.py` contra un backend en un puerto de prueba y un `QUALNEXA_DATA_DIR` temporal (ver `e2e/README.md`).
 
 ## 7. Entorno local (máquina de desarrollo)
 
@@ -133,6 +133,13 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-06 | Dashboard de calidad calculado en el backend (`core/analytics`) a partir de las ejecuciones almacenadas, por día local del cliente (`tzOffsetMinutes`); tasas sobre ejecuciones terminadas no canceladas y `null` sin datos; gráficos SVG propios sin librerías nuevas, colores de estado reservados (`--status-*`) siempre con etiqueta/leyenda. |
 
 ## 9. Bitácora (versionada)
+
+### 1.0.2 — 2026-12-06
+- E2E completo versionado en `e2e/full_e2e.py` (ver `e2e/README.md`): 64 comprobaciones sobre Karate, Serenity, Playwright, Pytest, configuraciones (JDK fijado, Custom Command, variables, timeout, ejecutable inexistente), cancelación, logs, histórico, dashboard y persistencia. Resultado en backend limpio: 64/64 OK.
+- Karate: cada selección corre en un único runner que la cubre (antes "todo" lanzaba todos los runners y repetía scenarios: 40 resultados para 28); ejemplos de Scenario Outline enlazados a su scenario.
+- Frontend: la lista de ejecuciones se refresca al terminar/cerrar, mientras hay activas y con Executions abierta (antes quedaban "Running" y no se veían las lanzadas fuera).
+- Tests UI de Karate contra la demo pública de OrangeHRM: pasan solos y pueden fallar en la suite completa por el sitio externo; Qualnexa lo reporta como `FAILED` con resultados.
+- Change archivado `2026-12-06-fix-e2e-findings`.
 
 ### 1.0.1 — 2026-12-06
 - Bug: una ejecución de Karate de un scenario con `@ignore` terminaba `PASSED` con 0 tests. Ahora un reporte con 0 tests termina en `ERROR` explicando cuántos se planificaron y por qué pueden no haberse ejecutado.
