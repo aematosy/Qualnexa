@@ -86,13 +86,27 @@ export interface ExecutionPlan {
     | "BLOCKED";
 }
 
+/**
+ * FAILED: the tests ran and one or more of them failed.
+ * ERROR: the execution could not complete for a technical reason
+ * (command could not be built, process could not start, the build
+ * broke outside the tests, no test results could be determined...).
+ */
 export type ExecutionJobStatus =
   | "QUEUED"
   | "RUNNING"
   | "PASSED"
   | "FAILED"
-  | "TIMED_OUT"
-  | "CANCELLED";
+  | "ERROR"
+  | "CANCELLED"
+  | "TIMEOUT";
+
+export type ExecutionTrigger =
+  | "MANUAL"
+  | "SCHEDULED"
+  | "API"
+  | "CI"
+  | "RETRY";
 
 export interface BuildInvocation {
   tasks: string[];
@@ -207,6 +221,8 @@ export interface ExecutionJob {
   environment?: string | undefined;
 
   status: ExecutionJobStatus;
+
+  trigger: ExecutionTrigger;
 
   startedAt?: string | undefined;
 

@@ -309,6 +309,9 @@ export async function executionRoutes(
         executionService.createJob(
           project,
           plan,
+          // Only the UI starts executions today; other triggers
+          // (SCHEDULED, API, CI, RETRY) will set their own value.
+          "MANUAL",
         );
 
       void executionService.run(

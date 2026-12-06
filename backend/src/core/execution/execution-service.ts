@@ -16,6 +16,7 @@ import type {
   ExecutionJob,
   ExecutionPlan,
   ExecutionPreferences,
+  ExecutionTrigger,
   ProcessHandle,
   ProcessSpecification,
 } from "./model.js";
@@ -24,6 +25,11 @@ import {
   getExecutionJob,
   saveExecutionJob,
 } from "./execution-store.js";
+
+import {
+  describeUnexpectedError,
+  resolveProcessOutcome,
+} from "./execution-outcome.js";
 
 import {
   buildCustomCommandSpecification,
@@ -107,6 +113,7 @@ export class ExecutionService {
   createJob(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    trigger: ExecutionTrigger,
   ): ExecutionJob {
 
     const job: ExecutionJob = {
@@ -133,6 +140,8 @@ export class ExecutionService {
 
       status:
         "QUEUED",
+
+      trigger,
 
       stdout:
         "",
@@ -172,15 +181,16 @@ export class ExecutionService {
         ...job,
 
         status:
-          "FAILED",
+          "ERROR",
 
         finishedAt:
           new Date().toISOString(),
 
         error:
-          error instanceof Error
-            ? error.message
-            : "Unable to prepare execution command.",
+          describeUnexpectedError(
+            error,
+            "Unable to prepare execution command.",
+          ),
       });
 
       return;
@@ -293,23 +303,29 @@ export class ExecutionService {
           () => [],
         );
 
-      const status =
-        wasCancelled
-          ? "CANCELLED"
-          : result.timedOut
-            ? "TIMED_OUT"
-            : executionResult
-              ? executionResult.failed > 0
-                ? "FAILED"
-                : "PASSED"
-              : result.exitCode === 0
-                ? "PASSED"
-                : "FAILED";
+      const outcome =
+        resolveProcessOutcome({
+          wasCancelled,
+
+          timedOut:
+            result.timedOut,
+
+          timeoutMs:
+            specification.timeoutMs ??
+            DEFAULT_TIMEOUT_MS,
+
+          exitCode:
+            result.exitCode,
+
+          result:
+            executionResult,
+        });
 
       saveExecutionJob({
         ...running,
 
-        status,
+        status:
+          outcome.status,
 
         startedAt,
         finishedAt,
@@ -330,11 +346,7 @@ export class ExecutionService {
         artifacts,
 
         error:
-          wasCancelled
-            ? "Execution was stopped by the user."
-            : result.timedOut
-              ? `Execution timed out after ${Math.round((specification.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 60000)} minute(s).`
-              : undefined,
+          outcome.error,
       });
 
     } catch (error) {
@@ -346,19 +358,21 @@ export class ExecutionService {
         job.id,
       );
 
+      // Keep any output captured before the failure.
       saveExecutionJob({
-        ...running,
+        ...(getExecutionJob(job.id) ?? running),
 
         status:
-          "FAILED",
+          "ERROR",
 
         finishedAt:
           new Date().toISOString(),
 
         error:
-          error instanceof Error
-            ? error.message
-            : "Execution failed.",
+          describeUnexpectedError(
+            error,
+            "Execution failed unexpectedly.",
+          ),
       });
     }
   }

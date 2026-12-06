@@ -19,8 +19,16 @@ export type ExecutionJobStatus =
   | "RUNNING"
   | "PASSED"
   | "FAILED"
-  | "TIMED_OUT"
-  | "CANCELLED";
+  | "ERROR"
+  | "CANCELLED"
+  | "TIMEOUT";
+
+export type ExecutionTrigger =
+  | "MANUAL"
+  | "SCHEDULED"
+  | "API"
+  | "CI"
+  | "RETRY";
 
 export interface ExecutionJob {
   id: string;
@@ -35,6 +43,8 @@ export interface ExecutionJob {
   environment?: string;
 
   status: ExecutionJobStatus;
+
+  trigger: ExecutionTrigger;
 
   startedAt?: string;
   finishedAt?: string;

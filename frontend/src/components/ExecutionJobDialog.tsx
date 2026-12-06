@@ -1,7 +1,9 @@
 import {
   CheckCircle2,
+  Clock,
   Download,
   Loader2,
+  OctagonAlert,
   Square,
   TriangleAlert,
   X,
@@ -28,7 +30,8 @@ const TERMINAL_STATUSES =
   new Set([
     "PASSED",
     "FAILED",
-    "TIMED_OUT",
+    "ERROR",
+    "TIMEOUT",
     "CANCELLED",
   ]);
 
@@ -428,16 +431,32 @@ function StatusBadge({
     );
   }
 
-  if (
-    status === "FAILED" ||
-    status === "TIMED_OUT"
-  ) {
+  if (status === "FAILED") {
     return (
       <span className="flex items-center gap-1.5 rounded-full bg-[#ff3b30]/12 px-3 py-1.5 text-[11px] font-semibold text-[var(--badge-red-text)]">
         <TriangleAlert size={13} />
-        {status === "TIMED_OUT"
-          ? "Timed out"
-          : "Failed"}
+        Failed
+      </span>
+    );
+  }
+
+  if (status === "ERROR") {
+    return (
+      <span
+        title="The execution could not complete for a technical reason"
+        className="flex items-center gap-1.5 rounded-full bg-[#ff9f0a]/12 px-3 py-1.5 text-[11px] font-semibold text-[var(--badge-orange-text)]"
+      >
+        <OctagonAlert size={13} />
+        Error
+      </span>
+    );
+  }
+
+  if (status === "TIMEOUT") {
+    return (
+      <span className="flex items-center gap-1.5 rounded-full bg-[#ff9f0a]/12 px-3 py-1.5 text-[11px] font-semibold text-[var(--badge-orange-text)]">
+        <Clock size={13} />
+        Timed out
       </span>
     );
   }
