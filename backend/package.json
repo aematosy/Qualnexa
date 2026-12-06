@@ -21,7 +21,7 @@
     "bcrypt": "^6.0.0",
     "dotenv": "^18.0.8",
     "exceljs": "^4.4.0",
-    "fast-xml-parser": "^5.11.2",
+    "fast-xml-parser": "^5.12.1",
     "fastify": "^5.0.0",
     "unzipper": "^0.12.5",
     "zod": "^4.0.0"

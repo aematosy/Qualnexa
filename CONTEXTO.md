@@ -139,7 +139,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 ### 1.2.0 — 2026-12-06
 - "Prepare data" → **Edit data**: editar celdas, añadir y borrar filas de Examples y guardarlas en su origen: tabla en línea del `.feature` (reescrita alineada), CSV (mismo delimitador/comillas/BOM) o Excel `.xlsx` (primera hoja; conserva cabecera, estilos y otras hojas). Cabecera fija (la usan los `<parámetros>`).
 - `PUT /api/projects/:id/tests/examples` con control de versión (hash del archivo → 409 si cambió fuera), validación (422) y escritura atómica; al editar un `.feature` se reinspecciona el proyecto.
-- Nueva dependencia backend `exceljs` (MIT); `npm audit` reporta avisos moderados en sus dependencias transitivas (archiver, uuid, glob) — uso limitado a leer/escribir libros locales. Aviso previo e independiente: `fast-xml-parser <=5.12.0` (moderado, se corrige con `npm audit fix`).
+- Nueva dependencia backend `exceljs` (MIT); `npm audit` reporta avisos moderados en sus dependencias transitivas (archiver, uuid, glob) — uso limitado a leer/escribir libros locales. `fast-xml-parser` actualizado a 5.12.1 (cierra el aviso moderado previo; E2E de Pytest/Playwright y 99 tests en verde).
 - 99 tests de backend; verificado sobre una copia de `Karate_v2_demo` (fila en línea y fila de CSV añadidas y ejecutadas, 409, 422, edición desde la UI). Change archivado `2026-12-06-add-examples-data-editor`.
 
 ### 1.1.0 — 2026-12-06
