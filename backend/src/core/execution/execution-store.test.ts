@@ -60,6 +60,7 @@ function job(
     projectName: "Project",
     frameworks: ["Karate"],
     status,
+    lifecycleStatus: "QUEUED",
     trigger: "MANUAL",
     artifacts: [],
     ...overrides,
@@ -86,7 +87,7 @@ test("a finished execution reads the same after a restart", () => {
       durationMs: 60000,
       exitCode: 1,
       command: "mvn -B test",
-      result: { total: 2, passed: 1, failed: 1, skipped: 0, flaky: 0, source: "junit-xml" },
+      result: { total: 2, passed: 1, failed: 1, skipped: 0, flaky: 0, source: "junit-xml", tests: [], failures: [] },
       artifacts: [{ name: "report.zip", relativePath: "report.zip", sizeBytes: 10 }],
     });
 
@@ -95,7 +96,8 @@ test("a finished execution reads the same after a restart", () => {
 
   restart();
 
-  assert.deepEqual(getExecutionJob("e1"), finished);
+  // Derived fields are filled in on save.
+  assert.deepEqual(getExecutionJob("e1"), { ...finished, lifecycleStatus: "COMPLETED", testResultStatus: "FAILED" });
   assert.equal(getExecutionJob("missing"), undefined);
 });
 

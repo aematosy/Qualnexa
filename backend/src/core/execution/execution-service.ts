@@ -60,6 +60,10 @@ import {
   snapshotReports,
 } from "../../results/junit-xml-results-parser.js";
 
+import {
+  parseNativeReport,
+} from "../../results/native-report-parser.js";
+
 const DEFAULT_TIMEOUT_MS =
   30 * 60 * 1000;
 
@@ -260,6 +264,9 @@ export class ExecutionService {
       environment:
         plan.environment,
 
+      lifecycleStatus:
+        "QUEUED",
+
       status:
         "QUEUED",
 
@@ -312,6 +319,12 @@ export class ExecutionService {
       saveExecutionJob({
         ...job,
 
+        lifecycleStatus:
+          "ERROR",
+
+        testResultStatus:
+          "NO_RESULTS",
+
         status:
           "ERROR",
 
@@ -327,6 +340,9 @@ export class ExecutionService {
 
     const running: ExecutionJob = {
       ...job,
+
+      lifecycleStatus:
+        "RUNNING",
 
       status:
         "RUNNING",
@@ -421,6 +437,18 @@ export class ExecutionService {
               () => undefined,
             );
 
+      const nativeReport =
+        wasCancelled
+          ? undefined
+          : await parseNativeReport(
+              project.source.location,
+              project.frameworks.map(
+                (framework) => framework.id,
+              ),
+            ).catch(
+              () => undefined,
+            );
+
       const artifacts =
         await harvestArtifacts(
           project.source.location,
@@ -495,6 +523,19 @@ export class ExecutionService {
 
         artifacts,
 
+        nativeReport:
+          nativeReport
+            ? {
+                framework:
+                  nativeReport.framework,
+                reportPath:
+                  nativeReport.reportPath,
+                featurePath:
+                  nativeReport.relativePath ??
+                  nativeReport.path,
+              }
+            : undefined,
+
         error:
           outcome.error,
       });
@@ -527,6 +568,12 @@ export class ExecutionService {
 
       saveExecutionJob({
         ...running,
+
+        lifecycleStatus:
+          "ERROR",
+
+        testResultStatus:
+          "NO_RESULTS",
 
         status:
           "ERROR",

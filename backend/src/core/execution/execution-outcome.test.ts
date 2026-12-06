@@ -17,7 +17,7 @@ function results(
   total: number,
   failed: number,
 ): ExecutionResult {
-  return { total, passed: total - failed, failed, skipped: 0, flaky: 0, source: "junit-xml" };
+  return { total, passed: total - failed, failed, skipped: 0, flaky: 0, source: "junit-xml", tests: [], failures: [] };
 }
 
 const base = {

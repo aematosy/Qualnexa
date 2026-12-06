@@ -15,3 +15,11 @@ export function artifactsDirectoryFor(
     jobId,
   );
 }
+
+/** Root directory holding the artifacts of every execution. */
+export function artifactsRoot(): string {
+  return join(
+    dataDirectory(),
+    "artifacts",
+  );
+}

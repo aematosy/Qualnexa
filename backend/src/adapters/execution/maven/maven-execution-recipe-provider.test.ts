@@ -113,7 +113,8 @@ test("Karate keeps generating the same invocations", async () => {
 
   const byFeature = await provider.createInvocation(karate,
     plan({ type: "CONTAINER", containerId: api("create-booking.feature") }, [scenario(api("create-booking.feature"), 6)]));
-  assert.deepEqual(byFeature.properties, { "karate.options": "classpath:features/api/create-booking.feature" });
+  // A feature runs as its named scenarios, one path:line each.
+  assert.deepEqual(byFeature.properties, { "karate.options": "classpath:features/api/create-booking.feature:6" });
   assert.deepEqual(byFeature.testClassFilter, ["ApiKarateTest"]);
 
   const byScenario = await provider.createInvocation(karate,

@@ -9,6 +9,10 @@ import {
 } from "../../infrastructure/persistence/database.js";
 
 import {
+  withDerivedStatus,
+} from "./execution-status.js";
+
+import {
   appendLogEntries,
   closeLogs,
   flushLogs,
@@ -64,9 +68,13 @@ export function isActiveStatus(
  * any pending log entries. Call it on every state change.
  */
 export function saveExecutionJob(
-  job: ExecutionJob,
+  input: ExecutionJob,
   now: number = Date.now(),
 ): void {
+
+  // lifecycleStatus / testResultStatus always follow `status` and `result`.
+  const job =
+    withDerivedStatus(input);
 
   getDatabase()
     .prepare(
@@ -122,8 +130,9 @@ export function getExecutionJob(
       )
       .get(id) as { data: string } | undefined;
 
+  // Executions stored before 0.6.0 lack the derived fields.
   return row
-    ? JSON.parse(row.data) as ExecutionJob
+    ? withDerivedStatus(JSON.parse(row.data) as ExecutionJob)
     : undefined;
 }
 
@@ -183,6 +192,25 @@ export function recoverInterruptedExecutions(
   }
 
   return rows.length;
+}
+
+/** Most recent executions first (used by the dashboard sections). */
+export function listExecutionJobs(
+  limit = 500,
+): ExecutionJob[] {
+
+  const rows =
+    getDatabase()
+      .prepare(
+        "SELECT id, data FROM executions ORDER BY created_at DESC, id DESC LIMIT ?",
+      )
+      .all(limit) as { id: string; data: string }[];
+
+  return rows.map(
+    (row) =>
+      activeJobs.get(row.id) ??
+        withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
+  );
 }
 
 /** Test helper: forget in-memory state, as a backend restart would. */

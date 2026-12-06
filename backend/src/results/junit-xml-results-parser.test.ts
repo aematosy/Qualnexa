@@ -55,7 +55,7 @@ test("reads reports from a build directory outside the project", async () => {
   assert.equal(await parseJunitXmlResults([project]), undefined, "project alone has no reports");
 
   const result = await parseJunitXmlResults([project, buildDir]);
-  assert.deepEqual(result, { total: 3, passed: 2, failed: 1, skipped: 0, flaky: 0, durationMs: 1500, source: "junit-xml" });
+  assert.deepEqual(result, { total: 3, passed: 2, failed: 1, skipped: 0, flaky: 0, durationMs: 1500, source: "junit-xml", tests: [], failures: [] });
 });
 
 test("only reports created or rewritten after the snapshot count, even seconds apart", async () => {
