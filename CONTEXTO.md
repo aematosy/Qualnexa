@@ -3,7 +3,7 @@
 > Documento vivo y versionado. Se lee al **empezar cada sesión** y se actualiza al **terminar cada cambio**.
 > Reglas permanentes del proyecto: [`CLAUDE.md`](CLAUDE.md). Comportamiento acordado del sistema: [`openspec/specs/`](openspec/specs).
 
-**Última actualización:** 2026-12-05 · **Rama de trabajo:** `feat/execution-status-error-timeout`
+**Última actualización:** 2026-12-06 · **Rama de trabajo:** `feat/execution-status-error-timeout`
 
 ---
 
@@ -59,8 +59,8 @@ Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /a
 
 | Framework | Discovery | Ejecución | Resultados |
 |---|---|---|---|
-| Serenity / Cucumber (Maven/Gradle) | Sí | Sí | JUnit XML |
-| Karate (Maven/Gradle) | Sí | Sí | JUnit XML |
+| Serenity / Cucumber (Maven/Gradle) | Sí | Sí: tag, feature y scenario (`cucumber.features`); entorno con `-Denvironment` | JUnit XML (también en `<build><directory>` propio) |
+| Karate (Maven/Gradle) | Sí | Sí: tag, feature y scenario (`karate.options`) | JUnit XML (también en `<build><directory>` propio) |
 | Playwright | Sí | Solo vía Custom Command | No |
 | Pytest | Sí | Solo vía Custom Command | No |
 | Cypress | No | Solo vía Custom Command | No |
@@ -78,7 +78,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2 | Persistencia real de ejecuciones y proyectos (detrás de los stores actuales) | ✅ Hecho (change archivado `2026-12-05-persist-projects-and-executions`) |
 | 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?after=` | ✅ Hecho (change archivado `2026-12-05-structured-execution-logs`) |
 | 4 | `GET /api/executions?projectId=` (listado e histórico) | ⏭️ Siguiente — proponer con OpenSpec |
-| 5 | Validar E2E con proyecto Maven real y Custom Command | Pendiente |
+| 5 | Validar E2E con proyecto Maven real y Custom Command | ✅ Hecho con `Karate_v2_demo` y `serenity-screenplay` (tag, feature, scenario; change archivado `2026-12-06-fix-maven-cucumber-execution`) |
 | 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | Pendiente |
 
 ## 6. Limitaciones conocidas
@@ -98,6 +98,11 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 
 ## 7. Entorno local (máquina de desarrollo)
 
+- **Proyectos reales de prueba** (en `/Volumes/MASSACRE/PROYECTOS_AUTOMATION/`):
+  - `Karate_v2_demo`: Karate 2.1 (Maven, Java 21), API contra restful-booker y UI contra OrangeHRM. Tags útiles: `@smoke`, `@api`, `@booking`.
+  - `serenity-screenplay`: Serenity 4 + Cucumber (Maven failsafe, Java 11 → usa 17), UI contra OpenCart. Usar entorno `ci` (headless) y la feature de login; `registrarUsuario.feature` crea usuarios en el sitio de demo.
+  - Ambos compilan en `~/.cache/maven-builds/<artifactId>` (`<build><directory>`). Un proyecto registrado antes de 0.5.0 hay que reinspeccionarlo (conserva el `id`) para que se detecte.
+
 - **Disco externo exFAT** (`/Volumes/MASSACRE`): macOS crea archivos `._*`. Rompen git (`.git/objects/pack/._*.idx`) y binarios nativos (`bcrypt` carga `._bcrypt_lib.node`). Borrarlos tras cada `npm install`: `find . -name '._*' -not -path './.git/*' -delete` (en `.git` también si git da errores). `._*` está en `.git/info/exclude`.
 - **Java:** Temurin 17 (por defecto), Homebrew `openjdk@21` y `openjdk` 27. En la terminal, `usejava 21` / `usejava 17` y cambio automático al hacer `cd` según `.java-version`/`pom.xml`/Gradle (definido en `~/.zshrc`; copia previa en `~/.zshrc.bak-usejava-20261205`).
 - **Herramientas:** Node 25, Maven y Gradle de Homebrew.
@@ -113,9 +118,19 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-05 | Se usa OpenSpec para todo cambio de comportamiento; este archivo resume estado y bitácora. |
 | 2026-12-05 | Persistencia con SQLite integrado en Node (`node:sqlite`): sin dependencias nativas (problema de `._*` en exFAT), API síncrona que mantiene las firmas de los stores. Esquema híbrido: columnas para consultar, JSON para el resto. Journal `DELETE`, no WAL. |
 | 2026-12-05 | Re-registrar la misma ubicación conserva el `id` del proyecto. Logs a disco cada ≤2 s; al arrancar, ejecuciones `QUEUED`/`RUNNING` → `ERROR`. |
+| 2026-12-06 | Selección Cucumber/Serenity con `cucumber.features`; si un framework no puede aplicar la selección, el plan queda `BLOCKED` (o `WARNING` con Custom Command) en vez de ejecutar todo. Entorno de Serenity con `-Denvironment`. |
+| 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto `mtimeMs:size` previa), no por ventana de tiempo. |
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 
 ## 9. Bitácora (versionada)
+
+### 0.5.0 — 2026-12-06
+- Validado el E2E con dos proyectos reales (Karate y Serenity) ejecutando por tag, feature y scenario.
+- Serenity/Cucumber: selección por feature/scenario (`-Dcucumber.features`), tags + feature combinables, entorno con `-Denvironment`.
+- Check `test-selection` en el plan: `BLOCKED` si la selección no se puede aplicar, `WARNING` con Custom Command.
+- Resultados JUnit también en el directorio de build de Maven (`BuildToolDescriptor.outputDirectory`) y solo de la ejecución actual (foto previa de reportes).
+- El catálogo ignora archivos ocultos y metadatos de macOS (`._*`).
+- 40 tests del backend. Change archivado `2026-12-06-fix-maven-cucumber-execution`; nueva spec `framework-execution`.
 
 ### 0.4.1 — 2026-12-05
 - Custom Command: los argumentos se interpretan con comillas y escapes estilo POSIX (`frontend/src/lib/command-line.ts`), se muestran entrecomillados al recargar (ida y vuelta exacta), una comilla sin cerrar bloquea "Prepare execution", y guardar desde el diálogo conserva las variables de entorno.

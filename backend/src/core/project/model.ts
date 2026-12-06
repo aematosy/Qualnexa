@@ -28,6 +28,13 @@ export interface BuildToolDescriptor {
   type: string;
   versionConstraint?: string | undefined;
   wrapperAvailable: boolean;
+
+  /**
+   * Absolute build output directory when the project moves it away from
+   * the tool's default (e.g. Maven `<build><directory>`). Reports such as
+   * JUnit XML are also searched there.
+   */
+  outputDirectory?: string | undefined;
 }
 
 export interface CatalogVocabulary {

@@ -20,6 +20,15 @@ export interface ExecutionRecipeProvider {
     project: ProjectManifest,
     plan: ExecutionPlan,
   ): Promise<BuildInvocation>;
+
+  /**
+   * Whether this recipe can run exactly the plan's selection. When it
+   * cannot, the plan must say so instead of running every test.
+   */
+  canApplySelection(
+    project: ProjectManifest,
+    plan: ExecutionPlan,
+  ): boolean;
 }
 
 export interface BuildCommandAdapter {

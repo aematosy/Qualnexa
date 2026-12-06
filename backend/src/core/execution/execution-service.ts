@@ -16,6 +16,7 @@ import type {
   ExecutionJob,
   ExecutionPlan,
   ExecutionPreferences,
+  ReadinessCheck,
   ExecutionTrigger,
   ProcessHandle,
   ProcessSpecification,
@@ -56,12 +57,51 @@ import {
 
 import {
   parseJunitXmlResults,
+  snapshotReports,
 } from "../../results/junit-xml-results-parser.js";
 
 const DEFAULT_TIMEOUT_MS =
   30 * 60 * 1000;
 
 const CANCEL_KILL_ESCALATION_MS = 5000;
+
+// Names the selection with the framework's own words (feature, scenarios, tags...).
+function describeSelection(
+  project: ProjectManifest,
+  plan: ExecutionPlan,
+): string {
+  const vocabulary =
+    project.frameworks[0]?.vocabulary ?? {
+      container: "Container",
+      test: "Test",
+      label: "Label",
+    };
+
+  switch (plan.selection.type) {
+    case "CONTAINER":
+      return `the selected ${vocabulary.container.toLowerCase()}`;
+    case "TESTS":
+      return `only the selected ${vocabulary.test.toLowerCase()}s`;
+    case "LABELS":
+      return `${vocabulary.test.toLowerCase()}s by ${vocabulary.label.toLowerCase()}`;
+    default:
+      return "this selection";
+  }
+}
+
+function reportRoots(
+  project: ProjectManifest,
+): string[] {
+  return [
+    project.source.location,
+    ...project.buildTools.flatMap(
+      (buildTool) =>
+        buildTool.outputDirectory
+          ? [buildTool.outputDirectory]
+          : [],
+    ),
+  ];
+}
 
 function logSystem(
   jobId: string,
@@ -135,6 +175,61 @@ export class ExecutionService {
     );
 
     return true;
+  }
+
+  /**
+   * Checks that the plan's selection will be applied as planned. Returns a
+   * `test-selection` readiness check when it will not, or nothing.
+   */
+  assessSelection(
+    project: ProjectManifest,
+    plan: ExecutionPlan,
+    preferences?:
+      ExecutionPreferences,
+  ): ReadinessCheck | undefined {
+
+    if (plan.selection.type === "ALL") {
+      return undefined;
+    }
+
+    if (preferences?.customCommand) {
+      return {
+        id: "test-selection",
+        label: "Test selection",
+        status: "WARNING",
+        message:
+          "This project runs a custom command, which is executed as configured: " +
+          "the selected tests are not applied and the command decides what runs.",
+      };
+    }
+
+    const recipeProvider =
+      this.recipeProviders.find(
+        (provider) =>
+          provider.supports(project),
+      );
+
+    if (
+      !recipeProvider ||
+      recipeProvider.canApplySelection(project, plan)
+    ) {
+      return undefined;
+    }
+
+    const frameworks =
+      project.frameworks
+        .map((framework) => framework.displayName)
+        .join(", ") ||
+      "this project";
+
+    return {
+      id: "test-selection",
+      label: "Test selection",
+      status: "BLOCKED",
+      message:
+        `Qualnexa cannot run ${describeSelection(project, plan)} for ${frameworks} yet, ` +
+        "so it would run every test. Select all tests or configure a custom command.",
+    };
   }
 
   createJob(
@@ -257,6 +352,14 @@ export class ExecutionService {
 
     saveExecutionJob(running);
 
+    // Reports already on disk belong to earlier executions.
+    const reportBaseline =
+      await snapshotReports(
+        reportRoots(project),
+      ).catch(
+        () => undefined,
+      );
+
     const splitter =
       new LogLineSplitter();
 
@@ -308,21 +411,12 @@ export class ExecutionService {
         new Date(finishedAt).getTime() -
         new Date(startedAt).getTime();
 
-      // Some filesystems only have 1-second mtime resolution, so give a
-      // small buffer before the recorded start time to avoid excluding a
-      // report file that was actually produced by this execution.
-      const resultsSince =
-        new Date(
-          new Date(startedAt).getTime() -
-          5000,
-        );
-
       const executionResult =
         wasCancelled
           ? undefined
           : await parseJunitXmlResults(
-              project.source.location,
-              resultsSince,
+              reportRoots(project),
+              reportBaseline,
             ).catch(
               () => undefined,
             );

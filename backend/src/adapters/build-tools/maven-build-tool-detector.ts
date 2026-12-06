@@ -16,6 +16,10 @@ import {
   readTextIfExists,
 } from "../../core/inspection/file-utils.js";
 
+import {
+  resolveMavenBuildDirectory,
+} from "./maven-build-directory.js";
+
 export class MavenBuildToolDetector
   implements BuildToolDetector {
 
@@ -65,12 +69,22 @@ export class MavenBuildToolDetector
         match?.[1];
     }
 
+    const pomContent =
+      await readTextIfExists(pom);
+
     return [
       {
         type: "MAVEN",
         versionConstraint:
           version,
         wrapperAvailable,
+        outputDirectory:
+          pomContent
+            ? resolveMavenBuildDirectory(
+                pomContent,
+                workspace.root,
+              )
+            : undefined,
       },
     ];
   }

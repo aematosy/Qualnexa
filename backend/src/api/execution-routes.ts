@@ -264,6 +264,23 @@ export async function executionRoutes(
             preferences?.jdkPath,
           );
 
+        const selectionCheck =
+          executionService.assessSelection(
+            project,
+            plan,
+            preferences,
+          );
+
+        if (selectionCheck) {
+          plan.readiness.push(
+            selectionCheck,
+          );
+
+          if (selectionCheck.status === "BLOCKED") {
+            plan.status = "BLOCKED";
+          }
+        }
+
         if (javaRuntime) {
           plan.readiness.push(
             javaRuntime.readiness,

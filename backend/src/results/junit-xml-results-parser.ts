@@ -83,7 +83,7 @@ async function findReportDirectories(
       }
 
       if (
-        entry.name === ".git" ||
+        entry.name.startsWith(".") ||
         entry.name === "node_modules"
       ) {
         continue;
@@ -142,15 +142,86 @@ function toNumber(
     : 0;
 }
 
+/** Report file path → `mtimeMs:size`, taken before an execution starts. */
+export type ReportSnapshot = Map<string, string>;
+
+async function signature(
+  filePath: string,
+): Promise<string | undefined> {
+  try {
+    const stats = await stat(filePath);
+    return `${stats.mtimeMs}:${stats.size}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Records the report files that exist before an execution, so that only
+ * files it creates or rewrites are counted afterwards — even when the
+ * previous execution finished a moment earlier.
+ */
+export async function snapshotReports(
+  roots: string[],
+): Promise<ReportSnapshot> {
+
+  const snapshot: ReportSnapshot = new Map();
+
+  for (const directory of await reportDirectories(roots)) {
+    let files: string[];
+
+    try {
+      files = await readdir(directory);
+    } catch {
+      continue;
+    }
+
+    for (const file of files) {
+      if (file.startsWith(".") || !file.toLowerCase().endsWith(".xml")) {
+        continue;
+      }
+
+      const filePath = join(directory, file);
+      const fileSignature = await signature(filePath);
+
+      if (fileSignature) {
+        snapshot.set(filePath, fileSignature);
+      }
+    }
+  }
+
+  return snapshot;
+}
+
+async function reportDirectories(
+  roots: string[],
+): Promise<string[]> {
+  return [
+    ...new Set(
+      (
+        await Promise.all(
+          roots.map(
+            (root) =>
+              findReportDirectories(root),
+          ),
+        )
+      ).flat(),
+    ),
+  ];
+}
+
+/**
+ * Aggregates the JUnit XML reports found under any of `roots` (the project
+ * and, when it declares one elsewhere, its build output directory). With a
+ * `baseline`, files left unchanged since it was taken are ignored.
+ */
 export async function parseJunitXmlResults(
-  workspaceRoot: string,
-  since?: Date | undefined,
+  roots: string[],
+  baseline?: ReportSnapshot | undefined,
 ): Promise<ExecutionResult | undefined> {
 
   const directories =
-    await findReportDirectories(
-      workspaceRoot,
-    );
+    await reportDirectories(roots);
 
   if (directories.length === 0) {
     return undefined;
@@ -181,26 +252,27 @@ export async function parseJunitXmlResults(
     }
 
     for (const file of files) {
-      if (!file.toLowerCase().endsWith(".xml")) {
+      // Skip macOS metadata files (._TEST-x.xml) next to the reports.
+      if (
+        file.startsWith(".") ||
+        !file.toLowerCase().endsWith(".xml")
+      ) {
         continue;
       }
 
       const filePath =
         join(directory, file);
 
-      if (since) {
-        try {
-          const fileStats =
-            await stat(filePath);
+      if (baseline) {
+        const current =
+          await signature(filePath);
 
-          if (fileStats.mtime < since) {
-            // Stale report left over from a previous execution
-            // (e.g. a build tool that does not clean its report
-            // directory between runs): ignore it so results only
-            // reflect the current execution.
-            continue;
-          }
-        } catch {
+        if (
+          !current ||
+          baseline.get(filePath) === current
+        ) {
+          // Left over from a previous execution (build tools do not always
+          // clean their report directories): not part of this one.
           continue;
         }
       }

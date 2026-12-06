@@ -124,6 +124,9 @@ import {
 import {
   KarateSelectionStrategy,
 } from "./adapters/execution/karate/karate-selection-strategy.js";
+import {
+  CucumberSelectionStrategy,
+} from "./adapters/execution/cucumber/cucumber-selection-strategy.js";
 
 import {
   ExecutionService,
@@ -301,12 +304,16 @@ const executionService =
       new MavenExecutionRecipeProvider(
         [
           new KarateSelectionStrategy(),
+          new CucumberSelectionStrategy("serenity"),
+          new CucumberSelectionStrategy("cucumber"),
         ],
       ),
 
       new GradleExecutionRecipeProvider(
         [
           new KarateSelectionStrategy(),
+          new CucumberSelectionStrategy("serenity"),
+          new CucumberSelectionStrategy("cucumber"),
         ],
       ),
     ],

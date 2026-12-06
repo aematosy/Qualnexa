@@ -45,7 +45,10 @@ export async function findFiles(
       );
 
     for (const entry of entries) {
+      // Hidden entries are never part of a project's tests: this also drops
+      // macOS metadata (._x.feature, .DS_Store) created on non-APFS disks.
       if (
+        entry.name.startsWith(".") ||
         ignoredDirectories.has(
           entry.name,
         )

@@ -33,6 +33,7 @@ export interface BuildToolDescriptor {
   type: string;
   versionConstraint?: string;
   wrapperAvailable: boolean;
+  outputDirectory?: string;
 }
 
 export interface FrameworkDescriptor {

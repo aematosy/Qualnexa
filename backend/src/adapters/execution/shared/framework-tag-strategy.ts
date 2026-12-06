@@ -44,7 +44,8 @@ export function resolveFrameworkEnvironmentProperty(
     frameworkIds.includes("serenity") ||
     frameworkIds.includes("cucumber")
   ) {
-    return "serenity.environment";
+    // Serenity selects the serenity.conf environment with -Denvironment.
+    return "environment";
   }
 
   return undefined;
