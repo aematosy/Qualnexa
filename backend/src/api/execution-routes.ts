@@ -208,6 +208,22 @@ const historyQuerySchema =
       z.string()
         .min(1)
         .optional(),
+
+    branch:
+      z.string()
+        .min(1)
+        .max(200)
+        .optional(),
+
+    environment:
+      z.string()
+        .min(1)
+        .max(200)
+        .optional(),
+
+    trigger:
+      z.enum(["MANUAL", "SCHEDULED", "API", "CI", "RETRY"])
+        .optional(),
   });
 
 const DEFAULT_LOG_PAGE_SIZE = 1000;
@@ -569,6 +585,15 @@ export async function executionRoutes(
           {
             projectId:
               parsed.data.projectId,
+
+            branch:
+              parsed.data.branch,
+
+            environment:
+              parsed.data.environment,
+
+            trigger:
+              parsed.data.trigger,
 
             statuses:
               parsed.data.status,

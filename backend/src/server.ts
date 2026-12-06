@@ -138,6 +138,14 @@ import {
 } from "./results/catalog-links/cucumber-result-linker.js";
 
 import {
+  ingestRoutes,
+} from "./api/ingest-routes.js";
+
+import {
+  IngestionService,
+} from "./core/ingestion/ingestion-service.js";
+
+import {
   aiRoutes,
 } from "./api/ai-routes.js";
 
@@ -713,9 +721,25 @@ await testSourceRoutes(
   inspectionService,
 );
 
+const aiService =
+  new AiService();
+
 await aiRoutes(
   app,
-  new AiService(),
+  aiService,
+);
+
+await ingestRoutes(
+  app,
+  new IngestionService(
+    [
+      new PytestResultLinker(),
+      new PlaywrightResultLinker(),
+      new KarateResultLinker(),
+      new CucumberResultLinker(),
+    ],
+    aiService,
+  ),
 );
 
 try {

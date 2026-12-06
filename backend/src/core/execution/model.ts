@@ -311,8 +311,26 @@ export interface ExecutionPreferences {
   customCommand?: CustomCommandConfig | undefined;
 }
 
+export type CiProvider = "github" | "gitlab" | "jenkins" | "azure" | "other";
+
+/** Where an execution published from a CI pipeline came from. */
+export interface ExecutionCiOrigin {
+  provider: CiProvider;
+  branch?: string | undefined;
+  commit?: string | undefined;
+  commitMessage?: string | undefined;
+  pipelineUrl?: string | undefined;
+  buildNumber?: string | undefined;
+  externalId?: string | undefined;
+  /** Files received with the publication. */
+  files?: { results: number; artifacts: number } | undefined;
+}
+
 export interface ExecutionJob {
   id: string;
+
+  /** Present on executions published from a CI pipeline (trigger CI). */
+  ci?: ExecutionCiOrigin | undefined;
 
   planId: string;
 
@@ -396,6 +414,8 @@ export interface ExecutionLogPage {
 /** One row of the execution history: the job without heavy fields. */
 export interface ExecutionSummary {
   id: string;
+
+  ci?: ExecutionCiOrigin | undefined;
 
   projectId: string;
   projectName: string;

@@ -89,7 +89,7 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | **AI Insights**: proveedor configurable (Claude / OpenAI / Ollama), triage de fallos, tests inestables, briefing y asistente con herramientas | ✅ Hecho (1.3.0, change `2026-12-06-add-ai-insights`) |
-| 2 | Ingesta CI/CD: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins con rama, commit y entorno | Pendiente |
+| 2 | **Ingesta CI/CD**: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins / Azure con rama, commit y entorno | ✅ Hecho (1.4.0, change `2026-12-06-add-ci-ingestion`) |
 | 3 | Comparación de entornos y ramas; histórico por test | Pendiente |
 | 4 | Notificaciones Slack / Microsoft Teams / Email (fallos nuevos, inestabilidad, caídas de pass rate, resumen IA) | Pendiente |
 | 5 | Landing pública y cuentas de equipo | Pendiente |
@@ -106,6 +106,14 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 
 Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14b npm --prefix backend run dev`.
 
+### Ingesta desde CI/CD
+
+1. Sección **Integrations** → elegir proyecto (o crear uno "CI only") → **Create token**. El token (`qnx_…`) se muestra una sola vez; guardarlo como secreto del pipeline (`QUALNEXA_TOKEN`). En la base solo queda su hash.
+2. En el pipeline: descargar `GET /api/ingest/qualnexa-publish.sh` y ejecutarlo con `QUALNEXA_URL`, `QUALNEXA_TOKEN` y los globs de resultados (por defecto `**/*.xml` y `allure-results/*-result.json`). Detecta GitHub/GitLab/Jenkins/Azure (rama, commit, build, URL). Opcionales: `QUALNEXA_ENVIRONMENT`, `QUALNEXA_ANALYZE=true` (triage IA automático si falla), `QUALNEXA_STRICT=true` (falla el pipeline si la ejecución no pasa). Ejemplos en `ci/examples/`.
+3. API: `POST /api/ingest/v1/executions` (Bearer, multipart: `metadata` JSON + archivos `.xml`, `*-result.json`, `.zip` como artifact; máx. 50 MB / 200 archivos). Reintentos con el mismo `externalId` devuelven la ejecución existente (200, `duplicate: true`).
+
+**Aviso de seguridad:** la API de ingesta exige token, pero la interfaz de Qualnexa sigue sin login: quien acceda a la UI puede crear o revocar tokens. Mantenerla en una red de confianza hasta la fase 5 (cuentas de equipo).
+
 ## 6. Limitaciones conocidas
 
 - Usuarios, sesiones y planes de ejecución siguen en memoria (se pierden al reiniciar).
@@ -121,6 +129,7 @@ Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
 - Edición de datos: Excel solo en la primera hoja; tablas de Examples con comentarios entre filas no se editan desde Qualnexa; Examples dinámicos que no sean `read('…csv|xlsx')` solo se muestran.
 - AI Insights: con Ollama local (`qwen3:14b`) cada análisis tarda 2–4 min y los modelos pequeños pueden dar textos menos precisos; con Claude es más rápido y fiable pero tiene coste. Los análisis se guardan y no se repiten solos. Por eso la nota de salud del briefing se calcula en código, no la da el modelo.
+- Ingesta CI: sin login en la UI (ver aviso); las ejecuciones publicadas no se pueden relanzar desde Qualnexa; solo JUnit XML y Allure (otros formatos, p. ej. Cucumber JSON o Playwright JSON, aún no).
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
@@ -159,8 +168,19 @@ Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14
 | 2026-12-06 | Dashboard de calidad calculado en el backend (`core/analytics`) a partir de las ejecuciones almacenadas, por día local del cliente (`tzOffsetMinutes`); tasas sobre ejecuciones terminadas no canceladas y `null` sin datos; gráficos SVG propios sin librerías nuevas, colores de estado reservados (`--status-*`) siempre con etiqueta/leyenda. |
 | 2026-12-06 | Filas de Examples: una ejecución planificada por fila con la línea de la fila y el id del scenario; los frameworks seleccionan por línea (Karate `feature:16:17`, Cucumber `path:line`). Reportes de framework en el directorio de la ejecución cuando el framework lo permite (Serenity `serenity.outputDirectory`). |
 | 2026-12-06 | IA con proveedor configurable y bucle de agente propio (no Tool Runner ni Managed Agents), para usar Claude, OpenAI u Ollama por igual con herramientas que leen la base local; Claude por SDK oficial con salidas estructuradas y fallback del servidor. Análisis asíncronos y persistidos; nada se simula si no hay proveedor. |
+| 2026-12-06 | Ingesta CI: tokens por proyecto (`qnx_<prefijo>_<secreto>`, solo hash sha256), la publicación crea una Execution normal con `trigger: CI` y los mismos parsers/linkers que las ejecuciones locales; idempotencia por `externalId`; proyectos solo-CI (`ci://<slug>`) que no se ejecutan localmente. |
 
 ## 9. Bitácora (versionada)
+
+### 1.4.0 — 2026-12-06
+- **Ingesta CI/CD** (fase 2): los pipelines publican sus resultados en Qualnexa y aparecen como ejecuciones con origen CI (proveedor, rama, commit, build, enlace al pipeline) en History, Reports, Dashboard y AI Insights.
+  - Tokens por proyecto creados y revocados desde la nueva sección **Integrations** (mostrados una vez, guardados como hash), con snippets para GitHub Actions, GitLab CI, Jenkins y curl, y publicaciones recientes.
+  - `POST /api/ingest/v1/executions`: JUnit XML y Allure (nuevo parser, reintentos → flaky), zip como artifact, enlace con el catálogo, mismas reglas de estado (0 tests → `ERROR`), idempotencia por `externalId`, triage IA automático opcional.
+  - Proyectos "CI only" (sin código local; el plan queda `BLOCKED` con check `ci-only`).
+  - History filtra por rama, entorno y trigger; migración 4 (`ingest_tokens`, columnas `branch`, `commit_sha`, `environment`, `external_id`).
+  - Script `ci/qualnexa-publish.sh` (compatible con bash 3.2) y ejemplos en `ci/examples/`.
+- E2E real (`e2e/full_e2e.py` sección `ingest`, 21 comprobaciones OK): JUnit real de Playwright y Karate y un Allure, simulando GitHub/GitLab/Jenkins; idempotencia, token revocado, proyecto solo-CI, filtros y dashboard; triage automático con Ollama (veredicto test bug).
+- 122 tests de backend, 19 de frontend. Change archivado `2026-12-06-add-ci-ingestion`; nueva spec `ci-ingestion`.
 
 ### 1.3.0 — 2026-12-06
 - **AI Insights** (fase 1 de la evolución a plataforma de observabilidad de calidad): nueva sección con 4 agentes sobre datos reales almacenados:

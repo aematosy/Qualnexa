@@ -155,7 +155,7 @@ function toStringValue(
     : undefined;
 }
 
-function normalizeFailureCategory(
+export function normalizeFailureCategory(
   message: string,
   stacktrace?: string,
 ): ExecutionFailure["category"] {

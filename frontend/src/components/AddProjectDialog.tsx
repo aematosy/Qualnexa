@@ -6,6 +6,7 @@ import {
   GitBranch,
   KeyRound,
   X,
+  Webhook,
 } from "lucide-react";
 import {
   useRef,
@@ -80,9 +81,11 @@ export function AddProjectDialog({
   const canSubmit =
     name.trim().length > 0 &&
     (
-      sourceType === "LOCAL"
-        ? localSourceValid
-        : remoteSourceValid
+      sourceType === "CI"
+        ? true
+        : sourceType === "LOCAL"
+          ? localSourceValid
+          : remoteSourceValid
     );
 
   function reset() {
@@ -194,7 +197,7 @@ export function AddProjectDialog({
             Project source
           </div>
 
-          <div className="mb-7 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="mb-7 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             <SourceButton
               active={sourceType === "LOCAL"}
               title="Local project"
@@ -218,7 +221,21 @@ export function AddProjectDialog({
               icon={<GitBranch size={19} />}
               onClick={() => setSourceType("BITBUCKET")}
             />
+
+            <SourceButton
+              active={sourceType === "CI"}
+              title="CI only"
+              description="Results published from pipelines"
+              icon={<Webhook size={19} />}
+              onClick={() => setSourceType("CI")}
+            />
           </div>
+
+          {sourceType === "CI" && (
+            <div className="rounded-[18px] border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/60 p-4 text-[12.5px] leading-6 text-[var(--text-secondary)]">
+              No code is needed on this machine. After creating it, open <span className="font-semibold">Integrations</span> to get an ingest token and the snippet for GitHub Actions, GitLab CI or Jenkins. Its executions arrive from those pipelines.
+            </div>
+          )}
 
           {sourceType === "LOCAL" && (
             <LocalSource
@@ -236,7 +253,7 @@ export function AddProjectDialog({
             />
           )}
 
-          {sourceType !== "LOCAL" && (
+          {(sourceType === "GITHUB" || sourceType === "BITBUCKET") && (
             <RepositorySource
               provider={sourceType}
               repositoryUrl={repositoryUrl}

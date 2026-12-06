@@ -81,14 +81,18 @@ export function saveExecutionJob(
   getDatabase()
     .prepare(
       `INSERT INTO executions
-         (id, project_id, status, trigger, created_at, started_at, finished_at, data)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET
          status = excluded.status,
          trigger = excluded.trigger,
          started_at = excluded.started_at,
          finished_at = excluded.finished_at,
-         data = excluded.data`,
+         data = excluded.data,
+         branch = excluded.branch,
+         commit_sha = excluded.commit_sha,
+         environment = excluded.environment,
+         external_id = excluded.external_id`,
     )
     .run(
       job.id,
@@ -99,6 +103,10 @@ export function saveExecutionJob(
       job.startedAt ?? null,
       job.finishedAt ?? null,
       JSON.stringify(job),
+      job.ci?.branch ?? null,
+      job.ci?.commit ?? null,
+      job.environment ?? null,
+      job.ci?.externalId ?? null,
     );
 
   if (isActiveStatus(job.status)) {
@@ -218,6 +226,9 @@ export function listExecutionJobs(
 export interface ExecutionListFilters {
   projectId?: string | undefined;
   statuses?: ExecutionJobStatus[] | undefined;
+  branch?: string | undefined;
+  environment?: string | undefined;
+  trigger?: ExecutionJob["trigger"] | undefined;
 }
 
 interface HistoryCursor {
@@ -267,6 +278,7 @@ function toSummary(
     projectId: job.projectId,
     projectName: job.projectName,
     frameworks: job.frameworks,
+    ci: job.ci,
     environment: job.environment,
     selection: job.selection,
     plannedTestCount: job.plannedTestCount,
@@ -305,6 +317,22 @@ export function listExecutions(
   if (filters.statuses && filters.statuses.length > 0) {
     conditions.push(`status IN (${filters.statuses.map(() => "?").join(", ")})`);
     parameters.push(...filters.statuses);
+  }
+
+  if (filters.trigger) {
+    conditions.push("trigger = ?");
+    parameters.push(filters.trigger);
+  }
+
+  if (filters.branch) {
+    conditions.push("branch = ?");
+    parameters.push(filters.branch);
+  }
+
+  if (filters.environment) {
+    // Executions stored before the column existed keep it only in their JSON.
+    conditions.push("COALESCE(environment, json_extract(data, '$.environment')) = ?");
+    parameters.push(filters.environment);
   }
 
   if (cursor) {
@@ -411,6 +439,34 @@ export function listLatestExecutionPerProject(): StoredExecution[] {
 /** Executions QUEUED or RUNNING in this backend process. */
 export function listActiveExecutionJobs(): ExecutionJob[] {
   return [...activeJobs.values()];
+}
+
+/** The execution a CI publication already created, by its external id. */
+export function findExecutionByExternalId(
+  projectId: string,
+  externalId: string,
+): ExecutionJob | undefined {
+  const row = getDatabase()
+    .prepare("SELECT data FROM executions WHERE project_id = ? AND external_id = ?")
+    .get(projectId, externalId) as { data: string } | undefined;
+
+  return row ? withDerivedStatus(JSON.parse(row.data) as ExecutionJob) : undefined;
+}
+
+/** Distinct branches and environments seen in the history (for filters). */
+export function listExecutionFacets(
+  projectId?: string | undefined,
+): { branches: string[]; environments: string[] } {
+  const where = projectId ? "WHERE project_id = ?" : "";
+  const parameters = projectId ? [projectId] : [];
+  const db = getDatabase();
+  const branches = db.prepare(`SELECT DISTINCT branch AS value FROM executions ${where} ${where ? "AND" : "WHERE"} branch IS NOT NULL ORDER BY branch`).all(...parameters) as { value: string }[];
+  const environments = db.prepare(`SELECT DISTINCT COALESCE(environment, json_extract(data, '$.environment')) AS value FROM executions ${where} ORDER BY value`).all(...parameters) as { value: string | null }[];
+
+  return {
+    branches: branches.map((row) => row.value),
+    environments: environments.flatMap((row) => (row.value ? [row.value] : [])),
+  };
 }
 
 /** Test helper: forget in-memory state, as a backend restart would. */

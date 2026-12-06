@@ -2,7 +2,7 @@
 
 Usage:
   python3 -I e2e/full_e2e.py <base_url> [section,...]
-Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, read
+Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, read
 
 Projects (override with environment variables):
   QUALNEXA_E2E_KARATE    Karate_v2_demo checkout
@@ -346,6 +346,118 @@ if section("lifecycle"):
     check("dashboard: 4 projects in health, failing tests listed", len(dash["projects"]) == 4 and len(dash["failingTests"]) > 0, len(dash["projects"]))
     status, _ = call("GET", "/api/analytics/dashboard?days=3")
     check("dashboard rejects an unsupported period", status == 400, status)
+
+# --- CI ingestion (phase 2): publish script with simulated GitHub / GitLab / Jenkins ----------
+if section("ingest"):
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = os.path.join(repo, "ci", "qualnexa-publish.sh")
+    work = tempfile.mkdtemp(prefix="qualnexa-ingest-")
+
+    def publish(token, env, patterns, cwd=work):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GITLAB_", "CI_", "JENKINS_", "QUALNEXA_", "TF_BUILD"))}
+        clean.update({"QUALNEXA_URL": BASE, "QUALNEXA_TOKEN": token, **env})
+        done = subprocess.run(["bash", script, *patterns], cwd=cwd, env=clean, capture_output=True, text=True, timeout=180)
+        body = done.stderr.rsplit("): ", 1)[-1].strip() if "Published" in done.stderr else done.stderr
+        try:
+            return done.returncode, json.loads(body)
+        except ValueError:
+            return done.returncode, done.stderr
+
+    def token_for(project_id, name):
+        status, created = call("POST", f"/api/projects/{project_id}/ingest-tokens", {"name": name})
+        check(f"token created for {name}", status == 201 and created["token"].startswith("qnx_"), (status, created))
+        return created
+
+    status, served = call("GET", "/api/ingest/qualnexa-publish.sh")
+    check("publish script served by the backend", status == 200 and b"api/ingest/v1/executions" in served, status)
+
+    # Real Playwright JUnit (the demo has one intentional failure).
+    os.makedirs(os.path.join(work, "test-results"))
+    subprocess.run(["npx", "playwright", "test", "--reporter=junit"], cwd=f"{EXAMPLES}/playwright-demo",
+                   env={**os.environ, "PLAYWRIGHT_JUNIT_OUTPUT_FILE": os.path.join(work, "test-results", "junit.xml")}, capture_output=True, timeout=300)
+
+    pw = projects["playwright-demo"]
+    pw_token = token_for(pw["id"], "github-main")
+    github = {"GITHUB_ACTIONS": "true", "GITHUB_REF_NAME": "main", "GITHUB_SHA": "a1b2c3d4e5f6a7b8c9d0", "GITHUB_RUN_NUMBER": "77",
+              "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "acme/web", "GITHUB_RUN_ID": "9001", "GITHUB_RUN_ATTEMPT": "1",
+              "GITHUB_JOB": "e2e", "QUALNEXA_ENVIRONMENT": "staging", "QUALNEXA_ANALYZE": "true"}
+    code, outcome = publish(pw_token["token"], github, ["test-results/*.xml"])
+    check("GitHub: Playwright JUnit published -> FAILED 5/4/1", code == 0 and isinstance(outcome, dict) and outcome.get("status") == "FAILED"
+          and outcome["tests"]["total"] == 5 and outcome["tests"]["failed"] == 1, outcome)
+    gh_id = outcome.get("executionId") if isinstance(outcome, dict) else None
+    _, job = call("GET", f"/api/executions/jobs/{gh_id}")
+    check("GitHub origin stored (branch, commit, build, pipeline, environment)", job.get("trigger") == "CI" and job["ci"]["branch"] == "main"
+          and job["ci"]["pipelineUrl"] == "https://github.com/acme/web/actions/runs/9001" and job["environment"] == "staging", job.get("ci"))
+    check("CI results linked to the catalog", all(t.get("catalogTestId") for t in job["result"]["tests"]), [t.get("catalogTestId") for t in job["result"]["tests"]])
+    check("analyze=true started the AI triage (or says why not)", "analysis" in outcome, outcome)
+
+    code, again = publish(pw_token["token"], github, ["test-results/*.xml"])
+    check("re-publishing the same run is idempotent", code == 0 and again.get("duplicate") is True and again.get("executionId") == gh_id, again)
+
+    # GitLab: a Karate Surefire report, if one exists on this machine.
+    karate_reports = sorted(os.path.join(root, name) for root in [os.path.expanduser("~/.cache/maven-builds/karate-v2-demo/surefire-reports"), os.path.join(KARATE, "target", "surefire-reports")]
+                            if os.path.isdir(root) for name in os.listdir(root) if name.startswith("TEST-") and name.endswith(".xml"))
+    if karate_reports:
+        os.makedirs(os.path.join(work, "karate"))
+        shutil.copy(karate_reports[0], os.path.join(work, "karate"))
+        kt = token_for(projects["Karate_v2_demo"]["id"], "gitlab")
+        gitlab = {"GITLAB_CI": "true", "CI_COMMIT_REF_NAME": "develop", "CI_COMMIT_SHA": "feedbeef1234", "CI_PIPELINE_IID": "12",
+                  "CI_JOB_URL": "https://gitlab.com/acme/api/-/jobs/555", "CI_JOB_ID": "555", "QUALNEXA_ENVIRONMENT": "qa"}
+        code, outcome = publish(kt["token"], gitlab, ["karate/*.xml"])
+        check("GitLab: Karate Surefire published", code == 0 and isinstance(outcome, dict) and outcome.get("status") in ("PASSED", "FAILED") and outcome["tests"]["total"] > 0, outcome)
+    else:
+        print("    (no Karate surefire report on this machine: GitLab check skipped)")
+
+    # Jenkins: Allure results for a CI-only project.
+    status, ci_project = call("POST", "/api/projects/ci", {"name": "Checkout Payments"})
+    check("CI-only project registered", status == 201 and ci_project["source"]["type"] == "CI", ci_project)
+    value = plan_of = call("POST", "/api/executions/plan", {"projectId": ci_project["id"], "selection": {"type": "ALL"}})[1]
+    check("CI-only project cannot be run from Qualnexa", value["status"] == "BLOCKED", value.get("readiness"))
+    allure = os.path.join(work, "allure-results")
+    os.makedirs(allure)
+    for name, data in {
+        "a": {"historyId": "pay", "name": "pays with card", "status": "passed", "start": 0, "stop": 1200},
+        "b": {"historyId": "total", "name": "computes total", "status": "failed", "statusDetails": {"message": "expected 34 but was 12"}, "start": 0, "stop": 300},
+        "c": {"historyId": "refund", "name": "refunds", "status": "passed", "start": 0, "stop": 500},
+        "d": {"historyId": "fx", "name": "converts currency", "status": "skipped"},
+    }.items():
+        with open(os.path.join(allure, f"{name}-result.json"), "w") as handle:
+            json.dump(data, handle)
+    ct = token_for(ci_project["id"], "jenkins")
+    jenkins = {"JENKINS_URL": "https://ci.acme.local/", "GIT_BRANCH": "origin/release/2.0", "GIT_COMMIT": "0badc0de9999", "BUILD_NUMBER": "305",
+               "BUILD_URL": "https://ci.acme.local/job/payments/305/", "JOB_NAME": "payments", "QUALNEXA_ENVIRONMENT": "production", "QUALNEXA_FRAMEWORK": "allure"}
+    code, outcome = publish(ct["token"], jenkins, ["allure-results/*-result.json"])
+    check("Jenkins: Allure results -> FAILED 4 tests (2 passed, 1 failed, 1 skipped)", code == 0 and isinstance(outcome, dict) and outcome.get("status") == "FAILED"
+          and [outcome["tests"][key] for key in ("total", "passed", "failed", "skipped")] == [4, 2, 1, 1], outcome)
+    _, job = call("GET", f"/api/executions/jobs/{outcome.get('executionId')}")
+    check("Jenkins branch without origin/ prefix", job.get("ci", {}).get("branch") == "release/2.0", job.get("ci"))
+
+    # History filters and facets.
+    _, by_branch = call("GET", "/api/executions?branch=main&limit=50")
+    check("history filter by branch", by_branch["items"] and all(item.get("ci", {}).get("branch") == "main" for item in by_branch["items"]), [i.get("ci") for i in by_branch["items"]])
+    _, by_env = call("GET", "/api/executions?environment=production&trigger=CI")
+    check("history filter by environment + trigger", len(by_env["items"]) == 1, by_env["items"])
+    _, facets = call("GET", "/api/executions/facets")
+    check("facets list CI branches", {"main", "release/2.0"} <= set(facets["branches"]), facets)
+
+    # Failure paths of the script.
+    os.makedirs(os.path.join(work, "empty"))
+    code, _ = publish(ct["token"], jenkins, ["nothing/*.xml"], cwd=os.path.join(work, "empty"))
+    check("no result files: warning, exit 0", code == 0)
+    code, _ = publish(ct["token"], {**jenkins, "QUALNEXA_STRICT": "true"}, ["nothing/*.xml"], cwd=os.path.join(work, "empty"))
+    check("no result files with QUALNEXA_STRICT: exit 1", code == 1)
+    call("DELETE", f"/api/ingest-tokens/{ct['info']['id']}")
+    code, message = publish(ct["token"], jenkins, ["allure-results/*-result.json"])
+    check("revoked token: publication fails (exit 1, HTTP 401)", code == 1 and "401" in str(message), message)
+
+    _, dash = call("GET", "/api/analytics/dashboard?days=7&tzOffsetMinutes=0")
+    check("dashboard includes the CI-only project", any(p["projectName"] == "Checkout Payments" and p["executions"] == 1 for p in dash["projects"]), [p["projectName"] for p in dash["projects"]])
+    shutil.rmtree(work, ignore_errors=True)
 
 # --- Read-only endpoints the UI uses -----------------------------------------
 if section("read"):

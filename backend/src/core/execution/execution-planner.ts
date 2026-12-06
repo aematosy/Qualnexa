@@ -45,6 +45,15 @@ export class ExecutionPlanner {
     const readiness:
       ReadinessCheck[] = [];
 
+    if (project.source.type === "CI") {
+      readiness.push({
+        id: "ci-only",
+        label: "Source",
+        status: "BLOCKED",
+        message: "This project has no local code: its results are published from CI pipelines (Integrations).",
+      });
+    }
+
     readiness.push({
       id: "framework",
       label: "Framework",

@@ -1,7 +1,9 @@
 export type ProjectSourceType =
   | "LOCAL"
   | "GITHUB"
-  | "BITBUCKET";
+  | "BITBUCKET"
+  /** No local code: results are published from CI pipelines. */
+  | "CI";
 
 export type LocalSourceMode =
   | "FOLDER"

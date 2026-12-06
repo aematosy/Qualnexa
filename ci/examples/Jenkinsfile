@@ -1,0 +1,18 @@
+// Jenkinsfile — the token as a "Secret text" credential with id qualnexa-token.
+pipeline {
+  agent any
+  environment { QUALNEXA_URL = 'https://qualnexa.internal' }
+  stages {
+    stage('Test') { steps { sh 'mvn -B verify -Denvironment=qa' } }
+  }
+  post {
+    always {
+      withCredentials([string(credentialsId: 'qualnexa-token', variable: 'QUALNEXA_TOKEN')]) {
+        sh '''
+          curl -fsSL "$QUALNEXA_URL/api/ingest/qualnexa-publish.sh" -o qualnexa-publish.sh
+          QUALNEXA_ENVIRONMENT=qa QUALNEXA_FRAMEWORK=serenity bash qualnexa-publish.sh "target/failsafe-reports/*.xml"
+        '''
+      }
+    }
+  }
+}

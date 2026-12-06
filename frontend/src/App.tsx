@@ -31,6 +31,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Webhook,
   Sun,
   Tags,
   TestTube2,
@@ -69,6 +70,18 @@ import {
 } from "./components/ai/AiInsightsView";
 
 import {
+  IntegrationsView,
+} from "./components/integrations/IntegrationsView";
+
+import {
+  CiOriginBadge,
+} from "./components/CiOriginBadge";
+
+import type {
+  ExecutionCiOrigin,
+} from "./types/execution-job";
+
+import {
   ReportsView,
 } from "./components/reports/ReportsView";
 
@@ -100,7 +113,7 @@ import type {
   ExecutionSelection,
 } from "./types/execution";
 
-type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" | "HISTORY" | "REPORTS" | "AI_INSIGHTS" | "SETTINGS" | "REPORT_DETAIL";
+type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" | "HISTORY" | "REPORTS" | "AI_INSIGHTS" | "INTEGRATIONS" | "SETTINGS" | "REPORT_DETAIL";
 
 type ReportOrigin =
   | { type: "REPORTS" }
@@ -132,6 +145,7 @@ type DoctorReport = {
 
 type ExecutionJob = {
   id: string;
+  ci?: ExecutionCiOrigin;
   planId: string;
   projectId: string;
   projectName: string;
@@ -781,6 +795,29 @@ function App() {
   async function handleAddProject(request: AddProjectRequest) {
     setProjectError(null);
 
+    if (request.sourceType === "CI") {
+      try {
+        const response = await fetch("/api/projects/ci", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: request.name }),
+        });
+        const body = (await response.json()) as ProjectManifest & { message?: string };
+
+        if (!response.ok) {
+          throw new Error(body.message ?? "Unable to create the CI project.");
+        }
+
+        setProjects((current) => [...current.filter((item) => item.id !== body.id), body]);
+        setAddProjectOpen(false);
+        setActiveSection("INTEGRATIONS");
+      } catch (error) {
+        setProjectError(error instanceof Error ? error.message : "Unable to create the CI project.");
+      }
+
+      return;
+    }
+
     if (request.sourceType !== "LOCAL") {
       setProjectError(
         "Git sources (GitHub/Bitbucket) are not connected yet. Use Local project for now.",
@@ -1050,6 +1087,23 @@ function App() {
       );
     }
 
+    if (activeSection === "INTEGRATIONS") {
+      return (
+        <IntegrationsView
+          projects={projects}
+          onProjectCreated={(project) => setProjects((current) => [...current.filter((item) => item.id !== project.id), project])}
+          onOpenReport={(jobId) => {
+            void loadExecutionJobs({ silent: true });
+            setReportOrigin({ type: "REPORTS" });
+            setSelectedReportJobId(jobId);
+            setActiveSection("REPORT_DETAIL");
+            navigateToReport(jobId);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      );
+    }
+
     if (activeSection === "AI_INSIGHTS") {
       return (
         <AiInsightsView
@@ -1188,6 +1242,7 @@ function App() {
               <SidebarItem icon={<Boxes size={17} />} label="Environments" active={activeSection === "ENVIRONMENTS"} onClick={() => setActiveSection("ENVIRONMENTS")} />
               <SidebarItem icon={<History size={17} />} label="History" active={activeSection === "HISTORY"} onClick={() => setActiveSection("HISTORY")} />
               <SidebarItem icon={<Activity size={17} />} label="Reports" active={activeSection === "REPORTS"} onClick={() => setActiveSection("REPORTS")} />
+              <SidebarItem icon={<Webhook size={17} />} label="Integrations" active={activeSection === "INTEGRATIONS"} onClick={() => setActiveSection("INTEGRATIONS")} />
               <SidebarItem icon={<Sparkles size={17} />} label="AI Insights" active={activeSection === "AI_INSIGHTS"} onClick={() => { setAiFocusExecutionId(null); setActiveSection("AI_INSIGHTS"); }} />
               <div className="my-3 h-px bg-[var(--fill-quaternary)]" />
               <SidebarItem icon={<Settings size={17} />} label="Settings" active={activeSection === "SETTINGS"} onClick={() => setActiveSection("SETTINGS")} />
@@ -1925,6 +1980,7 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject, on
           <span>/</span>
           <span>Run #{job.id.slice(0, 8)}</span>
         </div>
+        {job.ci && <CiOriginBadge ci={job.ci} />}
         {(job.status === "FAILED" || job.status === "ERROR" || job.status === "TIMEOUT") && (
           <button type="button" onClick={() => onAnalyzeWithAi(job.id)} className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-strong)] px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,0.25)] transition hover:bg-[var(--accent-strong-hover)]">
             <Sparkles size={13} />
@@ -2272,11 +2328,15 @@ function ProjectRow({ project, onPrepareExecution, onSelectProject }: { project:
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <div className="text-[14px] font-semibold tracking-tight">{project.name}</div>
-          <span className="rounded-full bg-[var(--fill-tertiary)] px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{project.inspectionStatus}</span>
+          {project.source.type === "CI"
+            ? <span className="rounded-full bg-[var(--accent-soft-surface)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent-strong)]">CI only</span>
+            : <span className="rounded-full bg-[var(--fill-tertiary)] px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{project.inspectionStatus}</span>}
         </div>
-        <div className="mt-1 truncate text-[12.5px] text-[var(--text-quaternary)]">{project.source.location}</div>
+        <div className="mt-1 truncate text-[12.5px] text-[var(--text-quaternary)]">{project.source.type === "CI" ? "Results published from CI pipelines" : project.source.location}</div>
       </div>
-      <button type="button" onClick={(e) => { e.stopPropagation(); onPrepareExecution(project.id, { type: "ALL" }); }} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-2 text-[12.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">Run</button>
+      {project.source.type === "CI" ? (
+        <span className="rounded-full border border-dashed border-[var(--hairline-strong)] px-3 py-1.5 text-[11.5px] text-[var(--text-quaternary)]">Runs in CI</span>
+      ) : <button type="button" onClick={(e) => { e.stopPropagation(); onPrepareExecution(project.id, { type: "ALL" }); }} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-2 text-[12.5px] font-medium text-[var(--text-primary)] transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">Run</button>}
     </div>
   );
 }

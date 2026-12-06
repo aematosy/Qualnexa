@@ -109,8 +109,24 @@ export interface NativeReportReference {
   featurePath?: string;
 }
 
+export type CiProvider = "github" | "gitlab" | "jenkins" | "azure" | "other";
+
+/** Origin of an execution published from a CI pipeline (trigger CI). */
+export interface ExecutionCiOrigin {
+  provider: CiProvider;
+  branch?: string;
+  commit?: string;
+  commitMessage?: string;
+  pipelineUrl?: string;
+  buildNumber?: string;
+  externalId?: string;
+  files?: { results: number; artifacts: number };
+}
+
 export interface ExecutionJob {
   id: string;
+
+  ci?: ExecutionCiOrigin;
 
   planId: string;
 
@@ -215,6 +231,7 @@ export interface ExecutionPreferences {
 /** One row of GET /api/executions (no logs, artifact count only). */
 export interface ExecutionSummary {
   id: string;
+  ci?: ExecutionCiOrigin;
   projectId: string;
   projectName: string;
   frameworks: string[];

@@ -1,0 +1,8 @@
+# .gitlab-ci.yml — QUALNEXA_URL and QUALNEXA_TOKEN as masked CI/CD variables.
+api-tests:
+  image: maven:3.9-eclipse-temurin-21
+  script:
+    - mvn -B test -Dkarate.env=qa
+  after_script:
+    - curl -fsSL "$QUALNEXA_URL/api/ingest/qualnexa-publish.sh" -o qualnexa-publish.sh
+    - QUALNEXA_ENVIRONMENT=qa QUALNEXA_FRAMEWORK=karate bash qualnexa-publish.sh "target/surefire-reports/*.xml"

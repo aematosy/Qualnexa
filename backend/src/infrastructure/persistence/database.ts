@@ -82,6 +82,31 @@ const MIGRATIONS: Migration[] = [
     data TEXT NOT NULL
   );
   `,
+
+  // 4: results published from CI pipelines (tokens, origin columns, idempotency).
+  `
+  CREATE TABLE ingest_tokens (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    prefix TEXT NOT NULL UNIQUE,
+    hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT
+  );
+
+  CREATE INDEX ingest_tokens_by_project ON ingest_tokens (project_id);
+
+  ALTER TABLE executions ADD COLUMN branch TEXT;
+  ALTER TABLE executions ADD COLUMN commit_sha TEXT;
+  ALTER TABLE executions ADD COLUMN environment TEXT;
+  ALTER TABLE executions ADD COLUMN external_id TEXT;
+
+  CREATE UNIQUE INDEX executions_by_external_id
+    ON executions (project_id, external_id)
+    WHERE external_id IS NOT NULL;
+  `,
 ];
 
 let database: DatabaseSync | undefined;

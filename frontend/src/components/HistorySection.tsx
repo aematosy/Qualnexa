@@ -28,6 +28,10 @@ import {
   JobStatusPill,
 } from "./JobStatusPill";
 
+import {
+  CiOriginBadge,
+} from "./CiOriginBadge";
+
 const PAGE_SIZE = 25;
 
 const ACTIVE_REFRESH_MS = 5000;
@@ -51,6 +55,8 @@ type Props = {
 async function fetchHistory(params: {
   projectId: string;
   statuses: ExecutionJobStatus[];
+  branch: string;
+  environment: string;
   limit: number;
   cursor?: string | undefined;
 }): Promise<ExecutionListPage> {
@@ -58,6 +64,14 @@ async function fetchHistory(params: {
 
   if (params.projectId) {
     query.set("projectId", params.projectId);
+  }
+
+  if (params.branch) {
+    query.set("branch", params.branch);
+  }
+
+  if (params.environment) {
+    query.set("environment", params.environment);
   }
 
   for (const status of params.statuses) {
@@ -93,6 +107,9 @@ function formatStart(execution: ExecutionSummary): string {
 export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
   const [projectId, setProjectId] = useState("");
   const [statuses, setStatuses] = useState<ExecutionJobStatus[]>([]);
+  const [branch, setBranch] = useState("");
+  const [environment, setEnvironment] = useState("");
+  const [facets, setFacets] = useState<{ branches: string[]; environments: string[] }>({ branches: [], environments: [] });
   const [items, setItems] = useState<ExecutionSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -102,7 +119,7 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
   // Reloads from the first page, keeping as many rows as are shown.
   const reload = useCallback(async (rows: number) => {
     try {
-      const page = await fetchHistory({ projectId, statuses, limit: Math.min(Math.max(rows, PAGE_SIZE), 200) });
+      const page = await fetchHistory({ projectId, statuses, branch, environment, limit: Math.min(Math.max(rows, PAGE_SIZE), 200) });
       setItems(page.items);
       setNextCursor(page.nextCursor);
       setError(null);
@@ -111,7 +128,14 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [projectId, statuses]);
+  }, [projectId, statuses, branch, environment]);
+
+  // Branches and environments seen in the history, for the filters.
+  useEffect(() => {
+    void fetch(`/api/executions/facets${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`)
+      .then(async (response) => (response.ok ? setFacets((await response.json()) as { branches: string[]; environments: string[] }) : undefined))
+      .catch(() => undefined);
+  }, [projectId, refreshKey]);
 
   useEffect(() => {
     setLoading(true);
@@ -137,7 +161,7 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
     setLoadingMore(true);
 
     try {
-      const page = await fetchHistory({ projectId, statuses, limit: PAGE_SIZE, cursor: nextCursor });
+      const page = await fetchHistory({ projectId, statuses, branch, environment, limit: PAGE_SIZE, cursor: nextCursor });
       setItems((current) => [...current, ...page.items]);
       setNextCursor(page.nextCursor);
     } catch (exception) {
@@ -151,7 +175,7 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
     setStatuses((current) => current.includes(status) ? current.filter((item) => item !== status) : [...current, status]);
   }
 
-  const filtered = projectId !== "" || statuses.length > 0;
+  const filtered = projectId !== "" || statuses.length > 0 || branch !== "" || environment !== "";
 
   return (
     <>
@@ -169,6 +193,14 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
         <select aria-label="Filter by project" value={projectId} onChange={(event) => setProjectId(event.target.value)} className="rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-[12.5px] outline-none focus:ring-2 focus:ring-[#0a84ff]/25">
           <option value="">All projects</option>
           {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+        <select aria-label="Filter by branch" value={branch} onChange={(event) => setBranch(event.target.value)} disabled={facets.branches.length === 0} className="rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-[12.5px] outline-none focus:ring-2 focus:ring-[#0a84ff]/25 disabled:opacity-50">
+          <option value="">All branches</option>
+          {facets.branches.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <select aria-label="Filter by environment" value={environment} onChange={(event) => setEnvironment(event.target.value)} disabled={facets.environments.length === 0} className="rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-[12.5px] outline-none focus:ring-2 focus:ring-[#0a84ff]/25 disabled:opacity-50">
+          <option value="">All environments</option>
+          {facets.environments.map((item) => <option key={item} value={item}>{item}</option>)}
         </select>
         <div className="h-6 w-px bg-[var(--hairline)]" />
         {STATUS_FILTERS.map((status) => {
@@ -195,7 +227,7 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
           <div className="px-6 py-14 text-center">
             <History size={28} className="mx-auto text-[var(--text-quinary)]" />
             <div className="mt-3 text-[14px] font-medium">{filtered ? "No executions match these filters" : "No execution history yet"}</div>
-            <div className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">{filtered ? "Change the project or status filters." : "Run a project to start building historical execution data."}</div>
+            <div className="mt-1 text-[12.5px] text-[var(--text-quaternary)]">{filtered ? "Change the project, branch, environment or status filters." : "Run a project or publish results from CI to start building historical execution data."}</div>
           </div>
         ) : (
           <div className="divide-y divide-[var(--hairline)]">
@@ -211,7 +243,9 @@ export function HistorySection({ projects, onOpenJob, refreshKey }: Props) {
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate font-mono text-[12px] text-[var(--text-secondary)]">{describeSelection(execution.selection)}</div>
+                  {execution.ci
+                    ? <CiOriginBadge ci={execution.ci} compact />
+                    : <div className="truncate font-mono text-[12px] text-[var(--text-secondary)]">{describeSelection(execution.selection)}</div>}
                   {(execution.plannedTestCount ?? 0) > 0 && <div className="text-[11px] text-[var(--text-quaternary)]">{execution.plannedTestCount} planned</div>}
                 </div>
                 <div className="text-right text-[12px]">

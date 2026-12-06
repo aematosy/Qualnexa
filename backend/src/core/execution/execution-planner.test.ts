@@ -66,3 +66,10 @@ test("chosen Examples rows become one planned run each, keeping the scenario id"
   ]);
   assert.equal(plan.testCount, 2);
 });
+
+test("CI-only projects cannot be executed from Qualnexa", () => {
+  const ciOnly = { ...project, source: { type: "CI" as const, location: "ci://web" } };
+  const plan = planner.createPlan(ciOnly, { projectId: "k", selection: { type: "ALL" } });
+  assert.equal(plan.status, "BLOCKED");
+  assert.match(plan.readiness.find((check) => check.id === "ci-only")?.message ?? "", /published from CI/);
+});

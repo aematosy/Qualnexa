@@ -1,7 +1,9 @@
 export type ProjectSourceType =
   | "LOCAL_PATH"
   | "LOCAL_UPLOAD"
-  | "GIT";
+  | "GIT"
+  /** No code here: results arrive only from CI pipelines (ingestion). */
+  | "CI";
 
 export interface ProjectSourceDescriptor {
   type: ProjectSourceType;
