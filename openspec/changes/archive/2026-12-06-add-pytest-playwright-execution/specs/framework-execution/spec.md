@@ -1,0 +1,77 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Selección exacta de tests
+
+Para proyectos Karate, para proyectos basados en Cucumber (Serenity BDD, Cucumber), y para proyectos Playwright y Pytest, la ejecución SHALL ejecutar exactamente la selección del plan: todos los tests, un contenedor (feature, spec o archivo de tests), uno o varios tests, o los que cumplan una expresión de etiquetas (tags o markers), opcionalmente limitada a un contenedor.
+
+#### Scenario: Una feature de Serenity
+
+- **WHEN** se ejecuta un plan de un proyecto Serenity con selección `CONTAINER` de una feature
+- **THEN** solo se ejecutan los scenarios de esa feature
+
+#### Scenario: Un scenario de Serenity
+
+- **WHEN** se ejecuta un plan de un proyecto Serenity con selección `TESTS` de un scenario
+- **THEN** solo se ejecuta ese scenario (todos sus ejemplos si es un Scenario Outline)
+
+#### Scenario: Tags limitados a una feature
+
+- **WHEN** se ejecuta un plan Cucumber con selección `LABELS` y una feature indicada
+- **THEN** solo se ejecutan los scenarios de esa feature que cumplen la expresión de tags
+
+#### Scenario: Karate sigue igual
+
+- **WHEN** se ejecuta un plan Karate por tag, feature o scenario
+- **THEN** se ejecuta exactamente esa selección, como hasta ahora
+
+#### Scenario: Un test de Pytest dentro de una clase
+
+- **WHEN** se ejecuta un plan Pytest con selección `TESTS` de un test definido en una clase `Test*`
+- **THEN** solo se ejecuta ese test
+
+#### Scenario: Marker de Pytest
+
+- **WHEN** se ejecuta un plan Pytest con selección `LABELS` de `@smoke`
+- **THEN** solo se ejecutan los tests marcados con `@pytest.mark.smoke`
+
+#### Scenario: Spec de Playwright
+
+- **WHEN** se ejecuta un plan Playwright con selección `CONTAINER` de un archivo spec
+- **THEN** solo se ejecutan los tests de ese archivo
+
+### Requirement: Entorno del framework
+
+El entorno elegido en el plan SHALL pasarse con la propiedad que el framework usa para seleccionar entorno: `karate.env` para Karate y `environment` para Serenity BDD, salvo que el proyecto declare otra propiedad para el entorno en su build. Para Playwright y Pytest MUST pasarse además como variable de entorno `QUALNEXA_ENVIRONMENT`; en Playwright, si coincide con un project de `playwright.config`, también como `--project`.
+
+#### Scenario: Entorno en Serenity
+
+- **WHEN** se ejecuta un plan de un proyecto Serenity con entorno `ci`
+- **THEN** el comando incluye `-Denvironment=ci` y Serenity aplica la configuración del entorno `ci` de `serenity.conf`
+
+#### Scenario: Entorno en Playwright
+
+- **WHEN** se ejecuta un plan Playwright con entorno `chromium`, que es un project de su configuración
+- **THEN** el comando incluye `--project chromium` y el proceso recibe `QUALNEXA_ENVIRONMENT=chromium`
+
+#### Scenario: Entorno en Pytest
+
+- **WHEN** se ejecuta un plan Pytest con entorno `qa`
+- **THEN** el proceso recibe `QUALNEXA_ENVIRONMENT=qa`
+
+## ADDED Requirements
+
+### Requirement: Reportes pedidos por Qualnexa
+
+Para los frameworks que no escriben JUnit XML por defecto (Playwright y Pytest), la ejecución SHALL pedir al framework un reporte JUnit XML en un directorio propio de esa ejecución, gestionado por Qualnexa y fuera del proyecto, sin modificar la configuración del proyecto ni sus reporters habituales de consola.
+
+#### Scenario: Pytest con tests fallidos
+
+- **WHEN** se ejecuta un proyecto Pytest donde falla 1 de 3 tests
+- **THEN** la Execution termina en `FAILED` con resultado 3 tests, 2 pasados y 1 fallido
+
+#### Scenario: Playwright sin reporter configurado
+
+- **WHEN** se ejecuta un proyecto Playwright cuya configuración no declara reporter JUnit
+- **THEN** la Execution tiene resultado normalizado y su log de consola sigue mostrando la salida habitual

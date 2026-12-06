@@ -121,7 +121,7 @@ Cada Execution SHALL tener un timeout (30 minutos por defecto, configurable por 
 
 ### Requirement: Resultados normalizados
 
-El sistema SHALL convertir los reportes del framework a un resultado normalizado con `total`, `passed`, `failed`, `skipped`, `flaky`, `durationMs` y `source`. Solo MUST considerar reportes generados por la ejecución actual, ignorando reportes anteriores que sigan en disco. Hoy el único formato soportado es JUnit XML (`surefire-reports`, `failsafe-reports` y resultados de test de Gradle), buscado dentro del proyecto y en el directorio de build que el proyecto declare fuera de él.
+El sistema SHALL convertir los reportes JUnit XML del framework a un resultado normalizado (`total`, `passed`, `failed`, `skipped`, `flaky`, `durationMs`, `source`), buscándolos en el proyecto, en su directorio de build si lo declara fuera y en el directorio de reportes de la ejecución. Solo MUST considerar reportes generados por la ejecución actual.
 
 #### Scenario: Reportes antiguos en disco
 
@@ -132,6 +132,11 @@ El sistema SHALL convertir los reportes del framework a un resultado normalizado
 
 - **WHEN** el `pom.xml` declara `<build><directory>` fuera del proyecto (por ejemplo `${user.home}/.cache/maven-builds/${project.artifactId}`) y la ejecución genera allí sus reportes JUnit
 - **THEN** la Execution tiene resultado normalizado a partir de esos reportes
+
+#### Scenario: Reporte en el directorio de la ejecución
+
+- **WHEN** el framework escribe su JUnit XML en el directorio de reportes que Qualnexa le indicó para esa ejecución
+- **THEN** la Execution tiene resultado normalizado a partir de ese reporte
 
 ### Requirement: Artifacts de la ejecución
 

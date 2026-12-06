@@ -81,3 +81,38 @@ test("only reports created or rewritten after the snapshot count, even seconds a
   assert.equal(result?.failed, 1);
   assert.equal(await parseJunitXmlResults([project], await snapshotReports([project])), undefined, "nothing new");
 });
+
+test("reads every report in an explicit directory, whatever its name", async () => {
+  base = mkdtempSync(join(tmpdir(), "qualnexa-junit-"));
+  const project = join(base, "project");
+  const executionReports = join(base, "data", "reports", "job-1");
+  mkdirSync(project);
+
+  report(executionReports, "pytest-junit.xml", 3, 1);
+
+  assert.equal(await parseJunitXmlResults([project]), undefined, "not found without the explicit directory");
+
+  const result = await parseJunitXmlResults([project], await snapshotReports([project]), [executionReports]);
+  assert.equal(result?.total, 3);
+  assert.equal(result?.failed, 1);
+});
+
+test("reads <testsuites> roots with several suites (Playwright, Pytest)", async () => {
+  base = mkdtempSync(join(tmpdir(), "qualnexa-junit-"));
+  const reports = join(base, "reports");
+  mkdirSync(reports);
+  writeFileSync(join(reports, "playwright-junit.xml"), `<testsuites tests="5">
+<testsuite name="cart.spec.ts" tests="3" failures="1" skipped="0" errors="0" time="0.1">
+<testcase name="adds item" classname="cart.spec.ts" time="0.01"></testcase>
+<testcase name="discount" classname="cart.spec.ts" time="0.01"></testcase>
+<testcase name="empty" classname="cart.spec.ts" time="0.01"><failure message="expected 1">stack</failure></testcase>
+</testsuite>
+<testsuite name="checkout.spec.ts" tests="2" failures="0" skipped="0" errors="0" time="0.1">
+<testcase name="shipping" classname="checkout.spec.ts" time="0.01"></testcase>
+<testcase name="order" classname="checkout.spec.ts" time="0.01"></testcase>
+</testsuite>
+</testsuites>`);
+
+  const result = await parseJunitXmlResults([], undefined, [reports]);
+  assert.deepEqual([result?.total, result?.passed, result?.failed, result?.tests.length, result?.failures.length], [5, 4, 1, 5, 1]);
+});

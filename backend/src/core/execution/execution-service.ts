@@ -2,6 +2,14 @@ import {
   randomUUID,
 } from "node:crypto";
 
+import {
+  mkdir,
+} from "node:fs/promises";
+
+import {
+  reportsDirectoryFor,
+} from "../../config/reports-dir.js";
+
 import type {
   ProjectManifest,
 } from "../project/model.js";
@@ -303,11 +311,24 @@ export class ExecutionService {
     let specification:
       ProcessSpecification;
 
+    // Owned by this execution; frameworks without JUnit output by default
+    // are asked to write their report here.
+    const reportsDirectory =
+      reportsDirectoryFor(job.id);
+
     try {
+      await mkdir(
+        reportsDirectory,
+        {
+          recursive: true,
+        },
+      );
+
       specification =
         await this.buildSpecification(
           project,
           plan,
+          reportsDirectory,
           preferences,
         );
     } catch (error) {
@@ -439,6 +460,7 @@ export class ExecutionService {
           : await parseJunitXmlResults(
               reportRoots(project),
               reportBaseline,
+              [reportsDirectory],
             ).catch(
               () => undefined,
             );
@@ -596,6 +618,7 @@ export class ExecutionService {
   private async buildSpecification(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    reportsDirectory: string,
     preferences?:
       ExecutionPreferences,
   ): Promise<ProcessSpecification> {
@@ -630,6 +653,9 @@ export class ExecutionService {
         await recipeProvider.createInvocation(
           project,
           plan,
+          {
+            reportsDirectory,
+          },
         );
 
       const commandAdapter =

@@ -52,7 +52,9 @@ implements BuildCommandAdapter {
       workingDirectory:
         project.source.location,
 
-      environment: {},
+      environment: {
+        ...(invocation.environment ?? {}),
+      },
     };
   }
 }

@@ -3,9 +3,14 @@ import type {
   ExecutionRecipeProvider,
 } from "../../../core/execution/contracts.js";
 
+import {
+  join,
+} from "node:path";
+
 import type {
   BuildInvocation,
   ExecutionPlan,
+  InvocationContext,
 } from "../../../core/execution/model.js";
 
 import type {
@@ -42,6 +47,7 @@ implements ExecutionRecipeProvider {
   async createInvocation(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    context?: InvocationContext,
   ): Promise<BuildInvocation> {
 
     const playwrightFramework =
@@ -60,13 +66,15 @@ implements ExecutionRecipeProvider {
     return buildPlaywrightInvocation(
       project,
       plan,
+      context,
     );
   }
 }
 
 function buildPlaywrightInvocation(
-  _project: ProjectManifest,
+  project: ProjectManifest,
   plan: ExecutionPlan,
+  context?: InvocationContext,
 ): BuildInvocation {
 
   const commandArguments = [
@@ -149,17 +157,51 @@ function buildPlaywrightInvocation(
     }
   }
 
+  const environment: Record<string, string> = {};
+
   if (plan.environment) {
+    // Playwright "environments" are the projects of playwright.config;
+    // any other value is only exposed through QUALNEXA_ENVIRONMENT.
+    const isPlaywrightProject =
+      project.environments.some(
+        (candidate) =>
+          candidate.id === plan.environment,
+      );
+
+    if (isPlaywrightProject) {
+      commandArguments.push(
+        "--project",
+        plan.environment,
+      );
+    }
+
+    environment.QUALNEXA_ENVIRONMENT =
+      plan.environment;
+  }
+
+  if (context) {
+    // Console output and the HTML report are kept; JUnit goes to the
+    // execution's own reports directory so results can be parsed.
     commandArguments.push(
-      "--project",
-      plan.environment,
+      "--reporter=list,junit,html",
     );
+
+    environment.PLAYWRIGHT_JUNIT_OUTPUT_FILE =
+      join(
+        context.reportsDirectory,
+        "playwright-junit.xml",
+      );
+
+    // The HTML reporter would otherwise serve the report and never exit.
+    environment.PLAYWRIGHT_HTML_OPEN =
+      "never";
   }
 
   return {
     tasks: [],
     properties: {},
     arguments: commandArguments,
+    environment,
   };
 }
 

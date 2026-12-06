@@ -288,10 +288,11 @@ export async function snapshotReports(
 
 async function reportDirectories(
   roots: string[],
+  explicitDirectories: string[] = [],
 ): Promise<string[]> {
   return [
-    ...new Set(
-      (
+    ...new Set([
+      ...(
         await Promise.all(
           roots.map(
             (root) =>
@@ -299,7 +300,9 @@ async function reportDirectories(
           ),
         )
       ).flat(),
-    ),
+      // Read as-is, whatever their name (e.g. the execution's own reports).
+      ...explicitDirectories,
+    ]),
   ];
 }
 
@@ -311,6 +314,7 @@ async function reportDirectories(
 export async function parseJunitXmlResults(
   roots: string[],
   baseline?: ReportSnapshot | undefined,
+  explicitDirectories: string[] = [],
 ): Promise<ExecutionResult | undefined> {
 
   // Karate writes its JSON reports under the project (first root).
@@ -322,7 +326,7 @@ export async function parseJunitXmlResults(
       : new Map();
 
   const directories =
-    await reportDirectories(roots);
+    await reportDirectories(roots, explicitDirectories);
 
   if (directories.length === 0) {
     return undefined;
@@ -402,157 +406,166 @@ export async function parseJunitXmlResults(
         continue;
       }
 
-      const suite =
-        asRecord(
-          asRecord(document)
-            ?.testsuite,
+      // Surefire writes <testsuite> as the root; Playwright, Pytest and
+      // others wrap several in <testsuites>.
+      const root =
+        asRecord(document);
+
+      const suites = [
+        ...toArray(root?.testsuite),
+        ...toArray(asRecord(root?.testsuites)?.testsuite),
+      ]
+        .map(asRecord)
+        .filter(
+          (
+            value,
+          ): value is Record<string, unknown> =>
+            value !== undefined,
         );
 
-      if (!suite) {
-        continue;
-      }
+      for (const suite of suites) {
+        parsedAnyFile = true;
 
-      parsedAnyFile = true;
-
-      total +=
-        toNumber(
-          suite["@_tests"],
-        );
-
-      failed +=
-        toNumber(
-          suite["@_failures"],
-        ) +
-        toNumber(
-          suite["@_errors"],
-        );
-
-      skipped +=
-        toNumber(
-          suite["@_skipped"],
-        );
-
-      durationSeconds +=
-        toNumber(
-          suite["@_time"],
-        );
-
-      const suiteName =
-        toStringValue(
-          suite["@_name"],
-        ) ?? basename(file, ".xml");
-
-      const testcases =
-        toArray(
-          suite.testcase,
-        )
-          .map(asRecord)
-          .filter(
-            (
-              value,
-            ): value is Record<string, unknown> =>
-              value !== undefined,
+        total +=
+          toNumber(
+            suite["@_tests"],
           );
 
-      for (const testcase of testcases) {
-        const testId =
-          `${suiteName}:${toStringValue(testcase["@_classname"]) ?? "suite"}:${toStringValue(testcase["@_name"]) ?? `test-${tests.length + 1}`}`;
-
-        const failureNode =
-          asRecord(testcase.failure) ??
-          asRecord(testcase.error);
-
-        const skippedNode =
-          testcase.skipped !== undefined;
-
-        const hasFlakyMarker =
-          testcase["flakyFailure"] !==
-            undefined ||
-          testcase["flakyError"] !==
-            undefined ||
-          testcase["rerunFailure"] !==
-            undefined;
-
-        const failureMessage =
-          toStringValue(
-            failureNode?.["@_message"],
-          ) ??
-          toStringValue(
-            failureNode?.["#text"],
+        failed +=
+          toNumber(
+            suite["@_failures"],
+          ) +
+          toNumber(
+            suite["@_errors"],
           );
 
-        const stacktrace =
-          toStringValue(
-            failureNode?.["#text"],
+        skipped +=
+          toNumber(
+            suite["@_skipped"],
           );
 
-        const status = failureNode
-          ? "FAILED"
-          : skippedNode
-            ? "SKIPPED"
-            : hasFlakyMarker
-              ? "FLAKY"
-              : "PASSED";
-
-        if (hasFlakyMarker && !failureNode) {
-          flaky += 1;
-        }
-
-        const testName =
-          toStringValue(
-            testcase["@_name"],
-          ) ?? `Test ${tests.length + 1}`;
-
-        const suiteValue =
-          toStringValue(
-            testcase["@_classname"],
-          ) ?? suiteName;
-
-        const normalizedSteps =
-          nativeKarateSteps.get(
-            `${suiteValue}::${testName}`,
+        durationSeconds +=
+          toNumber(
+            suite["@_time"],
           );
 
-        tests.push({
-          id: testId,
-          name: testName,
-          suite: suiteValue,
-          status,
-          durationMs: Math.round(
-            toNumber(testcase["@_time"]) * 1000,
-          ),
-          retries: hasFlakyMarker
-            ? 1
-            : 0,
-          failureType: failureMessage,
-          tags:
-            normalizedSteps?.tags ?? [],
-          failureMessage,
-          stacktrace,
-          steps:
-            normalizedSteps?.steps,
-        });
+        const suiteName =
+          toStringValue(
+            suite["@_name"],
+          ) ?? basename(file, ".xml");
 
-        if (failureNode) {
-          failures.push({
-            testId,
-            testName:
-              toStringValue(
-                testcase["@_name"],
-              ) ?? `Test ${tests.length}`,
-            suite:
-              toStringValue(
-                testcase["@_classname"],
-              ) ?? suiteName,
-            category:
-              normalizeFailureCategory(
-                failureMessage ?? "Unknown failure",
-                stacktrace,
-              ),
-            message:
-              failureMessage ?? "Unknown failure",
+        const testcases =
+          toArray(
+            suite.testcase,
+          )
+            .map(asRecord)
+            .filter(
+              (
+                value,
+              ): value is Record<string, unknown> =>
+                value !== undefined,
+            );
+
+        for (const testcase of testcases) {
+          const testId =
+            `${suiteName}:${toStringValue(testcase["@_classname"]) ?? "suite"}:${toStringValue(testcase["@_name"]) ?? `test-${tests.length + 1}`}`;
+
+          const failureNode =
+            asRecord(testcase.failure) ??
+            asRecord(testcase.error);
+
+          const skippedNode =
+            testcase.skipped !== undefined;
+
+          const hasFlakyMarker =
+            testcase["flakyFailure"] !==
+              undefined ||
+            testcase["flakyError"] !==
+              undefined ||
+            testcase["rerunFailure"] !==
+              undefined;
+
+          const failureMessage =
+            toStringValue(
+              failureNode?.["@_message"],
+            ) ??
+            toStringValue(
+              failureNode?.["#text"],
+            );
+
+          const stacktrace =
+            toStringValue(
+              failureNode?.["#text"],
+            );
+
+          const status = failureNode
+            ? "FAILED"
+            : skippedNode
+              ? "SKIPPED"
+              : hasFlakyMarker
+                ? "FLAKY"
+                : "PASSED";
+
+          if (hasFlakyMarker && !failureNode) {
+            flaky += 1;
+          }
+
+          const testName =
+            toStringValue(
+              testcase["@_name"],
+            ) ?? `Test ${tests.length + 1}`;
+
+          const suiteValue =
+            toStringValue(
+              testcase["@_classname"],
+            ) ?? suiteName;
+
+          const normalizedSteps =
+            nativeKarateSteps.get(
+              `${suiteValue}::${testName}`,
+            );
+
+          tests.push({
+            id: testId,
+            name: testName,
+            suite: suiteValue,
+            status,
+            durationMs: Math.round(
+              toNumber(testcase["@_time"]) * 1000,
+            ),
+            retries: hasFlakyMarker
+              ? 1
+              : 0,
+            failureType: failureMessage,
+            tags:
+              normalizedSteps?.tags ?? [],
+            failureMessage,
             stacktrace,
+            steps:
+              normalizedSteps?.steps,
           });
+
+          if (failureNode) {
+            failures.push({
+              testId,
+              testName:
+                toStringValue(
+                  testcase["@_name"],
+                ) ?? `Test ${tests.length}`,
+              suite:
+                toStringValue(
+                  testcase["@_classname"],
+                ) ?? suiteName,
+              category:
+                normalizeFailureCategory(
+                  failureMessage ?? "Unknown failure",
+                  stacktrace,
+                ),
+              message:
+                failureMessage ?? "Unknown failure",
+              stacktrace,
+            });
+          }
         }
       }
     }

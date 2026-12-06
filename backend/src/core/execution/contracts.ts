@@ -5,6 +5,7 @@ import type {
 import type {
   BuildInvocation,
   ExecutionPlan,
+  InvocationContext,
   ProcessOutputListener,
   ProcessResult,
   ProcessSpawnListener,
@@ -19,6 +20,7 @@ export interface ExecutionRecipeProvider {
   createInvocation(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    context?: InvocationContext,
   ): Promise<BuildInvocation>;
 
   /**

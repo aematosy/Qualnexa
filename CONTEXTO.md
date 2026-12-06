@@ -61,8 +61,8 @@ Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /a
 |---|---|---|---|
 | Serenity / Cucumber (Maven/Gradle) | Sí | Sí: tag, feature y scenario (`cucumber.features`); entorno con `-Denvironment` | JUnit XML (también en `<build><directory>` propio) |
 | Karate (Maven/Gradle) | Sí | Sí: tag, feature y scenario (`karate.options`) | JUnit XML (también en `<build><directory>` propio) |
-| Playwright | Sí | Solo vía Custom Command | No |
-| Pytest | Sí | Solo vía Custom Command | No |
+| Playwright | Sí (con fallos de catálogo, ver limitaciones) | Sí: spec, test (`--grep`), tag; entorno = project del config o `QUALNEXA_ENVIRONMENT` | JUnit (`--reporter=list,junit,html`) |
+| Pytest | Sí: node ids, clases, markers `@x` | Sí: archivo, node id, `-m`; `.venv` del proyecto; `QUALNEXA_ENVIRONMENT` | JUnit (`--junitxml`) |
 | Cypress | No | Solo vía Custom Command | No |
 | JUnit / TestNG / Selenium | Sin adapter propio | Si son Maven/Gradle | JUnit XML |
 | Custom Command | — | Sí | Solo si deja JUnit XML |
@@ -79,7 +79,7 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 3 | Logs como entradas con timestamp/stream/fuente + `GET …/logs?after=` | ✅ Hecho (change archivado `2026-12-05-structured-execution-logs`) |
 | 4 | `GET /api/executions?projectId=` (listado e histórico) | ✅ Hecho (change archivado `2026-12-06-add-execution-history`) |
 | 5 | Validar E2E con proyecto Maven real y Custom Command | ✅ Hecho con `Karate_v2_demo` y `serenity-screenplay` (tag, feature, scenario; change archivado `2026-12-06-fix-maven-cucumber-execution`) |
-| 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | 🟡 Playwright (npm) llegó con la rama fusionada; falta pytest y validarlo con un proyecto real |
+| 6 | Adapters de ejecución npm (Playwright) y pytest + parsers | ✅ Hecho (0.7.0, change archivado `2026-12-06-add-pytest-playwright-execution`) |
 
 ## 6. Limitaciones conocidas
 
@@ -92,6 +92,8 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 - Resultado normalizado solo con conteos (sin suites, casos ni detalle de fallos).
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
+- Catálogo de Playwright (adapter de la rama fusionada): cuenta `test.describe` como test, no detecta etiquetas declaradas con `{ tag }`, toma `@playwright` del import como etiqueta, y las etiquetas del archivo se aplican a todos sus tests al planificar (el conteo "planned" sale inflado; la ejecución por `--grep` sí es exacta). Las etiquetas de Playwright van sin `@` (`smoke`).
+- En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
 - Tests unitarios del backend: `npm --prefix backend test` (`node:test`). Las pruebas E2E se hacen con scripts temporales contra el backend en un puerto de prueba y un `QUALNEXA_DATA_DIR` temporal.
@@ -123,8 +125,17 @@ Objetivo: Project → Execute → RUNNING → logs → resultado → persistenci
 | 2026-12-06 | Selección Cucumber/Serenity con `cucumber.features`; si un framework no puede aplicar la selección, el plan queda `BLOCKED` (o `WARNING` con Custom Command) en vez de ejecutar todo. Entorno de Serenity con `-Denvironment`. |
 | 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto `mtimeMs:size` previa), no por ventana de tiempo. |
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
+| 2026-12-06 | Playwright y Pytest: Qualnexa pide JUnit XML en `<dataDir>/reports/<jobId>` (Playwright `--reporter=list,junit,html` + `PLAYWRIGHT_JUNIT_OUTPUT_FILE`; Pytest `python -m pytest --junitxml`, intérprete de `.venv`/`venv` o `python3`) sin tocar la config del proyecto. El entorno llega como `QUALNEXA_ENVIRONMENT` y, en Playwright, como `--project` solo si coincide con un project de la config. |
 
 ## 9. Bitácora (versionada)
+
+### 0.7.0 — 2026-12-06
+- Ejecución real de Playwright y Pytest (roadmap paso 6): receta Pytest (`python -m pytest`, node ids, `-m` para markers) y catálogo Pytest con tests en clases `Test*` y markers de test/clase/módulo como `@etiqueta`.
+- Directorio de reportes por ejecución (`<dataDir>/reports/<jobId>`); Playwright y Pytest escriben ahí su JUnit XML; el parser lo incluye y ahora acepta raíz `<testsuites>` además de `<testsuite>`.
+- `QUALNEXA_ENVIRONMENT` para Playwright/Pytest; `--project` en Playwright solo si el entorno es un project de su config.
+- Proyectos demo versionados en `examples/` (playwright-demo, pytest-demo; dependencias instaladas localmente, no versionadas).
+- 53 tests de backend, 10 de frontend; E2E de demos (19 checks) en verde.
+- Change archivado `2026-12-06-add-pytest-playwright-execution`; specs actualizadas: framework-execution (4 req), execution-lifecycle, project-registry (7 req).
 
 ### 0.6.0 — 2026-12-06
 - `GET /api/executions`: histórico paginado (cursor keyset estable) y filtrable por proyecto y estados; sin logs.

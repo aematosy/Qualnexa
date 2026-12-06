@@ -122,6 +122,12 @@ import {
 } from "./adapters/execution/gradle/gradle-build-command-adapter.js";
 
 import {
+  PythonExecutionRecipeProvider,
+} from "./adapters/execution/python/python-execution-recipe-provider.js";
+import {
+  PythonBuildCommandAdapter,
+} from "./adapters/execution/python/python-build-command-adapter.js";
+import {
   NodeExecutionRecipeProvider,
 } from "./adapters/execution/node/node-execution-recipe-provider.js";
 
@@ -330,12 +336,14 @@ const executionService =
       ),
 
       new NodeExecutionRecipeProvider(),
+      new PythonExecutionRecipeProvider(),
     ],
 
     [
       new MavenBuildCommandAdapter(),
       new GradleBuildCommandAdapter(),
       new NodeBuildCommandAdapter(),
+      new PythonBuildCommandAdapter(),
     ],
 
     new NodeProcessExecutor(),

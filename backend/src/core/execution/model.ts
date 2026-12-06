@@ -149,6 +149,15 @@ export interface BuildInvocation {
   arguments: string[];
 
   testClassFilter?: string[] | undefined;
+
+  /** Extra environment variables for the process (reporters, environment). */
+  environment?: Record<string, string> | undefined;
+}
+
+/** What Qualnexa provides to a recipe besides the project and the plan. */
+export interface InvocationContext {
+  /** Per-execution directory where frameworks may write JUnit XML. */
+  reportsDirectory: string;
 }
 
 export interface ProcessSpecification {

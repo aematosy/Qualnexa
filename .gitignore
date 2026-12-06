@@ -41,3 +41,11 @@ backend/.axet-code/
 
 # Local AI/editor metadata
 frontend/.axet-code/
+
+# Demo projects: dependencies and run output are not versioned
+examples/**/node_modules/
+examples/**/.venv/
+examples/**/test-results/
+examples/**/playwright-report/
+examples/**/.pytest_cache/
+examples/**/__pycache__/
