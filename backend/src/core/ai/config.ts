@@ -69,15 +69,15 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
       provider, model, baseUrl, effort, apiKey,
       ready: hasCredential,
       detail: hasCredential
-        ? (apiKey ? "Using ANTHROPIC_API_KEY." : "Using the Anthropic credentials of this machine.")
-        : "No Anthropic credentials: run `ant auth login` or set ANTHROPIC_API_KEY for the backend, then restart it.",
+        ? (apiKey ? "Using the Anthropic API key." : "Using the Anthropic credentials of this machine.")
+        : "No Anthropic credentials: add the API key in Settings → AI, or run `ant auth login` on the backend machine.",
     };
   }
 
   if (!model) {
     return {
       provider, model, baseUrl, effort, apiKey: undefined, ready: false,
-      detail: `Set QUALNEXA_AI_MODEL to a ${provider === "ollama" ? "local Ollama model (e.g. one listed by `ollama list`)" : "OpenAI model"}.`,
+      detail: `Choose the model in Settings → AI (${provider === "ollama" ? "a local Ollama model, e.g. one listed by `ollama list`" : "an OpenAI model"}).`,
     };
   }
 
@@ -86,7 +86,7 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     return {
       provider, model, baseUrl, effort, apiKey,
       ready: Boolean(apiKey),
-      detail: apiKey ? "Using OPENAI_API_KEY." : "Set OPENAI_API_KEY for the backend, then restart it.",
+      detail: apiKey ? "Using the OpenAI API key." : "Add the OpenAI API key in Settings → AI.",
     };
   }
 

@@ -8,11 +8,11 @@ Recibir en Qualnexa los resultados de pruebas ejecutadas en pipelines externos (
 
 ### Requirement: Tokens de ingesta por proyecto
 
-El sistema SHALL permitir crear, listar y revocar tokens de ingesta asociados a un proyecto. El valor del token MUST mostrarse solo al crearlo y guardarse únicamente como hash; un token revocado o de otro proyecto MUST ser rechazado.
+El sistema SHALL permitir crear, listar y revocar tokens de ingesta asociados a un proyecto; crear y revocar MUST estar reservado a usuarios `ADMIN`. El valor del token MUST mostrarse solo al crearlo y guardarse únicamente como hash; un token revocado o de otro proyecto MUST ser rechazado.
 
 #### Scenario: Crear un token
 
-- **WHEN** se crea un token llamado `github-main` para `playwright-demo`
+- **WHEN** un `ADMIN` crea un token llamado `github-main` para `playwright-demo`
 - **THEN** la respuesta incluye el valor `qnx_…` una única vez y el listado posterior solo muestra su nombre, su prefijo y sus fechas
 
 #### Scenario: Token revocado
@@ -20,9 +20,14 @@ El sistema SHALL permitir crear, listar y revocar tokens de ingesta asociados a 
 - **WHEN** un pipeline publica con un token revocado
 - **THEN** la respuesta es 401 y no se crea ninguna ejecución
 
+#### Scenario: Member sin permiso
+
+- **WHEN** un `MEMBER` intenta crear o revocar un token
+- **THEN** la respuesta es 403 y el token no cambia
+
 ### Requirement: Publicación de resultados
 
-El sistema SHALL aceptar en `POST /api/ingest/v1/executions`, autenticado con un token de ingesta, uno o varios reportes JUnit XML o resultados Allure (`*-result.json`) y sus metadatos (rama, commit, entorno, proveedor de CI, URL del pipeline, número de build, fechas, framework, `externalId`), y SHALL crear una Execution con `trigger` `CI` cuyo resultado normalizado salga de esos reportes.
+El sistema SHALL aceptar en `POST /api/ingest/v1/executions`, autenticado con un token de ingesta, uno o varios reportes JUnit XML, resultados Allure (`*-result.json`), reportes Cucumber JSON o reportes del reporter JSON de Playwright, y sus metadatos (rama, commit, entorno, proveedor de CI, URL del pipeline, número de build, fechas, framework, `externalId`), y SHALL crear una Execution con `trigger` `CI` cuyo resultado normalizado salga de esos reportes.
 
 #### Scenario: JUnit de un pipeline con fallos
 
@@ -33,6 +38,16 @@ El sistema SHALL aceptar en `POST /api/ingest/v1/executions`, autenticado con un
 
 - **WHEN** se publican archivos `*-result.json` de Allure con 3 tests pasados y 1 roto
 - **THEN** la Execution tiene 4 tests, 3 pasados y 1 fallido
+
+#### Scenario: Cucumber JSON
+
+- **WHEN** se publica un `cucumber.json` con 2 features y 4 scenarios, uno con un step fallido y otro con un step sin definir
+- **THEN** la Execution tiene 4 tests, 2 pasados y 2 fallidos, cada test con el nombre del scenario, su feature y su línea, y el fallido muestra el mensaje del step
+
+#### Scenario: Playwright JSON
+
+- **WHEN** se publica el reporte del reporter JSON de Playwright con 6 tests: 4 esperados, 1 inesperado y 1 flaky
+- **THEN** la Execution tiene 6 tests, 1 fallido y 1 flaky, y los tests quedan enlazados con el catálogo por archivo y línea cuando el proyecto lo tiene
 
 #### Scenario: Reportes sin tests
 
@@ -65,3 +80,12 @@ Cuando la publicación pide `analyze=true`, la Execution resultante es `FAILED` 
 
 - **WHEN** se publica un run con fallos y `analyze=true` con la IA configurada
 - **THEN** la respuesta incluye el id del análisis en curso
+
+### Requirement: Reconocimiento de reportes JSON
+
+Los archivos JSON publicados SHALL reconocerse por su contenido (Allure, Cucumber o Playwright); un archivo JSON que no sea de ningún formato reconocido SHALL ignorarse y anotarse en el log de la ejecución.
+
+#### Scenario: JSON desconocido
+
+- **WHEN** junto a un JUnit válido se publica un `package.json`
+- **THEN** la Execution usa el JUnit y su log indica que `package.json` se ignoró por no tener un formato reconocido

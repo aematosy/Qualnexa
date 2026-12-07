@@ -107,6 +107,68 @@ const MIGRATIONS: Migration[] = [
     ON executions (project_id, external_id)
     WHERE external_id IS NOT NULL;
   `,
+
+  // 5: team accounts (users, identities, sessions, one-time tokens) and
+  // instance settings editable from the UI (secrets encrypted).
+  `
+  CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    password_hash TEXT,
+    role TEXT NOT NULL,
+    status TEXT NOT NULL,
+    email_verified_at TEXT,
+    created_at TEXT NOT NULL,
+    last_login_at TEXT
+  );
+
+  CREATE TABLE user_identities (
+    provider TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (provider, subject)
+  );
+
+  CREATE INDEX user_identities_by_user ON user_identities (user_id);
+
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    user_agent TEXT
+  );
+
+  CREATE INDEX sessions_by_user ON sessions (user_id);
+
+  CREATE TABLE auth_tokens (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    email TEXT NOT NULL,
+    user_id TEXT,
+    role TEXT,
+    invited_by TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    cancelled_at TEXT
+  );
+
+  CREATE INDEX auth_tokens_by_email ON auth_tokens (kind, email);
+
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    secret INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT
+  );
+  `,
 ];
 
 let database: DatabaseSync | undefined;

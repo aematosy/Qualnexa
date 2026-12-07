@@ -24,6 +24,10 @@ import {
   runDoctor,
 } from "../environment/doctor-service.js";
 
+import {
+  effectiveEnv,
+} from "../core/settings/settings-store.js";
+
 function maskClientId(
   value: string,
 ): string {
@@ -36,39 +40,40 @@ function maskClientId(
 }
 
 function readAuthProviders() {
+  const env = effectiveEnv();
   return {
     google: {
       enabled: Boolean(
-        process.env.GOOGLE_CLIENT_ID?.trim(),
+        env.GOOGLE_CLIENT_ID?.trim(),
       ),
-      clientIdMasked: process.env.GOOGLE_CLIENT_ID?.trim()
+      clientIdMasked: env.GOOGLE_CLIENT_ID?.trim()
         ? maskClientId(
-            process.env.GOOGLE_CLIENT_ID.trim(),
+            env.GOOGLE_CLIENT_ID.trim(),
           )
         : null,
-      redirectUri: process.env.GOOGLE_REDIRECT_URI?.trim() ?? null,
-      status: process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim()
+      redirectUri: env.GOOGLE_REDIRECT_URI?.trim() ?? null,
+      status: env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()
         ? "Configured"
         : "Not configured",
     },
     github: {
       enabled: Boolean(
-        process.env.GITHUB_CLIENT_ID?.trim(),
+        env.GITHUB_CLIENT_ID?.trim(),
       ),
-      clientIdMasked: process.env.GITHUB_CLIENT_ID?.trim()
+      clientIdMasked: env.GITHUB_CLIENT_ID?.trim()
         ? maskClientId(
-            process.env.GITHUB_CLIENT_ID.trim(),
+            env.GITHUB_CLIENT_ID.trim(),
           )
         : null,
-      redirectUri: process.env.GITHUB_REDIRECT_URI?.trim() ?? null,
-      status: process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+      redirectUri: env.GITHUB_REDIRECT_URI?.trim() ?? null,
+      status: env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim()
         ? "Configured"
         : "Not configured",
     },
     email: {
       provider: "Resend",
-      fromAddress: process.env.EMAIL_FROM?.trim() ?? null,
-      status: process.env.RESEND_API_KEY?.trim() && process.env.EMAIL_FROM?.trim()
+      fromAddress: env.EMAIL_FROM?.trim() ?? null,
+      status: env.RESEND_API_KEY?.trim() && env.EMAIL_FROM?.trim()
         ? "Configured"
         : "Not configured",
     },
@@ -165,26 +170,6 @@ export async function settingsRoutes(
           storageAccess: "AVAILABLE",
           runtimeCheckGeneratedAt: doctor.generatedAt,
         },
-      };
-    },
-  );
-
-  app.post(
-    "/api/settings/integrations/email/test",
-    async (_request, reply) => {
-      const configured = Boolean(
-        process.env.RESEND_API_KEY?.trim() &&
-        process.env.EMAIL_FROM?.trim(),
-      );
-
-      if (!configured) {
-        return reply.code(400).send({
-          message: "Email provider is not configured.",
-        });
-      }
-
-      return {
-        message: "Email provider configuration looks valid. Test delivery is not implemented yet.",
       };
     },
   );

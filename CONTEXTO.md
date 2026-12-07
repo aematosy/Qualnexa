@@ -92,9 +92,11 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 | 2 | **Ingesta CI/CD**: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins / Azure con rama, commit y entorno | ✅ Hecho (1.4.0, change `2026-12-06-add-ci-ingestion`) |
 | 3 | Comparación de entornos y ramas; histórico por test | Pendiente |
 | 4 | Notificaciones Slack / Microsoft Teams / Email (fallos nuevos, inestabilidad, caídas de pass rate, resumen IA) | Pendiente |
-| 5 | Landing pública y cuentas de equipo | Pendiente |
+| 5 | **Cuentas de equipo** (Google/GitHub/email, roles, invitaciones) y **Settings funcional**: ✅ Hecho (1.5.0, change `2026-12-06-add-team-accounts`). Landing pública: pendiente | Parcial |
 
-### Configuración de la IA (backend; nunca en el frontend)
+### Configuración de la IA (Settings → AI provider, o variables del backend)
+
+Un `ADMIN` la cambia desde Settings sin reiniciar; las claves se guardan cifradas. Las variables de entorno siguen funcionando y, si están definidas, mandan sobre Settings (se muestran bloqueadas).
 
 | Variable | Valor |
 |---|---|
@@ -104,7 +106,7 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 | `QUALNEXA_AI_BASE_URL` | Opcional (Ollama: `http://127.0.0.1:11434/v1`) |
 | Credenciales | Claude: `ant auth login` o `ANTHROPIC_API_KEY`. OpenAI: `OPENAI_API_KEY` |
 
-Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14b npm --prefix backend run dev`.
+Ejemplo local sin coste: en Settings → AI provider elegir Ollama y el modelo `qwen3:14b` (o `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14b` en el entorno).
 
 ### Ingesta desde CI/CD
 
@@ -112,11 +114,22 @@ Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14
 2. En el pipeline: descargar `GET /api/ingest/qualnexa-publish.sh` y ejecutarlo con `QUALNEXA_URL`, `QUALNEXA_TOKEN` y los globs de resultados (por defecto `**/*.xml` y `allure-results/*-result.json`). Detecta GitHub/GitLab/Jenkins/Azure (rama, commit, build, URL). Opcionales: `QUALNEXA_ENVIRONMENT`, `QUALNEXA_ANALYZE=true` (triage IA automático si falla), `QUALNEXA_STRICT=true` (falla el pipeline si la ejecución no pasa). Ejemplos en `ci/examples/`.
 3. API: `POST /api/ingest/v1/executions` (Bearer, multipart: `metadata` JSON + archivos `.xml`, `*-result.json`, `.zip` como artifact; máx. 50 MB / 200 archivos). Reintentos con el mismo `externalId` devuelven la ejecución existente (200, `duplicate: true`).
 
-**Aviso de seguridad:** la API de ingesta exige token, pero la interfaz de Qualnexa sigue sin login: quien acceda a la UI puede crear o revocar tokens. Mantenerla en una red de confianza hasta la fase 5 (cuentas de equipo).
+Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-JVM, Serenity, cucumber-js) y el reporter JSON de Playwright; los JSON se reconocen por su contenido. Solo un `ADMIN` crea o revoca tokens.
+
+### Cuentas, acceso y Settings
+
+- **Toda la API exige sesión**, salvo el login/registro (`/api/auth/*`), la ingesta con token y la descarga del script. CORS y las peticiones que cambian datos solo se aceptan desde el origen del frontend (`FRONTEND_URL`, con sus variantes `localhost`/`127.0.0.1`).
+- **Primer arranque:** la primera cuenta que se registra es `ADMIN`. Antes de exponer una instancia nueva definir `QUALNEXA_ADMIN_EMAILS` para que nadie más pueda reclamarla.
+- **Formas de entrar:** email + contraseña (activación por correo), Google y GitHub (solo emails verificados; la URL de callback se copia desde Settings → Sign-in & access y es `<FRONTEND_URL>/api/auth/oauth/<proveedor>/callback`, pasando por el proxy). Abrir Qualnexa en la misma dirección que `FRONTEND_URL` al usar Google/GitHub.
+- **Quién puede crear cuenta:** invitados, dominios de `QUALNEXA_ALLOWED_DOMAINS`, o cualquiera con `QUALNEXA_OPEN_SIGNUP=true`. Los `ADMIN` invitan desde Settings → Team.
+- **Correo:** Resend (`RESEND_API_KEY` + `EMAIL_FROM`, o desde Settings → Email). Sin clave y fuera de producción, los correos quedan en `GET /api/auth/dev-mailbox`; en producción sin clave, registrarse o invitar falla con un mensaje claro.
+- **Secretos de Settings:** cifrados con AES-256-GCM; clave maestra `QUALNEXA_SECRET_KEY` o `<QUALNEXA_DATA_DIR>/secret.key` (600). Hacer copia de esa clave aparte de la base: sin ella hay que volver a introducir los secretos.
+- **E2E:** `e2e/full_e2e.py` crea el primer `ADMIN` en un backend nuevo (contraseña aleatoria, activación por el buzón local); contra un backend existente usar `QUALNEXA_E2E_ADMIN_EMAIL` / `QUALNEXA_E2E_ADMIN_PASSWORD`.
+
 
 ## 6. Limitaciones conocidas
 
-- Usuarios, sesiones y planes de ejecución siguen en memoria (se pierden al reiniciar).
+- Los planes de ejecución siguen en memoria (se pierden al reiniciar). Usuarios y sesiones ya son persistentes; el límite de intentos de login es en memoria (una instancia).
 - Proyectos subidos como zip viven en el `tmpdir` del sistema; tras reiniciar el equipo sus ejecuciones terminan en `ERROR`.
 - Si el backend muere, los procesos de tests lanzados pueden seguir vivos (no se guarda el `pid`).
 - `parameters` del plan se aceptan pero no llegan al comando.
@@ -129,7 +142,8 @@ Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
 - Edición de datos: Excel solo en la primera hoja; tablas de Examples con comentarios entre filas no se editan desde Qualnexa; Examples dinámicos que no sean `read('…csv|xlsx')` solo se muestran.
 - AI Insights: con Ollama local (`qwen3:14b`) cada análisis tarda 2–4 min y los modelos pequeños pueden dar textos menos precisos; con Claude es más rápido y fiable pero tiene coste. Los análisis se guardan y no se repiten solos. Por eso la nota de salud del briefing se calcula en código, no la da el modelo.
-- Ingesta CI: sin login en la UI (ver aviso); las ejecuciones publicadas no se pueden relanzar desde Qualnexa; solo JUnit XML y Allure (otros formatos, p. ej. Cucumber JSON o Playwright JSON, aún no).
+- Ingesta CI: Qualnexa no relanza pipelines ("Re-run in CI" abre el pipeline de origen). Cucumber JSON cuenta los steps `undefined`/`pending` como fallo (modo estricto por defecto de Cucumber).
+- Cuentas: sin 2FA, SSO empresarial (SAML/OIDC genérico) ni permisos por proyecto; dos roles (`ADMIN`, `MEMBER`). Un registro con contraseña sin activar puede reiniciarse con otra contraseña hasta que alguien abra el enlace de activación.
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
@@ -169,8 +183,18 @@ Ejemplo local sin coste: `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14
 | 2026-12-06 | Filas de Examples: una ejecución planificada por fila con la línea de la fila y el id del scenario; los frameworks seleccionan por línea (Karate `feature:16:17`, Cucumber `path:line`). Reportes de framework en el directorio de la ejecución cuando el framework lo permite (Serenity `serenity.outputDirectory`). |
 | 2026-12-06 | IA con proveedor configurable y bucle de agente propio (no Tool Runner ni Managed Agents), para usar Claude, OpenAI u Ollama por igual con herramientas que leen la base local; Claude por SDK oficial con salidas estructuradas y fallback del servidor. Análisis asíncronos y persistidos; nada se simula si no hay proveedor. |
 | 2026-12-06 | Ingesta CI: tokens por proyecto (`qnx_<prefijo>_<secreto>`, solo hash sha256), la publicación crea una Execution normal con `trigger: CI` y los mismos parsers/linkers que las ejecuciones locales; idempotencia por `externalId`; proyectos solo-CI (`ci://<slug>`) que no se ejecutan localmente. |
+| 2026-12-06 | Cuentas: sesiones opacas en SQLite (cookie `qnx_session` httpOnly, solo hash sha256 guardado, caducidad deslizante) en vez de JWT, para poder revocarlas; OAuth iniciado en el backend con `state` en cookie; un hook global con lista blanca protege toda la API (una ruta nueva queda protegida por defecto); CSRF por `SameSite=Lax` + comprobación de `Origin`. |
+| 2026-12-06 | Configuración editable desde Settings guardada en la tabla `settings` (secretos AES-256-GCM, clave maestra fuera de la base) y leída en cada uso mediante `effectiveEnv()`: el entorno manda sobre lo guardado y nada requiere reiniciar. URLs con tokens de un solo uso se redactan en los logs. |
 
 ## 9. Bitácora (versionada)
+
+### 1.5.0 — 2026-12-06
+- **Cuentas de equipo y API protegida:** toda la API exige sesión (salvo auth, ingesta con token y el script). Usuarios, identidades, sesiones y tokens de un solo uso persistentes (migración 5). Login con email + contraseña (activación por correo), Google y GitHub (flujo iniciado en el backend con `state` verificado, solo emails verificados, vínculo por email). Roles `ADMIN`/`MEMBER` (nunca sin admin), invitaciones por correo, restablecer contraseña, perfil propio y cierre de otras sesiones. CORS restringido y rechazo de orígenes ajenos.
+- **Pantalla de inicio de sesión** a pantalla completa (registro, olvido de contraseña, páginas de activación, invitación y restablecimiento); vuelve sola al login si la sesión caduca.
+- **Settings funcional:** Profile & security, Team (miembros, roles, activar/desactivar, invitaciones), AI provider (Claude/OpenAI/Ollama, modelo, claves; "Test connection" real), Email (Resend, "Send test email" real) y Sign-in & access (credenciales de Google/GitHub con URL de callback para copiar, dominios permitidos, registro abierto, duración de sesión). Secretos cifrados y de solo escritura (se ve la pista `…abcd`); los valores del entorno se muestran bloqueados.
+- **Ingesta:** Cucumber JSON y reporter JSON de Playwright (reconocidos por contenido; JSON desconocidos ignorados con aviso en el log); botón **"Re-run in CI"** en el detalle de ejecuciones publicadas.
+- E2E real: 130 comprobaciones OK (sección nueva `accounts` con 29, Playwright JSON real, Cucumber JSON real de Serenity y Karate); UI verificada: registro del primer admin, activación por enlace, IA configurada desde Settings con Ollama (respondió en 37 s), invitación aceptada como member, vista de member sin opciones de admin, "Re-run in CI".
+- 149 tests de backend, 19 de frontend. Change archivado `2026-12-06-add-team-accounts`; nuevas specs `team-accounts` y `workspace-settings`.
 
 ### 1.4.0 — 2026-12-06
 - **Ingesta CI/CD** (fase 2): los pipelines publican sus resultados en Qualnexa y aparecen como ejecuciones con origen CI (proveedor, rama, commit, build, enlace al pipeline) en History, Reports, Dashboard y AI Insights.

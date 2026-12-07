@@ -16,17 +16,13 @@ import {
   Globe,
   History,
   Info,
-  KeyRound,
-  Loader2,
   LockKeyhole,
-  LogIn,
   LogOut,
   Mail,
   Moon,
   Palette,
   Play,
   RefreshCw,
-  Send,
   Server,
   Settings,
   ShieldCheck,
@@ -37,8 +33,9 @@ import {
   TestTube2,
   TriangleAlert,
   User,
+  Users,
+  Bot,
   UserCircle2,
-  UserPlus,
   ArrowRight,
   Download,
 } from "lucide-react";
@@ -76,6 +73,22 @@ import {
 import {
   CiOriginBadge,
 } from "./components/CiOriginBadge";
+
+import type {
+  Session,
+} from "./components/auth/AuthGate";
+
+import {
+  ProfileSettings,
+} from "./components/settings/ProfileSettings";
+
+import {
+  TeamSettings,
+} from "./components/settings/TeamSettings";
+
+import {
+  ConfigSettings,
+} from "./components/settings/ConfigSettings";
 
 import type {
   ExecutionCiOrigin,
@@ -267,10 +280,12 @@ type SettingsSummary = {
   };
 };
 
-type SettingsTab = "GENERAL" | "PROFILE" | "INTEGRATIONS" | "EXECUTION" | "RUNTIMES" | "PROJECT_ACCESS" | "APPEARANCE" | "ABOUT";
+type SettingsTab = "GENERAL" | "PROFILE" | "AI" | "EMAIL" | "SIGN_IN" | "TEAM" | "EXECUTION" | "RUNTIMES" | "PROJECT_ACCESS" | "APPEARANCE" | "ABOUT";
 
-function App() {
+function App({ session }: { session: Session }) {
   const { theme, toggleTheme } = useTheme();
+  const currentUser = session.user;
+  const isAdmin = currentUser.role === "ADMIN";
 
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectManifest[]>([]);
@@ -297,45 +312,7 @@ function App() {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("GENERAL");
-  const [testEmailMessage, setTestEmailMessage] = useState<string | null>(null);
-  const [testEmailLoading, setTestEmailLoading] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"SIGN_IN" | "SIGN_UP">("SIGN_IN");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
-  const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
-  const [sessionLoaded, setSessionLoaded] = useState(false);
-  const [currentUser, setCurrentUser] = useState<null | { name?: string; email: string; verified?: boolean }>(null);
-  const [nameInput, setNameInput] = useState("");
-  const [emailInput, setEmailInput] = useState("");
-  const [passwordInput, setPasswordInput] = useState("");
-  const [confirmPasswordInput, setConfirmPasswordInput] = useState("");
-  const [showVerificationReminder, setShowVerificationReminder] = useState(false);
-  const [oauthConfig, setOAuthConfig] = useState<{ google: { enabled: boolean; clientId: string; redirectUri: string }; github: { enabled: boolean; clientId: string; redirectUri: string } } | null>(null);
-
-  useEffect(() => {
-    const verified = new URLSearchParams(window.location.search).get("verified");
-    if (verified === "true") {
-      setVerificationMessage("Email verificado correctamente.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadOAuthConfig();
-  }, []);
-
-  async function loadOAuthConfig() {
-    try {
-      const response = await fetch("/api/auth/oauth-config");
-      if (response.ok) {
-        const config = await response.json() as typeof oauthConfig;
-        setOAuthConfig(config);
-      }
-    } catch {
-      // OAuth config loading failed, disable OAuth
-    }
-  }
 
   async function executeCurrentPlan() {
     if (!executionPlan) {
@@ -383,7 +360,6 @@ function App() {
   }
 
   useEffect(() => {
-    void loadSession();
     void loadProjects();
     void loadDoctorReport();
     void loadExecutionJobs();
@@ -425,26 +401,6 @@ function App() {
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, [jobHistory, projects]);
-
-  async function loadSession() {
-    try {
-      const response = await fetch("/api/auth/me", {
-        credentials: "include",
-      });
-
-      if (!response.ok) {
-        setCurrentUser(null);
-        return;
-      }
-
-      const data = await response.json() as { user?: { name?: string; email: string; verified?: boolean } };
-      setCurrentUser(data.user ?? null);
-    } catch {
-      setCurrentUser(null);
-    } finally {
-      setSessionLoaded(true);
-    }
-  }
 
   async function loadProjects() {
     setLoadingProjects(true);
@@ -628,168 +584,9 @@ function App() {
     setActiveSection("REPORT_DETAIL");
   }
 
-  async function sendTestEmail() {
-    setTestEmailLoading(true);
-    setTestEmailMessage(null);
-
-    try {
-      const response = await fetch("/api/settings/integrations/email/test", {
-        method: "POST",
-        credentials: "include",
-      });
-
-      const body = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(body.message ?? "Unable to validate email provider.");
-      }
-
-      setTestEmailMessage(body.message ?? "Email provider looks valid.");
-    } catch (error) {
-      setTestEmailMessage(
-        error instanceof Error
-          ? error.message
-          : "Unable to validate email provider.",
-      );
-    } finally {
-      setTestEmailLoading(false);
-    }
-  }
-
-  async function handleAuth() {
-    setAuthError(null);
-    setAuthSuccess(null);
-
-    if (authMode === "SIGN_UP" && passwordInput !== confirmPasswordInput) {
-      setAuthError("Passwords do not match.");
-      return;
-    }
-
-    if (!isValidEmail(emailInput)) {
-      setAuthError("Enter a valid email address.");
-      return;
-    }
-
-    setAuthLoading(true);
-    try {
-      const response = await fetch(
-        authMode === "SIGN_UP" ? "/api/auth/register" : "/api/auth/login",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          credentials: "include",
-          body: JSON.stringify({
-            name: nameInput.trim(),
-            email: emailInput.trim(),
-            password: passwordInput,
-          }),
-        },
-      );
-
-      const body = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(body.message ?? "Authentication failed.");
-      }
-
-      if (body.user) {
-        setCurrentUser(body.user as { name?: string; email: string; verified?: boolean });
-      }
-
-      if (body.verificationRequired) {
-        setShowVerificationReminder(true);
-      }
-
-      setAuthSuccess(
-        authMode === "SIGN_UP"
-          ? body.message ?? "Account created. Check your email to activate it."
-          : "Session started successfully.",
-      );
-
-      if (authMode === "SIGN_IN") {
-        setProfileOpen(false);
-      }
-
-      await loadSession();
-      await loadProjects();
-    } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : "Authentication failed.",
-      );
-    } finally {
-      setAuthLoading(false);
-    }
-  }
-
-  async function handleOAuth(provider: "google" | "github") {
-    if (provider === "google") {
-      // Use clientId and redirectUri from config (server provides correct backend URL)
-      const clientId = oauthConfig?.google.clientId || "YOUR_GOOGLE_CLIENT_ID";
-      const redirectUri = oauthConfig?.google.redirectUri || `http://127.0.0.1:8080/api/auth/oauth/google/callback`;
-      const scope = "openid email profile";
-      const responseType = "code";
-
-      const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        scope,
-        response_type: responseType,
-        state: Math.random().toString(36),
-      }).toString()}`;
-
-      window.location.assign(authUrl);
-    } else if (provider === "github") {
-      const clientId = oauthConfig?.github.clientId || "YOUR_GITHUB_CLIENT_ID";
-      const redirectUri = oauthConfig?.github.redirectUri || `http://127.0.0.1:8080/api/auth/oauth/github/callback`;
-      const scope = "user:email";
-
-      const authUrl = `https://github.com/login/oauth/authorize?${new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        scope,
-        state: Math.random().toString(36),
-      }).toString()}`;
-
-      window.location.assign(authUrl);
-    }
-  }
-
-  function passwordScore(password: string) {
-    let score = 0;
-    if (password.length >= 10) score += 1;
-    if (/[A-Z]/.test(password)) score += 1;
-    if (/[a-z]/.test(password)) score += 1;
-    if (/[0-9]/.test(password)) score += 1;
-    if (/[^A-Za-z0-9]/.test(password)) score += 1;
-    return score;
-  }
-
-  const passwordStrength = passwordScore(passwordInput);
-  const passwordChecks = [
-    { label: "10+ characters", ok: passwordInput.length >= 10 },
-    { label: "Uppercase letter", ok: /[A-Z]/.test(passwordInput) },
-    { label: "Lowercase letter", ok: /[a-z]/.test(passwordInput) },
-    { label: "Number", ok: /[0-9]/.test(passwordInput) },
-    { label: "Special character", ok: /[^A-Za-z0-9]/.test(passwordInput) },
-  ];
-
   async function handleLogout() {
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
-
-      setCurrentUser(null);
-      setProfileOpen(false);
-      await loadProjects();
-    } catch {
-      setAuthError("Unable to sign out.");
-    }
+    setProfileOpen(false);
+    await session.signOut();
   }
 
   async function handleAddProject(request: AddProjectRequest) {
@@ -1091,6 +888,7 @@ function App() {
       return (
         <IntegrationsView
           projects={projects}
+          canManageTokens={isAdmin}
           onProjectCreated={(project) => setProjects((current) => [...current.filter((item) => item.id !== project.id), project])}
           onOpenReport={(jobId) => {
             void loadExecutionJobs({ silent: true });
@@ -1155,16 +953,13 @@ function App() {
     if (activeSection === "SETTINGS") {
       return (
         <SettingsSection
-          currentUser={currentUser}
+          session={session}
           loading={settingsLoading}
           error={settingsError}
           settings={settingsSummary}
           selectedTab={settingsTab}
-          testEmailLoading={testEmailLoading}
-          testEmailMessage={testEmailMessage}
           theme={theme}
           onRefresh={() => void loadSettingsSummary()}
-          onSendTestEmail={() => void sendTestEmail()}
           onSelectTab={setSettingsTab}
           onToggleTheme={toggleTheme}
           onLogout={() => void handleLogout()}
@@ -1265,12 +1060,12 @@ function App() {
                   className="flex items-center gap-3 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--fill-quinary)]"
                 >
                   <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] text-[13px] font-semibold text-white shadow-[0_2px_6px_rgba(10,132,255,0.35)]">
-                    {currentUser?.name?.slice(0, 2).toUpperCase() ?? "AE"}
+                    {userInitials(currentUser.name)}
                   </div>
 
                   <div className="hidden md:block">
-                    <div className="text-[13px] font-medium">{currentUser?.name ?? "Profile"}</div>
-                    <div className="text-[11px] text-[var(--text-quaternary)]">{currentUser?.email ?? "Sign in or create account"}</div>
+                    <div className="text-[13px] font-medium">{currentUser.name}</div>
+                    <div className="text-[11px] text-[var(--text-quaternary)]">{isAdmin ? "Administrator" : "Member"} · {currentUser.email}</div>
                   </div>
 
                   <ChevronDown size={15} className="text-[var(--text-quaternary)]" />
@@ -1289,96 +1084,33 @@ function App() {
       {profileOpen && (
         <div className="fixed inset-0 z-40 flex items-start justify-end bg-[var(--overlay-backdrop)] px-4 py-4 backdrop-blur-sm" onClick={() => setProfileOpen(false)}>
           <div
-            className="mt-12 w-full max-w-[360px] overflow-hidden rounded-[22px] border border-[var(--hairline-strong)] bg-[var(--surface)] shadow-[0_16px_40px_rgba(0,0,0,0.18)]"
+            className="mt-12 w-full max-w-[340px] overflow-hidden rounded-[22px] border border-[var(--hairline-strong)] bg-[var(--surface)] shadow-[0_16px_40px_rgba(0,0,0,0.18)]"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="border-b border-[var(--hairline)] px-5 py-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="text-[14px] font-semibold tracking-tight">{currentUser?.name ?? "Profile"}</div>
-                  <div className="mt-0.5 text-[12px] text-[var(--text-quaternary)]">{currentUser?.email ?? "Access your account"}</div>
-                </div>
-                <div className="rounded-full bg-[var(--fill-tertiary)] px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-secondary)]">{currentUser ? (currentUser.verified ? "Verified" : "Pending") : "Guest"}</div>
+            <div className="flex items-center gap-3 border-b border-[var(--hairline)] px-5 py-4">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] text-[14px] font-semibold text-white">{userInitials(currentUser.name)}</div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[14px] font-semibold tracking-tight">{currentUser.name}</div>
+                <div className="truncate text-[12px] text-[var(--text-quaternary)]">{currentUser.email}</div>
               </div>
+              <span className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold ${isAdmin ? "bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>{isAdmin ? "Admin" : "Member"}</span>
             </div>
-
-            {!sessionLoaded && <div className="px-5 py-4 text-[12.5px] text-[var(--text-quaternary)]"><Loader2 size={15} className="mr-2 inline animate-spin" />Loading session...</div>}
-
-            {!currentUser ? (
-              <div className="max-h-[calc(100vh-12rem)] overflow-y-auto px-5 py-4">
-                <div className="grid grid-cols-2 gap-1 rounded-[14px] border border-[var(--hairline)] bg-[var(--fill-quinary)] p-1">
-                  <button type="button" onClick={() => setAuthMode("SIGN_IN")} className={`rounded-[10px] px-3 py-2 text-[12px] font-medium transition ${authMode === "SIGN_IN" ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-sm" : "text-[var(--text-quaternary)]"}`}>Iniciar sesión</button>
-                  <button type="button" onClick={() => setAuthMode("SIGN_UP")} className={`rounded-[10px] px-3 py-2 text-[12px] font-medium transition ${authMode === "SIGN_UP" ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-sm" : "text-[var(--text-quaternary)]"}`}>Crear cuenta</button>
-                </div>
-
-                <div className="space-y-3">
-                  {authMode === "SIGN_UP" && (
-                    <InputField label="Nombre" value={nameInput} onChange={setNameInput} placeholder="Tu nombre" />
-                  )}
-                  <InputField label="Correo" value={emailInput} onChange={setEmailInput} placeholder="correo@empresa.com" type="email" icon={<Mail size={14} />} />
-                  {emailInput.length > 0 && !isValidEmail(emailInput) && <div className="text-[11.5px] text-[#ff3b30]">Enter a valid email address.</div>}
-                  <InputField label="Contraseña" value={passwordInput} onChange={setPasswordInput} placeholder="••••••••" type="password" icon={<KeyRound size={14} />} />
-                  {authMode === "SIGN_UP" && <InputField label="Confirmar contraseña" value={confirmPasswordInput} onChange={setConfirmPasswordInput} placeholder="••••••••" type="password" icon={<ShieldCheck size={14} />} />}
-                </div>
-
-                {authMode === "SIGN_UP" && (
-                  <div className="rounded-[14px] border border-[var(--hairline)] bg-[var(--fill-quinary)] p-3">
-                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)]">Password strength</div>
-                    <div className="mb-2 h-2 overflow-hidden rounded-full bg-[var(--fill-tertiary)]">
-                      <div className={`h-full rounded-full transition-all ${passwordStrength >= 5 ? "bg-[#34c759]" : passwordStrength >= 3 ? "bg-[#ff9500]" : "bg-[#ff3b30]"}`} style={{ width: `${Math.min(100, passwordStrength * 20)}%` }} />
-                    </div>
-                    <div className="grid gap-1.5 text-[11.5px] text-[var(--text-secondary)]">
-                      {passwordChecks.map((check) => (
-                        <div key={check.label} className={`flex items-center gap-2 ${check.ok ? "text-[#34c759]" : "text-[var(--text-quaternary)]"}`}>
-                          <CheckCircle2 size={13} />
-                          {check.label}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {showVerificationReminder && authMode === "SIGN_UP" && (
-                  <div className="rounded-[14px] border border-[#ff9500]/20 bg-[#ff9500]/10 px-3 py-2.5 text-[12px] text-[var(--badge-orange-text)]">We sent a verification link to your inbox. Activate your account to finish setup.</div>
-                )}
-                {authError && <div className="rounded-[14px] border border-[#ff3b30]/20 bg-[#ff3b30]/8 px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]">{authError}</div>}
-                {authSuccess && <div className="rounded-[14px] border border-[#34c759]/20 bg-[#34c759]/8 px-4 py-3 text-[12.5px] text-[var(--badge-green-text)]">{authSuccess}</div>}
-                {verificationMessage && <div className="rounded-[14px] border border-[#34c759]/20 bg-[#34c759]/8 px-4 py-3 text-[12.5px] text-[var(--badge-green-text)]">{verificationMessage}</div>}
-
-                <div className="pt-1">
-                  <button type="button" onClick={handleAuth} disabled={authLoading} className="flex w-full items-center justify-center gap-2 rounded-[12px] bg-[#0a84ff] px-4 py-2.5 text-[12.5px] font-semibold text-white transition hover:bg-[#0074e8] disabled:cursor-not-allowed disabled:opacity-60">
-                    {authLoading ? <Loader2 size={15} className="animate-spin" /> : authMode === "SIGN_UP" ? <UserPlus size={15} /> : <LogIn size={15} />}
-                    {authMode === "SIGN_UP" ? "Crear cuenta" : "Iniciar sesión"}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => handleOAuth("google")} className="flex items-center justify-center gap-2 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--fill-quinary)] px-3 py-2 text-[12px] font-medium">
-                    <Sparkles size={14} /> Google
-                  </button>
-                  <button type="button" onClick={() => handleOAuth("github")} className="flex items-center justify-center gap-2 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--fill-quinary)] px-3 py-2 text-[12px] font-medium">
-                    <Sparkles size={14} /> GitHub
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-5 flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto px-5 pb-5">
-                <div className="rounded-[16px] border border-[var(--hairline)] bg-[var(--fill-quinary)] p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] text-white"><UserCircle2 size={22} /></div>
-                    <div>
-                      <div className="text-[14px] font-semibold">{currentUser.name ?? "Account"}</div>
-                      <div className="text-[12px] text-[var(--text-quaternary)]">{currentUser.email}</div>
-                    </div>
-                  </div>
-                  {!currentUser.verified && <div className="mt-3 rounded-[12px] border border-[#ff9500]/20 bg-[#ff9500]/10 px-3 py-2 text-[12px] text-[var(--badge-orange-text)]">Please confirm your email to fully activate the account.</div>}
-                </div>
-
-                <button type="button" onClick={handleLogout} className="flex w-full items-center justify-center gap-2 rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--fill-quinary)] px-4 py-3 text-[13px] font-semibold text-[var(--text-primary)]">
-                  <LogOut size={16} /> Sign out
+            <div className="space-y-1 p-2">
+              {[
+                { tab: "PROFILE" as SettingsTab, label: "Account & security", icon: <UserCircle2 size={16} /> },
+                ...(isAdmin ? [
+                  { tab: "TEAM" as SettingsTab, label: "Team & invitations", icon: <Users size={16} /> },
+                  { tab: "AI" as SettingsTab, label: "AI provider", icon: <Bot size={16} /> },
+                ] : []),
+              ].map((item) => (
+                <button key={item.tab} type="button" onClick={() => { setSettingsTab(item.tab); setActiveSection("SETTINGS"); setProfileOpen(false); }} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[13px] text-[var(--text-secondary)] transition hover:bg-[var(--fill-quinary)] hover:text-[var(--text-primary)]">
+                  {item.icon}{item.label}
                 </button>
-              </div>
-            )}
+              ))}
+              <button type="button" onClick={() => void handleLogout()} className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--badge-red-text)] transition hover:bg-[var(--danger-soft-surface)]">
+                <LogOut size={16} />Sign out
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1417,17 +1149,33 @@ function ThemeToggle() {
   );
 }
 
-function SettingsSection({ currentUser, loading, error, settings, selectedTab, testEmailLoading, testEmailMessage, theme, onRefresh, onSendTestEmail, onSelectTab, onToggleTheme, onLogout }: { currentUser: { name?: string; email: string; verified?: boolean } | null; loading: boolean; error: string | null; settings: SettingsSummary | null; selectedTab: SettingsTab; testEmailLoading: boolean; testEmailMessage: string | null; theme: "light" | "dark"; onRefresh: () => void; onSendTestEmail: () => void; onSelectTab: (tab: SettingsTab) => void; onToggleTheme: () => void; onLogout: () => void }) {
-  const tabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
-    { id: "GENERAL", label: "General", icon: <Globe size={16} /> },
-    { id: "PROFILE", label: "Profile", icon: <User size={16} /> },
-    { id: "INTEGRATIONS", label: "Integrations", icon: <Sparkles size={16} /> },
-    { id: "EXECUTION", label: "Execution", icon: <Play size={16} /> },
-    { id: "RUNTIMES", label: "Runtimes & Tooling", icon: <Server size={16} /> },
-    { id: "PROJECT_ACCESS", label: "Project Access", icon: <LockKeyhole size={16} /> },
-    { id: "APPEARANCE", label: "Appearance", icon: <Palette size={16} /> },
-    { id: "ABOUT", label: "About", icon: <Info size={16} /> },
+function SettingsSection({ session, loading, error, settings, selectedTab, theme, onRefresh, onSelectTab, onToggleTheme, onLogout }: { session: Session; loading: boolean; error: string | null; settings: SettingsSummary | null; selectedTab: SettingsTab; theme: "light" | "dark"; onRefresh: () => void; onSelectTab: (tab: SettingsTab) => void; onToggleTheme: () => void; onLogout: () => void }) {
+  const admin = session.user.role === "ADMIN";
+  const groups: Array<{ title: string; tabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> }> = [
+    { title: "Account", tabs: [{ id: "PROFILE", label: "Profile & security", icon: <User size={16} /> }] },
+    ...(admin ? [{
+      title: "Workspace · admin",
+      tabs: [
+        { id: "TEAM" as SettingsTab, label: "Team", icon: <Users size={16} /> },
+        { id: "AI" as SettingsTab, label: "AI provider", icon: <Bot size={16} /> },
+        { id: "EMAIL" as SettingsTab, label: "Email", icon: <Mail size={16} /> },
+        { id: "SIGN_IN" as SettingsTab, label: "Sign-in & access", icon: <ShieldCheck size={16} /> },
+      ],
+    }] : []),
+    {
+      title: "Environment",
+      tabs: [
+        { id: "GENERAL", label: "General", icon: <Globe size={16} /> },
+        { id: "EXECUTION", label: "Execution", icon: <Play size={16} /> },
+        { id: "RUNTIMES", label: "Runtimes & Tooling", icon: <Server size={16} /> },
+        { id: "PROJECT_ACCESS", label: "Project Access", icon: <LockKeyhole size={16} /> },
+        { id: "APPEARANCE", label: "Appearance", icon: <Palette size={16} /> },
+        { id: "ABOUT", label: "About", icon: <Info size={16} /> },
+      ],
+    },
   ];
+  const tab = !admin && ["TEAM", "AI", "EMAIL", "SIGN_IN"].includes(selectedTab) ? "PROFILE" : selectedTab;
+  const functional = tab === "PROFILE" || tab === "TEAM" || tab === "AI" || tab === "EMAIL" || tab === "SIGN_IN";
 
   return (
     <>
@@ -1446,21 +1194,29 @@ function SettingsSection({ currentUser, loading, error, settings, selectedTab, t
 
       <section className="grid gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="glass-panel rounded-[24px] border border-[var(--hairline)] p-4 shadow-[0_12px_28px_rgba(0,0,0,0.06)]">
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)]">Settings</div>
-          <div className="space-y-1.5">
-            {tabs.map((tab) => (
-              <button key={tab.id} type="button" onClick={() => onSelectTab(tab.id)} className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left text-[13px] transition ${selectedTab === tab.id ? "bg-[var(--accent-soft-surface)] text-[var(--accent-strong)] shadow-[inset_0_0_0_1px_var(--accent-soft-border)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-quinary)] hover:text-[var(--text-primary)]"}`}>
-                {tab.icon}
-                <span className="flex-1">{tab.label}</span>
-              </button>
-            ))}
-          </div>
+          {groups.map((group) => (
+            <div key={group.title} className="mb-4 last:mb-0">
+              <div className="mb-2 px-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)]">{group.title}</div>
+              <div className="space-y-1">
+                {group.tabs.map((item) => (
+                  <button key={item.id} type="button" onClick={() => onSelectTab(item.id)} className={`flex w-full items-center gap-3 rounded-[14px] px-3 py-2.5 text-left text-[13px] transition ${tab === item.id ? "bg-[var(--accent-soft-surface)] text-[var(--accent-strong)] shadow-[inset_0_0_0_1px_var(--accent-soft-border)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-quinary)] hover:text-[var(--text-primary)]"}`}>
+                    {item.icon}
+                    <span className="flex-1">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </aside>
 
         <div className="glass-panel rounded-[24px] border border-[var(--hairline)] p-6 shadow-[0_12px_28px_rgba(0,0,0,0.06)]">
-          {loading || !settings ? (
+          {functional ? (
+            tab === "PROFILE" ? <ProfileSettings user={session.user} onUserChange={session.setUser} onSignOut={onLogout} />
+              : tab === "TEAM" ? <TeamSettings currentUser={session.user} />
+                : <ConfigSettings section={tab === "AI" ? "ai" : tab === "EMAIL" ? "email" : "signin"} currentEmail={session.user.email} />
+          ) : loading || !settings ? (
             <div className="py-10 text-center text-[13px] text-[var(--text-quaternary)]">Loading settings...</div>
-          ) : selectedTab === "GENERAL" ? (
+          ) : tab === "GENERAL" ? (
             <SettingsGrid title="Workspace" description="Global workspace metadata and connectivity.">
               <SettingsField label="Workspace name" value={settings.general.workspaceName} />
               <SettingsField label="Description" value={settings.general.description} />
@@ -1472,36 +1228,7 @@ function SettingsSection({ currentUser, loading, error, settings, selectedTab, t
               <SettingsField label="Backend status" value={settings.general.backendStatus} tone="success" />
               <SettingsField label="Qualnexa version" value={settings.general.version} />
             </SettingsGrid>
-          ) : selectedTab === "PROFILE" ? (
-            <SettingsGrid title="Profile" description="Authenticated user and security-related profile information.">
-              <SettingsField label="Name" value={currentUser?.name ?? "Guest"} />
-              <SettingsField label="Email" value={currentUser?.email ?? "Not signed in"} />
-              <SettingsField label="Verification" value={currentUser?.verified ? "Verified" : "Pending"} tone={currentUser?.verified ? "success" : "warning"} />
-              <SettingsField label="Authentication method" value={currentUser ? "Session cookie" : "Anonymous"} />
-              <SettingsField label="Session duration" value={`${settings.profile.sessionDurationMinutes} minutes`} />
-              <SettingsField label="Email verification required" value={settings.profile.emailVerificationRequired ? "Yes" : "No"} />
-              <div className="md:col-span-2 pt-2">
-                <button type="button" onClick={onLogout} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-2.5 text-[13px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">Log out</button>
-              </div>
-            </SettingsGrid>
-          ) : selectedTab === "INTEGRATIONS" ? (
-            <SettingsGrid title="Integrations" description="OAuth and email providers configured for this workspace.">
-              <SettingsField label="Google OAuth" value={settings.integrations.google.status} tone={settings.integrations.google.enabled ? "success" : "neutral"} />
-              <SettingsField label="Google Client ID" value={settings.integrations.google.clientIdMasked ?? "Not configured"} />
-              <SettingsField label="Google Redirect URI" value={settings.integrations.google.redirectUri ?? "Not configured"} />
-              <SettingsField label="GitHub OAuth" value={settings.integrations.github.status} tone={settings.integrations.github.enabled ? "success" : "neutral"} />
-              <SettingsField label="GitHub Client ID" value={settings.integrations.github.clientIdMasked ?? "Not configured"} />
-              <SettingsField label="GitHub Callback URL" value={settings.integrations.github.redirectUri ?? "Not configured"} />
-              <SettingsField label="Email Provider" value={`${settings.integrations.email.provider} · ${settings.integrations.email.status}`} tone={settings.integrations.email.status === "Configured" ? "success" : "neutral"} />
-              <SettingsField label="From address" value={settings.integrations.email.fromAddress ?? "Not configured"} />
-              <div className="md:col-span-2 flex flex-wrap items-center gap-3 pt-2">
-                <button type="button" onClick={onSendTestEmail} disabled={testEmailLoading} className="rounded-full bg-[var(--accent-strong)] px-4 py-2.5 text-[13px] font-semibold text-white transition hover:bg-[var(--accent-strong-hover)] disabled:cursor-not-allowed disabled:opacity-60">
-                  <Send size={14} className="mr-2 inline" />{testEmailLoading ? "Checking..." : "Test email"}
-                </button>
-                {testEmailMessage && <div className="text-[12.5px] text-[var(--text-quaternary)]">{testEmailMessage}</div>}
-              </div>
-            </SettingsGrid>
-          ) : selectedTab === "EXECUTION" ? (
+          ) : tab === "EXECUTION" ? (
             <SettingsGrid title="Execution defaults" description="Workspace-wide execution defaults that remain framework-agnostic.">
               <SettingsField label="Default timeout" value={`${settings.execution.defaultTimeoutMinutes} minutes`} />
               <SettingsField label="Kill grace period" value={`${settings.execution.processKillGracePeriodSeconds} seconds`} />
@@ -1511,7 +1238,7 @@ function SettingsSection({ currentUser, loading, error, settings, selectedTab, t
               <SettingsField label="Max retries" value={String(settings.execution.retryPolicy.maxRetries)} />
               <SettingsField label="Retry technical failures only" value={settings.execution.retryPolicy.onlyTechnicalFailures ? "Yes" : "No"} />
             </SettingsGrid>
-          ) : selectedTab === "RUNTIMES" ? (
+          ) : tab === "RUNTIMES" ? (
             <SettingsGrid title="Runtimes & Tooling" description="Detected tools available on the machine where Qualnexa runs.">
               {settings.runtimes.tools.map((tool) => (
                 <SettingsField key={tool.id} label={tool.displayName} value={tool.found ? tool.version ?? "Available" : "Not found"} tone={tool.found ? "success" : "warning"} />
@@ -1521,7 +1248,7 @@ function SettingsSection({ currentUser, loading, error, settings, selectedTab, t
                 <button type="button" onClick={onRefresh} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-2.5 text-[13px] font-medium transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">Run environment check</button>
               </div>
             </SettingsGrid>
-          ) : selectedTab === "PROJECT_ACCESS" ? (
+          ) : tab === "PROJECT_ACCESS" ? (
             <SettingsGrid title="Project Access" description="Allowed host directories that Qualnexa can browse and inspect.">
               <div className="md:col-span-2">
                 {settings.projectAccess.unrestricted ? (
@@ -1538,7 +1265,7 @@ function SettingsSection({ currentUser, loading, error, settings, selectedTab, t
                 )}
               </div>
             </SettingsGrid>
-          ) : selectedTab === "APPEARANCE" ? (
+          ) : tab === "APPEARANCE" ? (
             <SettingsGrid title="Appearance" description="Visual preferences for the Qualnexa interface.">
               <SettingsField label="Current theme" value={theme} />
               <SettingsField label="Supported modes" value={settings.appearance.supportedModes.join(", ")} />
@@ -1981,6 +1708,12 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject, on
           <span>Run #{job.id.slice(0, 8)}</span>
         </div>
         {job.ci && <CiOriginBadge ci={job.ci} />}
+        {job.ci?.pipelineUrl && /^https?:\/\//.test(job.ci.pipelineUrl) && (
+          <a href={job.ci.pipelineUrl} target="_blank" rel="noopener noreferrer" title="Opens the pipeline that published this run, to run it again there" className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3.5 py-1.5 text-[12px] font-semibold transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]">
+            <RefreshCw size={13} />
+            Re-run in CI
+          </a>
+        )}
         {(job.status === "FAILED" || job.status === "ERROR" || job.status === "TIMEOUT") && (
           <button type="button" onClick={() => onAnalyzeWithAi(job.id)} className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-strong)] px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,0.25)] transition hover:bg-[var(--accent-strong-hover)]">
             <Sparkles size={13} />
@@ -2306,20 +2039,8 @@ function ExternalActionIcon() {
   return <ArrowRight size={13} />;
 }
 
-function isValidEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
-}
-
-function InputField({ label, value, onChange, placeholder, type = "text", icon }: { label: string; value: string; onChange: (value: string) => void; placeholder: string; type?: string; icon?: React.ReactNode }) {
-  return (
-    <label className="block">
-      <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-secondary)]">
-        {icon}
-        {label}
-      </div>
-      <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} className="w-full rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] outline-none transition focus:border-[var(--accent-strong)] focus:ring-2 focus:ring-[var(--accent-soft-border)]" />
-    </label>
-  );
+function userInitials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 }
 
 function ProjectRow({ project, onPrepareExecution, onSelectProject }: { project: ProjectManifest; onPrepareExecution: (projectId: string, selection: ExecutionSelection) => void; onSelectProject: (projectId: string) => void }) {

@@ -2,7 +2,12 @@
 
 Usage:
   python3 -I e2e/full_e2e.py <base_url> [section,...]
-Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, read
+Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, accounts, read
+
+The API needs a session. On a new backend the script creates the first
+(ADMIN) account and activates it through the local dev mailbox, with a
+random password; on an existing one set QUALNEXA_E2E_ADMIN_EMAIL and
+QUALNEXA_E2E_ADMIN_PASSWORD.
 
 Projects (override with environment variables):
   QUALNEXA_E2E_KARATE    Karate_v2_demo checkout
@@ -12,11 +17,15 @@ The Playwright and Pytest demos come from this repository's examples/.
 Use a throwaway backend (PORT and QUALNEXA_DATA_DIR): the run registers projects,
 changes their execution preferences and leaves executions behind.
 """
+import http.cookiejar
 import json
 import os
+import re
+import secrets
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = sys.argv[1]
@@ -39,20 +48,62 @@ def check(name, condition, detail=""):
     return condition
 
 
-def call(method, path, body=None):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def new_client():
+    """A browser-like client with its own cookie jar (its own session)."""
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
+
+
+ADMIN = new_client()
+
+
+def call(method, path, body=None, client=None, headers=None):
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(BASE + path, data=data, method=method,
-                                     headers={"Content-Type": "application/json"} if data else {})
+                                     headers={**({"Content-Type": "application/json"} if data else {}), **(headers or {})})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with (client or ADMIN).open(request, timeout=60) as response:
             raw = response.read()
             return response.status, (json.loads(raw) if raw and raw[:1] in b"[{" else raw)
     except urllib.error.HTTPError as error:
         raw = error.read()
+        if 300 <= error.code < 400:
+            return error.code, error.headers.get("Location")
         try:
             return error.code, json.loads(raw or b"null")
         except ValueError:
             return error.code, raw
+
+
+def mailbox_token(to, page):
+    """Token of the latest dev-mailbox email sent to `to` for `page` (verify, invite, reset)."""
+    _, mails = call("GET", "/api/auth/dev-mailbox", client=new_client())
+    for mail in mails if isinstance(mails, list) else []:
+        if mail["to"] == to and f"/#/auth/{page}?token=" in mail["text"]:
+            return urllib.parse.unquote(re.search(r"token=([^\s\"&]+)", mail["text"]).group(1))
+    return None
+
+
+def sign_in():
+    """Signs the ADMIN client in; on a new backend creates the first account."""
+    email = os.environ.get("QUALNEXA_E2E_ADMIN_EMAIL", "e2e-admin@qualnexa.test")
+    password = os.environ.get("QUALNEXA_E2E_ADMIN_PASSWORD")
+    _, providers = call("GET", "/api/auth/providers")
+    if providers.get("firstAccount"):
+        password = password or secrets.token_urlsafe(18)
+        status, created = call("POST", "/api/auth/register", {"name": "E2E Admin", "email": email, "password": password})
+        check(f"first account created (HTTP {status})", status == 201, created)
+        status, verified = call("POST", "/api/auth/verify-email", {"token": mailbox_token(email, "verify")})
+        check("first account activated from the dev mailbox and is ADMIN", status == 200 and verified["user"]["role"] == "ADMIN", verified)
+    else:
+        status, signed = call("POST", "/api/auth/login", {"email": email, "password": password or ""})
+        if not check("signed in as the E2E admin", status == 200, signed):
+            print("Set QUALNEXA_E2E_ADMIN_EMAIL / QUALNEXA_E2E_ADMIN_PASSWORD for this backend.")
+            sys.exit(1)
 
 
 def plan(project, selection, environment=None):
@@ -116,7 +167,9 @@ def register(name, location):
     return project
 
 
-# --- Registration and catalogs --------------------------------------------
+# --- Session and registration ----------------------------------------------
+print("== session", flush=True)
+sign_in()
 section("register")
 karate = register("Karate_v2_demo", KARATE)
 serenity = register("serenity-screenplay", SERENITY)
@@ -219,7 +272,6 @@ if section("pytest"):
 if section("explorer"):
     import io
     import re
-    import urllib.parse
     import zipfile
 
     kid = projects["Karate_v2_demo"]["id"]
@@ -437,6 +489,44 @@ if section("ingest"):
     _, job = call("GET", f"/api/executions/jobs/{outcome.get('executionId')}")
     check("Jenkins branch without origin/ prefix", job.get("ci", {}).get("branch") == "release/2.0", job.get("ci"))
 
+    # Playwright JSON reporter (real run) and Cucumber JSON (real Serenity / Karate reports).
+    os.makedirs(os.path.join(work, "pw-json"))
+    subprocess.run(["npx", "playwright", "test", "--reporter=json"], cwd=f"{EXAMPLES}/playwright-demo",
+                   env={**os.environ, "PLAYWRIGHT_JSON_OUTPUT_NAME": os.path.join(work, "pw-json", "results.json")}, capture_output=True, timeout=300)
+    with open(os.path.join(work, "pw-json", "package.json"), "w") as handle:
+        handle.write('{"name": "not-a-report"}')
+    pj_token = token_for(pw["id"], "github-json")
+    code, outcome = publish(pj_token["token"], {**github, "GITHUB_RUN_ID": "9002", "QUALNEXA_ANALYZE": ""}, ["pw-json/*.json"])
+    check("Playwright JSON reporter published -> FAILED 5/4/1", code == 0 and isinstance(outcome, dict) and outcome.get("status") == "FAILED"
+          and outcome["tests"]["total"] == 5 and outcome["tests"]["failed"] == 1, outcome)
+    _, job = call("GET", f"/api/executions/jobs/{outcome.get('executionId')}")
+    check("Playwright JSON results linked to the catalog by spec", all(t.get("catalogTestId") for t in job["result"]["tests"]), [(t["name"], t.get("catalogTestId")) for t in job["result"]["tests"]])
+    _, log = call("GET", f"/api/executions/jobs/{outcome.get('executionId')}/logs")
+    log_text = json.dumps(log)
+    check("unrecognised JSON (package.json) ignored and noted in the log", "Ignored package.json" in log_text, log_text[:300])
+
+    cucumber_sources = [os.path.join(SERENITY, "target", "cucumber.json")]
+    karate_cucumber = sorted(os.path.join(root, name) for root in [os.path.join(KARATE, "target", d, "cucumber-json") for d in (os.listdir(os.path.join(KARATE, "target")) if os.path.isdir(os.path.join(KARATE, "target")) else []) if d.startswith("karate-reports")]
+                             if os.path.isdir(root) for name in os.listdir(root) if name.endswith(".json") and not name.startswith("._"))
+    cucumber_sources += karate_cucumber[:4]
+    cucumber_sources = [path for path in cucumber_sources if os.path.isfile(path)]
+    if cucumber_sources:
+        os.makedirs(os.path.join(work, "cucumber"))
+        for index, path in enumerate(cucumber_sources):
+            shutil.copy(path, os.path.join(work, "cucumber", f"cucumber-{index}.json"))
+        expected = 0
+        for path in cucumber_sources:
+            with open(path) as handle:
+                expected += sum(1 for feature in json.load(handle) for element in feature.get("elements", []) if element.get("type") != "background")
+        sc_token = token_for(projects["serenity-screenplay"]["id"], "jenkins-cucumber")
+        code, outcome = publish(sc_token["token"], {**jenkins, "BUILD_NUMBER": "306", "QUALNEXA_FRAMEWORK": "cucumber", "QUALNEXA_ENVIRONMENT": "uat"}, ["cucumber/*.json"])
+        check(f"Cucumber JSON (Serenity + Karate, {len(cucumber_sources)} files) -> {expected} scenarios", code == 0 and isinstance(outcome, dict)
+              and outcome.get("status") in ("PASSED", "FAILED") and outcome["tests"]["total"] == expected, outcome)
+        _, job = call("GET", f"/api/executions/jobs/{outcome.get('executionId')}")
+        check("Cucumber JSON tests keep their steps", all(t.get("steps") for t in job["result"]["tests"]), [t["name"] for t in job["result"]["tests"] if not t.get("steps")])
+    else:
+        print("    (no Cucumber JSON report on this machine: Cucumber JSON check skipped)")
+
     # History filters and facets.
     _, by_branch = call("GET", "/api/executions?branch=main&limit=50")
     check("history filter by branch", by_branch["items"] and all(item.get("ci", {}).get("branch") == "main" for item in by_branch["items"]), [i.get("ci") for i in by_branch["items"]])
@@ -458,6 +548,98 @@ if section("ingest"):
     _, dash = call("GET", "/api/analytics/dashboard?days=7&tzOffsetMinutes=0")
     check("dashboard includes the CI-only project", any(p["projectName"] == "Checkout Payments" and p["executions"] == 1 for p in dash["projects"]), [p["projectName"] for p in dash["projects"]])
     shutil.rmtree(work, ignore_errors=True)
+
+# --- Accounts, roles, settings ----------------------------------------------
+if section("accounts"):
+    anonymous = new_client()
+    status, body = call("GET", "/api/projects", client=anonymous)
+    check("no session: the API answers 401 and no data", status == 401 and "id" not in json.dumps(body), (status, body))
+    status, _ = call("GET", "/api/settings/config", client=anonymous)
+    check("no session: settings are not readable", status == 401, status)
+    _, me = call("GET", "/api/auth/me")
+    check("the E2E admin is ADMIN", me["user"]["role"] == "ADMIN", me)
+
+    run_id = secrets.token_hex(3)
+    stranger = f"stranger-{run_id}@nowhere.test"
+    status, body = call("POST", "/api/auth/register", {"name": "Stranger", "email": stranger, "password": secrets.token_urlsafe(14)}, client=anonymous)
+    check("sign-up without invitation or allowed domain -> 403", status == 403 and body.get("code") == "not_invited", (status, body))
+
+    # Invitation -> member.
+    member_email = f"member-{run_id}@e2e.test"
+    status, invited = call("POST", "/api/team/invitations", {"email": member_email, "role": "MEMBER"})
+    check("admin invites a member", status == 201, (status, invited))
+    token = mailbox_token(member_email, "invite")
+    member = new_client()
+    status, view = call("GET", f"/api/auth/invitations/{urllib.parse.quote(token or 'x')}", client=member)
+    check("invitation shows email and inviter", status == 200 and view.get("email") == member_email and view.get("invitedBy") == "E2E Admin", view)
+    member_password = secrets.token_urlsafe(14)
+    status, joined = call("POST", f"/api/auth/invitations/{urllib.parse.quote(token or 'x')}/accept", {"name": "Bo Member", "password": member_password}, client=member)
+    check("invitation accepted: verified MEMBER with a session", status == 200 and joined["user"]["role"] == "MEMBER" and joined["user"]["verified"], joined)
+    status, again = call("POST", f"/api/auth/invitations/{urllib.parse.quote(token or 'x')}/accept", {"name": "X", "password": member_password}, client=new_client())
+    check("an invitation works only once", status == 404, (status, again))
+    check("member reads projects", call("GET", "/api/projects", client=member)[0] == 200)
+    check("member cannot manage the team (403)", call("GET", "/api/team", client=member)[0] == 403)
+    check("member cannot read settings (403)", call("GET", "/api/settings/config", client=member)[0] == 403)
+    some_project = next(iter(projects.values()), None)
+    if some_project:
+        check("member cannot create CI tokens (403)", call("POST", f"/api/projects/{some_project['id']}/ingest-tokens", {"name": "x"}, client=member)[0] == 403)
+
+    # Allowed domain -> sign-up with activation email.
+    status, saved = call("PUT", "/api/settings/config", {"changes": {"QUALNEXA_ALLOWED_DOMAINS": "e2e-allowed.test"}})
+    check("admin sets an allowed domain", status == 200, saved)
+    luis = f"luis-{run_id}@e2e-allowed.test"
+    luis_client = new_client()
+    luis_password = secrets.token_urlsafe(14)
+    status, body = call("POST", "/api/auth/register", {"name": "Luis", "email": luis, "password": luis_password}, client=luis_client)
+    check("allowed domain can sign up (activation by email)", status == 201 and body.get("verificationRequired"), (status, body))
+    check("not activated: login refused (403 unverified)", call("POST", "/api/auth/login", {"email": luis, "password": luis_password}, client=luis_client)[1].get("code") == "unverified")
+    status, activated = call("POST", "/api/auth/verify-email", {"token": mailbox_token(luis, "verify")}, client=luis_client)
+    check("activated as MEMBER", status == 200 and activated["user"]["role"] == "MEMBER", activated)
+    call("PUT", "/api/settings/config", {"changes": {"QUALNEXA_ALLOWED_DOMAINS": None}})
+
+    # Password reset closes the other sessions.
+    reset_client = new_client()
+    call("POST", "/api/auth/password-reset", {"email": luis}, client=reset_client)
+    new_password = secrets.token_urlsafe(14)
+    status, _ = call("POST", "/api/auth/password-reset/confirm", {"token": mailbox_token(luis, "reset"), "password": new_password}, client=reset_client)
+    check("password reset via email link", status == 200)
+    check("old session closed after the reset", call("GET", "/api/projects", client=luis_client)[0] == 401)
+    check("login with the new password", call("POST", "/api/auth/login", {"email": luis, "password": new_password}, client=new_client())[0] == 200)
+
+    # CSRF and OAuth state.
+    status, _ = call("PATCH", "/api/auth/me", {"name": "Pwned"}, client=member, headers={"Origin": "https://evil.example"})
+    check("state change from a foreign origin -> 403", status == 403, status)
+    status, location = call("GET", "/api/auth/oauth/google/callback?code=forged&state=forged", client=new_client())
+    check("OAuth callback with a forged state is refused", status == 302 and "error=oauth_state" in str(location), (status, location))
+
+    # Roles: last admin, disable.
+    _, team = call("GET", "/api/team")
+    me_id = me["user"]["id"]
+    admins = [user for user in team["users"] if user["role"] == "ADMIN" and user["status"] == "ACTIVE"]
+    if len(admins) == 1:
+        check("the last admin cannot be demoted (409)", call("PATCH", f"/api/team/users/{me_id}", {"role": "MEMBER"})[0] == 409)
+    bo = next(user for user in team["users"] if user["email"] == member_email)
+    check("disable a member", call("PATCH", f"/api/team/users/{bo['id']}", {"status": "DISABLED"})[0] == 200)
+    check("a disabled member is signed out (401)", call("GET", "/api/projects", client=member)[0] == 401)
+    check("a disabled member cannot sign in", call("POST", "/api/auth/login", {"email": member_email, "password": member_password}, client=new_client())[1].get("code") == "disabled")
+
+    # Settings: secrets are write-only; email and AI tests are real.
+    fake = "sk-e2e-" + secrets.token_hex(12)
+    status, config = call("PUT", "/api/settings/config", {"changes": {"OPENAI_API_KEY": fake}})
+    check("a secret is saved but never returned", status == 200 and fake not in json.dumps(config)
+          and next(item for item in config["settings"] if item["key"] == "OPENAI_API_KEY")["hint"] == "…" + fake[-4:], status)
+    call("PUT", "/api/settings/config", {"changes": {"OPENAI_API_KEY": None}})
+    status, mail = call("POST", "/api/settings/test/email")
+    check("test email delivered (dev mailbox)", status == 200 and mail.get("delivery") in ("dev", "resend"), mail)
+    status, bad = call("PUT", "/api/settings/config", {"changes": {"QUALNEXA_SESSION_DAYS": 0}})
+    check("invalid setting -> 400", status == 400, bad)
+    if os.environ.get("QUALNEXA_E2E_OLLAMA_MODEL"):
+        status, config = call("PUT", "/api/settings/config", {"changes": {"QUALNEXA_AI_PROVIDER": "ollama", "QUALNEXA_AI_MODEL": os.environ["QUALNEXA_E2E_OLLAMA_MODEL"]}})
+        locked = any(item["key"] == "QUALNEXA_AI_PROVIDER" and item["locked"] for item in config.get("settings", []))
+        if locked:
+            print("    (AI provider set by the environment: configured from Settings skipped)")
+        status, tested = call("POST", "/api/settings/test/ai")
+        check("AI connection test answers", status == 200 and tested.get("ok"), tested)
 
 # --- Read-only endpoints the UI uses -----------------------------------------
 if section("read"):

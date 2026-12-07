@@ -1,4 +1,8 @@
 import {
+  requireAdmin,
+} from "./auth-guard.js";
+
+import {
   createWriteStream,
 } from "node:fs";
 
@@ -106,7 +110,7 @@ export async function ingestRoutes(
     }
 
     if (!request.isMultipart()) {
-      return reply.code(415).send({ message: "Send multipart/form-data: metadata fields and file fields (JUnit XML, Allure *-result.json, optional .zip)." });
+      return reply.code(415).send({ message: "Send multipart/form-data: metadata fields and file fields (JUnit XML, Allure *-result.json, Cucumber JSON, Playwright JSON, optional .zip)." });
     }
 
     const { executionId, directory } = await service.allocate();
@@ -195,7 +199,7 @@ export async function ingestRoutes(
     return listIngestTokens(id);
   });
 
-  app.post("/api/projects/:id/ingest-tokens", async (request, reply) => {
+  app.post("/api/projects/:id/ingest-tokens", { preHandler: requireAdmin }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = z.object({ name: z.string().trim().min(1).max(80) }).safeParse(request.body);
 
@@ -207,7 +211,7 @@ export async function ingestRoutes(
     return reply.code(201).header("Cache-Control", "no-store").send({ token, info });
   });
 
-  app.delete("/api/ingest-tokens/:id", async (request, reply) => {
+  app.delete("/api/ingest-tokens/:id", { preHandler: requireAdmin }, async (request, reply) => {
     const revoked = revokeIngestToken((request.params as { id: string }).id);
     return revoked ? revoked : reply.code(404).send({ message: "Token not found." });
   });

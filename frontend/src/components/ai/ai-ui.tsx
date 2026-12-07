@@ -97,19 +97,7 @@ export function ProviderSetup({ status }: { status: AiStatus }) {
         AI provider not ready
       </div>
       <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">{status.detail}</p>
-      <div className="mt-3 grid gap-2 text-[11.5px] text-[var(--text-tertiary)] md:grid-cols-3">
-        {[
-          ["Claude (default)", "ant auth login   # or ANTHROPIC_API_KEY=…"],
-          ["Local with Ollama", "QUALNEXA_AI_PROVIDER=ollama\nQUALNEXA_AI_MODEL=qwen3:14b"],
-          ["OpenAI", "QUALNEXA_AI_PROVIDER=openai\nQUALNEXA_AI_MODEL=…  OPENAI_API_KEY=…"],
-        ].map(([title, code]) => (
-          <div key={title} className="rounded-[12px] border border-[var(--hairline)] bg-[var(--surface)] p-3">
-            <div className="mb-1.5 font-semibold text-[var(--text-secondary)]">{title}</div>
-            <pre className="whitespace-pre-wrap font-mono text-[11px]">{code}</pre>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] text-[var(--text-quaternary)]">Set these for the backend process and restart it. Credentials never reach the browser.</p>
+      <p className="mt-3 text-[12px] text-[var(--text-secondary)]">An administrator can choose Claude, OpenAI or a local Ollama model and add its key in <strong>Settings → AI provider</strong>. It applies at once, without restarting. Keys are stored encrypted on the server and never reach the browser.</p>
     </div>
   );
 }

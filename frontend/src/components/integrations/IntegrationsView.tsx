@@ -118,7 +118,7 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
 }
 
 /** Integrations: ingest tokens per project, CI snippets and recent publications. */
-export function IntegrationsView({ projects, onProjectCreated, onOpenReport }: { projects: ProjectManifest[]; onProjectCreated: (project: ProjectManifest) => void; onOpenReport: (executionId: string) => void }) {
+export function IntegrationsView({ projects, canManageTokens, onProjectCreated, onOpenReport }: { projects: ProjectManifest[]; canManageTokens: boolean; onProjectCreated: (project: ProjectManifest) => void; onOpenReport: (executionId: string) => void }) {
   const [projectId, setProjectId] = useState<string>(() => projects[0]?.id ?? "");
   const [tokens, setTokens] = useState<TokenInfo[]>([]);
   const [recent, setRecent] = useState<ExecutionSummary[]>([]);
@@ -257,7 +257,8 @@ export function IntegrationsView({ projects, onProjectCreated, onOpenReport }: {
                   </div>
                 )}
 
-                <div className="mb-4 flex gap-2">
+                {!canManageTokens && <p className="mb-4 rounded-[10px] bg-[var(--fill-quinary)] px-3 py-2 text-[12px] text-[var(--text-tertiary)]">Only administrators can create or revoke CI tokens.</p>}
+                <div className={`mb-4 flex gap-2 ${canManageTokens ? "" : "hidden"}`}>
                   <input value={tokenName} onChange={(event) => setTokenName(event.target.value)} placeholder="Token name (e.g. github-main)" className="min-w-0 flex-1 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-[12.5px] outline-none focus:border-[var(--accent-strong)]" />
                   <button type="button" disabled={!tokenName.trim()} onClick={() => void createToken()} className="inline-flex items-center gap-1.5 rounded-[10px] bg-[var(--accent-strong)] px-4 text-[12.5px] font-semibold text-white disabled:opacity-40"><Plus size={14} />Create token</button>
                 </div>
@@ -277,7 +278,7 @@ export function IntegrationsView({ projects, onProjectCreated, onOpenReport }: {
                           <td className="border-t border-[var(--hairline)] py-2 text-right">
                             {token.revokedAt
                               ? <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--badge-red-text)]">Revoked</span>
-                              : <button type="button" onClick={() => void revoke(token.id)} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-[var(--badge-red-text)] transition hover:bg-[var(--danger-soft-surface)]"><Trash2 size={12} />Revoke</button>}
+                              : !canManageTokens ? null : <button type="button" onClick={() => void revoke(token.id)} className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-[var(--badge-red-text)] transition hover:bg-[var(--danger-soft-surface)]"><Trash2 size={12} />Revoke</button>}
                           </td>
                         </tr>
                       ))}

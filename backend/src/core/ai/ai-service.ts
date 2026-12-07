@@ -16,6 +16,7 @@ import {
 import {
   AiNotConfiguredError,
   AiResponseError,
+  textOf,
   type AiProvider,
 } from "./model.js";
 
@@ -79,6 +80,10 @@ import {
   createAiProvider,
 } from "../../adapters/ai/provider-factory.js";
 
+import {
+  effectiveEnv,
+} from "../settings/settings-store.js";
+
 export class AiRequestError extends Error {}
 export class AiNotFoundError extends Error {}
 
@@ -98,12 +103,29 @@ export class AiService {
   private readonly running = new Set<string>();
 
   constructor(
-    private readonly readConfig: () => AiConfig = () => readAiConfig(),
+    private readonly readConfig: () => AiConfig = () => readAiConfig(effectiveEnv()),
     private readonly makeProvider: (config: AiConfig) => AiProvider = createAiProvider,
   ) {}
 
   status(): AiStatus {
     return publicStatus(this.readConfig());
+  }
+
+  /** One minimal real call to the configured provider (Settings → Test connection). */
+  async testConnection(): Promise<{ provider: string; model: string; latencyMs: number; reply: string }> {
+    const provider = this.provider();
+    const started = Date.now();
+    const completion = await provider.complete({
+      system: "You are a connectivity check. Reply with the single word OK.",
+      messages: [{ role: "user", content: [{ type: "text", text: "Reply with OK." }] }],
+      maxTokens: 512,
+    });
+    return {
+      provider: provider.id,
+      model: completion.model,
+      latencyMs: Date.now() - started,
+      reply: textOf(completion.content).replace(/<think>[\s\S]*?<\/think>/g, "").trim().slice(0, 120),
+    };
   }
 
   private provider(): AiProvider {

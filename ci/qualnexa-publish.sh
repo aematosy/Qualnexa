@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes test results (JUnit XML, Allure *-result.json, optional report .zip)
+# Publishes test results (JUnit XML, Allure *-result.json, Cucumber JSON, Playwright JSON, optional report .zip)
 # from a CI pipeline to Qualnexa.
 #
 #   QUALNEXA_URL=https://qualnexa.example QUALNEXA_TOKEN=qnx_... \
@@ -66,11 +66,12 @@ commit="${QUALNEXA_COMMIT:-$commit}"
 external_id="${QUALNEXA_EXTERNAL_ID:-$external_id}"
 
 patterns=("$@")
-[[ ${#patterns[@]} -eq 0 ]] && patterns=("**/TEST-*.xml" "**/junit*.xml" "allure-results/*-result.json")
+[[ ${#patterns[@]} -eq 0 ]] && patterns=("**/TEST-*.xml" "**/junit*.xml" "allure-results/*-result.json" "**/cucumber*.json" "**/playwright-report*.json" "test-results/results.json")
 
 files=()
 for pattern in "${patterns[@]}"; do
   for file in $pattern; do
+    [[ "$file" == *node_modules/* ]] && continue
     [[ -f "$file" ]] && files+=("$file")
   done
 done

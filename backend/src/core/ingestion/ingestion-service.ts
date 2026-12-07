@@ -64,6 +64,60 @@ import {
   parseAllureResults,
 } from "../../results/allure-results-parser.js";
 
+import {
+  isCucumberJson,
+  parseCucumberJson,
+} from "../../results/cucumber-json-results-parser.js";
+
+import {
+  isPlaywrightJson,
+  parsePlaywrightJson,
+} from "../../results/playwright-json-results-parser.js";
+
+import {
+  readFile,
+} from "node:fs/promises";
+
+/** Allure helper files published next to `*-result.json`: not reports themselves. */
+const ALLURE_AUXILIARY = /-(container|attachment)\.json$/i;
+
+interface JsonReports {
+  cucumber: Parameters<typeof parseCucumberJson>[0];
+  playwright: Parameters<typeof parsePlaywrightJson>[0];
+  recognised: string[];
+  ignored: string[];
+}
+
+/** Classifies the published JSON files by content (Allure is read by its own parser). */
+async function classifyJson(directory: string, files: string[]): Promise<JsonReports> {
+  const reports: JsonReports = { cucumber: [], playwright: [], recognised: [], ignored: [] };
+
+  for (const file of files) {
+    if (/-result\.json$/i.test(file)) {
+      reports.recognised.push(file);
+      continue;
+    }
+    if (ALLURE_AUXILIARY.test(file)) continue;
+
+    try {
+      const document: unknown = JSON.parse(await readFile(join(directory, file), "utf8"));
+      if (isCucumberJson(document)) {
+        reports.cucumber.push(document);
+        reports.recognised.push(file);
+      } else if (isPlaywrightJson(document)) {
+        reports.playwright.push(document);
+        reports.recognised.push(file);
+      } else {
+        reports.ignored.push(file);
+      }
+    } catch {
+      reports.ignored.push(file);
+    }
+  }
+
+  return reports;
+}
+
 export class IngestionError extends Error {}
 
 export interface IngestMetadata {
@@ -203,16 +257,22 @@ export class IngestionService {
 
     const directory = ingestDirectoryFor(executionId);
     const files = await readdir(directory).catch(() => [] as string[]);
-    const resultFiles = files.filter((file) => /\.xml$/i.test(file) || /-result\.json$/i.test(file));
+    const xmlFiles = files.filter((file) => /\.xml$/i.test(file));
+    const json = await classifyJson(directory, files.filter((file) => /\.json$/i.test(file)));
+    const resultFiles = [...xmlFiles, ...json.recognised];
     const archives = files.filter((file) => /\.zip$/i.test(file));
 
     if (resultFiles.length === 0) {
-      throw new IngestionError("No result files: send JUnit XML (*.xml) or Allure results (*-result.json).");
+      throw new IngestionError(json.ignored.length > 0
+        ? `No recognised result files (ignored: ${json.ignored.slice(0, 5).join(", ")}). Send JUnit XML, Allure *-result.json, Cucumber JSON or Playwright JSON.`
+        : "No result files: send JUnit XML (*.xml), Allure results (*-result.json), Cucumber JSON or Playwright JSON.");
     }
 
     const parsed = merge([
-      await parseJunitXmlResults([], undefined, [directory]).catch(() => undefined),
+      xmlFiles.length > 0 ? await parseJunitXmlResults([], undefined, [directory]).catch(() => undefined) : undefined,
       await parseAllureResults(directory),
+      parseCucumberJson(json.cucumber),
+      parsePlaywrightJson(json.playwright),
     ]);
 
     const frameworkIds = metadata.framework
@@ -281,6 +341,7 @@ export class IngestionService {
       { stream: "system", text: `Published from ${PROVIDER_LABEL[metadata.ciProvider]}${origin ? ` (${origin})` : ""}${metadata.buildNumber ? `, build ${metadata.buildNumber}` : ""}.` },
       ...(metadata.pipelineUrl ? [{ stream: "system" as const, text: `Pipeline: ${metadata.pipelineUrl}` }] : []),
       { stream: "system", text: `Files: ${resultFiles.length} result file(s), ${archives.length} artifact(s).` },
+      ...json.ignored.map((file) => ({ stream: "system" as const, text: `Ignored ${file}: not a recognised report format (JUnit XML, Allure, Cucumber JSON, Playwright JSON).` })),
       {
         stream: "system",
         text: result

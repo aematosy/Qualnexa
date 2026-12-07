@@ -85,6 +85,13 @@ async function setup() {
 
   const app = Fastify();
   await app.register(multipart);
+  // Stands in for the session guard: an ADMIN unless the test asks for a MEMBER.
+  app.addHook("onRequest", async (request) => {
+    request.account = {
+      id: "u1", email: "admin@example.com", name: "Admin", role: request.headers["x-test-role"] === "MEMBER" ? "MEMBER" : "ADMIN",
+      status: "ACTIVE", verified: true, hasPassword: true, providers: [], createdAt: "2026-12-06T00:00:00.000Z",
+    };
+  });
   await ingestRoutes(app, new IngestionService());
 
   const created = await app.inject({ method: "POST", url: "/api/projects/p1/ingest-tokens", payload: { name: "ci" } });
@@ -151,4 +158,19 @@ test("a CI-only project is registered once by name and accepts tokens", async ()
   const token = await app.inject({ method: "POST", url: `/api/projects/${project.id}/ingest-tokens`, payload: { name: "gh" } });
   assert.equal(token.statusCode, 201);
   assert.equal((await app.inject({ method: "POST", url: "/api/projects/ci", payload: { name: "***" } })).statusCode, 400);
+});
+
+test("only administrators create or revoke ingest tokens", async () => {
+  const { app, tokenId } = await setup();
+
+  const create = await app.inject({ method: "POST", url: "/api/projects/p1/ingest-tokens", headers: { "x-test-role": "MEMBER" }, payload: { name: "nope" } });
+  assert.equal(create.statusCode, 403);
+
+  const revoke = await app.inject({ method: "DELETE", url: `/api/ingest-tokens/${tokenId}`, headers: { "x-test-role": "MEMBER" } });
+  assert.equal(revoke.statusCode, 403);
+
+  const list = await app.inject({ method: "GET", url: "/api/projects/p1/ingest-tokens", headers: { "x-test-role": "MEMBER" } });
+  assert.equal(list.statusCode, 200);
+  assert.equal((list.json() as Array<{ revokedAt?: string }>)[0]?.revokedAt, undefined);
+  await app.close();
 });
