@@ -20,9 +20,23 @@ export function createAiProvider(config: AiConfig): AiProvider {
     throw new AiNotConfiguredError(config.detail);
   }
 
-  if (config.provider === "anthropic") {
+  const { entry } = config;
+
+  if (entry.kind === "anthropic") {
     return new AnthropicProvider(config.model, config.effort, { apiKey: config.apiKey });
   }
 
-  return new OpenAiCompatibleProvider(config.provider, config.model, config.baseUrl ?? "", { apiKey: config.apiKey });
+  const baseUrl = config.baseUrl ?? "";
+
+  return new OpenAiCompatibleProvider(config.provider, config.model, baseUrl, {
+    apiKey: config.apiKey,
+    structured: entry.structured,
+    label: entry.label,
+    ...(entry.kind === "azure-openai"
+      ? {
+          auth: "api-key" as const,
+          endpoint: `${baseUrl}/openai/deployments/${encodeURIComponent(config.model)}/chat/completions?api-version=${encodeURIComponent(config.azureApiVersion ?? "")}`,
+        }
+      : {}),
+  });
 }

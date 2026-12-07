@@ -87,7 +87,7 @@ test("invalid values and unknown keys are rejected without writing anything", ()
 
   for (const changes of [
     { QUALNEXA_SESSION_DAYS: 0 },
-    { QUALNEXA_AI_PROVIDER: "gemini" },
+    { QUALNEXA_AI_PROVIDER: "copilot" },
     { QUALNEXA_AI_BASE_URL: "ftp://x" },
     { QUALNEXA_ALLOWED_DOMAINS: "not a domain" },
     { EMAIL_FROM: "nobody" },

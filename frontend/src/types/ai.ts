@@ -1,5 +1,6 @@
 /** AI Insights API (/api/ai/*). Credentials never reach the frontend. */
-export type AiProviderId = "anthropic" | "openai" | "ollama";
+/** An id of the backend provider catalog (anthropic, openai, gemini, github, ollama…). */
+export type AiProviderId = string;
 export type AiWorkStatus = "RUNNING" | "COMPLETED" | "FAILED";
 
 export interface AiStatus {
@@ -9,6 +10,9 @@ export interface AiStatus {
   ready: boolean;
   detail: string;
   external: boolean;
+  label?: string;
+  structured?: "json_schema" | "json_object" | "prompt";
+  tools?: "yes" | "model-dependent";
 }
 
 export interface AiUsage {

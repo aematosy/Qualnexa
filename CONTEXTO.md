@@ -96,15 +96,15 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 
 ### Configuración de la IA (Settings → AI provider, o variables del backend)
 
-Un `ADMIN` la cambia desde Settings sin reiniciar; las claves se guardan cifradas. Las variables de entorno siguen funcionando y, si están definidas, mandan sobre Settings (se muestran bloqueadas).
+Un `ADMIN` la cambia desde Settings sin reiniciar; las claves se guardan cifradas. **Proveedores:** Anthropic Claude, OpenAI (ChatGPT), Google Gemini, GitHub Models, Azure OpenAI, OpenRouter, Groq, Mistral, DeepSeek, xAI Grok, Ollama, LM Studio y cualquier servidor compatible con OpenAI (vLLM, LiteLLM…). "Load models" lista los modelos del proveedor. GitHub Copilot no tiene API pública: se usa GitHub Models con un token de GitHub (permiso "Models: read"). Las variables de entorno siguen funcionando y, si están definidas, mandan sobre Settings (se muestran bloqueadas).
 
 | Variable | Valor |
 |---|---|
-| `QUALNEXA_AI_PROVIDER` | `anthropic` (por defecto), `openai` u `ollama` |
+| `QUALNEXA_AI_PROVIDER` | id del catálogo (`core/ai/provider-catalog.ts`): `anthropic` (por defecto), `openai`, `gemini`, `github`, `azure-openai`, `openrouter`, `groq`, `mistral`, `deepseek`, `xai`, `ollama`, `lmstudio`, `openai-compatible` |
 | `QUALNEXA_AI_MODEL` | Claude: por defecto `claude-opus-5-5`. OpenAI/Ollama: obligatorio (p. ej. `qwen3:14b`, instalado localmente) |
 | `QUALNEXA_AI_EFFORT` | Claude: `low`…`max` (por defecto `high`) |
 | `QUALNEXA_AI_BASE_URL` | Opcional (Ollama: `http://127.0.0.1:11434/v1`) |
-| Credenciales | Claude: `ant auth login` o `ANTHROPIC_API_KEY`. OpenAI: `OPENAI_API_KEY` |
+| Credenciales | Claude: `ant auth login` o `ANTHROPIC_API_KEY`; OpenAI `OPENAI_API_KEY`; Gemini `GEMINI_API_KEY`; GitHub `GITHUB_MODELS_TOKEN`; Azure `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_API_KEY` (+ `AZURE_OPENAI_API_VERSION`); OpenRouter/Groq/Mistral/DeepSeek/xAI `<PROVEEDOR>_API_KEY`; custom `QUALNEXA_AI_BASE_URL` + `QUALNEXA_AI_API_KEY` opcional |
 
 Ejemplo local sin coste: en Settings → AI provider elegir Ollama y el modelo `qwen3:14b` (o `QUALNEXA_AI_PROVIDER=ollama QUALNEXA_AI_MODEL=qwen3:14b` en el entorno).
 
@@ -148,6 +148,7 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
+- IA: un solo modelo para todos los agentes; proveedores sin API compatible con OpenAI (Vertex con cuenta de servicio, Bedrock) solo mediante un gateway (LiteLLM) como "OpenAI-compatible"; las capacidades (JSON Schema/JSON, herramientas) son por proveedor y algunos modelos de OpenRouter/GitHub pueden diferir (hay reintento con modo JSON y mensaje claro si no admiten herramientas). Solo Ollama se probó de verdad; el resto con respuestas simuladas.
 - Notificaciones: sin cola persistente (si el backend cae justo al terminar una ejecución, ese aviso se pierde); el seguimiento de IA vive en memoria (máx. 20 min) y se pierde al reiniciar; las ejecuciones marcadas `ERROR` al arrancar no notifican; sin hilos de Slack ni bots interactivos.
 - Compare y el histórico por test se calculan al leer (60 días en Compare, hasta 90 en el histórico), sin tabla de resultados por test. Los nombres de entorno no se normalizan (`staging` ≠ `stg`), y un test sin enlace al catálogo se identifica por suite + nombre, así que el JUnit y el JSON de Playwright del mismo test sin catálogo cuentan como dos tests.
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
@@ -200,8 +201,15 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 | 2026-12-07 | Compare e histórico por test calculados al leer sobre las ejecuciones guardadas, con una identidad de test única (`c:<catalogTestId>` o `n:<suite>␟<nombre>`) compartida por Reports, Dashboard, Compare y la IA; tabla `test_results` descartada mientras los volúmenes sean pequeños. Veredictos con orden fijo (Regresión, Mejora, Falla en ambos, Inestable, Más lento ≥1,5× y ≥500 ms, Solo en A/B). |
 | 2026-12-07 | Notificaciones por un evento en proceso (`execution-events`) que emiten `ExecutionService` e `IngestionService` tras guardar el estado final; los listeners corren en microtareas y sus fallos nunca afectan a la ejecución. Detección por ámbito entorno + rama; deduplicación por hash (regla, canal, evento, proyecto, ámbito, tests) durante 6 h; webhooks restringidos a hosts HTTPS de los proveedores (evita SSRF). |
 | 2026-12-07 | JUnit: los totales salen de los `<testcase>` cuando existen; los atributos de `<testsuite>` solo cuentan si no hay casos (había reportes sin `failures` que se guardaban `PASSED` con tests fallidos). |
+| 2026-12-07 | Proveedores de IA como catálogo declarativo (URL, clave, formato estructurado, herramientas, cómo listar modelos) sobre dos implementaciones: SDK de Anthropic y protocolo OpenAI Chat Completions (Azure solo cambia URL y cabecera `api-key`). Copilot excluido por no tener API pública; se ofrece GitHub Models. |
 
 ## 9. Bitácora (versionada)
+
+### 1.8.0 — 2026-12-07
+- **Catálogo de proveedores de IA:** Claude, OpenAI (ChatGPT), Google Gemini, GitHub Models, Azure OpenAI, OpenRouter, Groq, Mistral, DeepSeek, xAI Grok, Ollama, LM Studio y servidores compatibles con OpenAI; clave cifrada por proveedor en Settings; formato de respuesta según capacidad (JSON Schema, modo JSON con esquema en instrucciones) con reintento en modo JSON si un modelo rechaza JSON Schema; error claro si el modelo no admite herramientas.
+- **Selector en Settings → AI provider:** rejilla con buscador e insignias (Local, Open models, Many models), campos del proveedor elegido, "Load models" (`GET /api/settings/ai/models`: `/models`, lista de Anthropic, etiquetas de Ollama, catálogo de GitHub) con buscador, capacidades y enlaces a la clave; buscar "Copilot" explica GitHub Models.
+- Verificado de verdad con Ollama desde la interfaz (cargar 5 modelos, elegir `qwen3:14b`, Test connection "OK"); el resto con tests de `fetch` simulado (Gemini, OpenRouter con reintento de formato, Groq en modo JSON, DeepSeek sin herramientas, Azure con despliegue y `api-key`, catálogo de GitHub).
+- 172 tests de backend, 19 de frontend. Change archivado `2026-12-07-add-ai-provider-catalog`.
 
 ### 1.7.0 — 2026-12-07
 - **Notificaciones** (fase 4): canales Slack (bloques), Microsoft Teams (tarjeta adaptativa) y email, con webhooks cifrados, lista blanca de hosts HTTPS y botón de prueba; reglas por evento (ejecución fallida, regresión, nuevo test inestable, caída de pass rate al cruzar el umbral, recuperado) y filtros (proyecto, entorno, rama con `*`, origen); mensajes con rama, commit, tests afectados y enlaces al reporte y al pipeline; análisis de IA opcional como segundo mensaje; deduplicación 6 h, reintentos y histórico de envíos. Settings → Notifications (ADMIN). Migración 6.

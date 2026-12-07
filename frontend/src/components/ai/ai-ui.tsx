@@ -75,14 +75,13 @@ export function useAiStatus() {
   return status;
 }
 
-const PROVIDER_LABEL: Record<AiStatus["provider"], string> = { anthropic: "Claude", openai: "OpenAI", ollama: "Ollama" };
 
 export function ProviderBadge({ status }: { status: AiStatus }) {
   const Icon = status.external ? Cloud : HardDrive;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]" title={status.detail}>
       <Icon size={13} className={status.ready ? "text-[var(--accent-strong)]" : "text-[var(--text-quaternary)]"} />
-      {PROVIDER_LABEL[status.provider]}{status.model ? ` · ${status.model}` : ""}
+      {status.label ?? status.provider}{status.model ? ` · ${status.model}` : ""}
       <span className={`h-1.5 w-1.5 rounded-full ${status.ready ? "bg-[var(--status-passed)]" : "bg-[var(--status-error)]"}`} />
     </span>
   );

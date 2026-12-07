@@ -1,3 +1,7 @@
+import {
+  PROVIDER_IDS,
+} from "../ai/provider-catalog.js";
+
 export type SettingSection = "ai" | "email" | "auth" | "access";
 export type SettingType = "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender";
 
@@ -11,6 +15,8 @@ export interface SettingDefinition {
   min?: number;
   max?: number;
   placeholder?: string;
+  /** AI provider (catalog id) this setting belongs to; shown only for it. */
+  provider?: string;
 }
 
 /**
@@ -19,12 +25,23 @@ export interface SettingDefinition {
  * bootstrap admins, master key, host, port) stay environment-only.
  */
 export const SETTINGS: SettingDefinition[] = [
-  { key: "QUALNEXA_AI_PROVIDER", section: "ai", type: "enum", label: "Provider", options: ["anthropic", "openai", "ollama"] },
-  { key: "QUALNEXA_AI_MODEL", section: "ai", type: "string", label: "Model", placeholder: "claude-opus-5-5 · gpt-… · qwen3:14b", help: "Required for OpenAI and Ollama. Claude defaults to claude-opus-5-5." },
-  { key: "QUALNEXA_AI_EFFORT", section: "ai", type: "enum", label: "Effort (Claude)", options: ["low", "medium", "high", "xhigh", "max"] },
-  { key: "QUALNEXA_AI_BASE_URL", section: "ai", type: "url", label: "Base URL", placeholder: "http://127.0.0.1:11434/v1", help: "OpenAI-compatible endpoint (Ollama, proxies)." },
-  { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "Without it, the credentials of `ant auth login` on the backend machine are used." },
-  { key: "OPENAI_API_KEY", section: "ai", type: "secret", label: "OpenAI API key" },
+  { key: "QUALNEXA_AI_PROVIDER", section: "ai", type: "enum", label: "Provider", options: PROVIDER_IDS },
+  { key: "QUALNEXA_AI_MODEL", section: "ai", type: "string", label: "Model", placeholder: "Load the models of the provider or type one", help: "Claude defaults to claude-opus-5-5. For Azure OpenAI, the deployment name." },
+  { key: "QUALNEXA_AI_EFFORT", section: "ai", type: "enum", label: "Effort (Claude)", options: ["low", "medium", "high", "xhigh", "max"], provider: "anthropic" },
+  { key: "QUALNEXA_AI_BASE_URL", section: "ai", type: "url", label: "Base URL", placeholder: "Default of the provider", help: "Replaces the default URL of the provider (proxies, other ports). Required for custom servers." },
+  { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "Without it, the credentials of `ant auth login` on the backend machine are used.", provider: "anthropic" },
+  { key: "OPENAI_API_KEY", section: "ai", type: "secret", label: "OpenAI API key", provider: "openai" },
+  { key: "GEMINI_API_KEY", section: "ai", type: "secret", label: "Gemini API key", help: "From Google AI Studio.", provider: "gemini" },
+  { key: "GITHUB_MODELS_TOKEN", section: "ai", type: "secret", label: "GitHub token", help: "Fine-grained personal access token with the “Models: read” permission.", provider: "github" },
+  { key: "AZURE_OPENAI_ENDPOINT", section: "ai", type: "url", label: "Azure endpoint", placeholder: "https://<resource>.openai.azure.com", provider: "azure-openai" },
+  { key: "AZURE_OPENAI_API_KEY", section: "ai", type: "secret", label: "Azure OpenAI key", provider: "azure-openai" },
+  { key: "AZURE_OPENAI_API_VERSION", section: "ai", type: "string", label: "API version", placeholder: "2024-10-21", provider: "azure-openai" },
+  { key: "OPENROUTER_API_KEY", section: "ai", type: "secret", label: "OpenRouter API key", provider: "openrouter" },
+  { key: "GROQ_API_KEY", section: "ai", type: "secret", label: "Groq API key", provider: "groq" },
+  { key: "MISTRAL_API_KEY", section: "ai", type: "secret", label: "Mistral API key", provider: "mistral" },
+  { key: "DEEPSEEK_API_KEY", section: "ai", type: "secret", label: "DeepSeek API key", provider: "deepseek" },
+  { key: "XAI_API_KEY", section: "ai", type: "secret", label: "xAI API key", provider: "xai" },
+  { key: "QUALNEXA_AI_API_KEY", section: "ai", type: "secret", label: "API key (optional)", help: "Sent as a Bearer token to your server.", provider: "openai-compatible" },
   { key: "RESEND_API_KEY", section: "email", type: "secret", label: "Resend API key", help: "Without it, emails go to the local dev mailbox (never in production)." },
   { key: "EMAIL_FROM", section: "email", type: "sender", label: "Sender", placeholder: "Qualnexa <noreply@your-domain.com>" },
   { key: "GOOGLE_CLIENT_ID", section: "auth", type: "string", label: "Google client ID" },

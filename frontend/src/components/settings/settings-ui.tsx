@@ -24,6 +24,8 @@ export interface SettingView {
   min?: number;
   max?: number;
   placeholder?: string;
+  /** AI provider this setting belongs to. */
+  provider?: string;
   source: SettingSource;
   locked: boolean;
   value?: string;

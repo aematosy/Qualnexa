@@ -24,7 +24,8 @@ export interface AiToolDefinition {
   inputSchema: Record<string, unknown>;
 }
 
-export type AiProviderId = "anthropic" | "openai" | "ollama";
+/** An id of the provider catalog (core/ai/provider-catalog.ts). */
+export type AiProviderId = string;
 
 export interface AiCompletionRequest {
   system: string;

@@ -12,8 +12,23 @@ import {
 
 import {
   describeSettings,
+  effectiveEnv,
   updateSettings,
 } from "../core/settings/settings-store.js";
+
+import {
+  readAiConfig,
+} from "../core/ai/config.js";
+
+import {
+  listProviderModels,
+  ModelListingError,
+} from "../core/ai/model-listing.js";
+
+import {
+  COPILOT_NOTE,
+  PROVIDERS,
+} from "../core/ai/provider-catalog.js";
 
 import type {
   AiService,
@@ -62,6 +77,17 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
       return snapshot();
     } catch (error) {
       return sendKnownError(reply, error);
+    }
+  });
+
+  app.get("/api/settings/ai/providers", admin, async () => ({ providers: PROVIDERS, copilotNote: COPILOT_NOTE }));
+
+  app.get("/api/settings/ai/models", admin, async (request, reply) => {
+    try {
+      return await listProviderModels(readAiConfig(effectiveEnv()));
+    } catch (error) {
+      if (error instanceof ModelListingError) return reply.code(502).send({ message: error.message });
+      throw error;
     }
   });
 

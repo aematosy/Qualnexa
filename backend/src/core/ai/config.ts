@@ -14,6 +14,13 @@ import type {
   AiProviderId,
 } from "./model.js";
 
+import {
+  DEFAULT_AZURE_API_VERSION,
+  providerEntry,
+  type ProviderEntry,
+  type StructuredSupport,
+} from "./provider-catalog.js";
+
 export type AiEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface AiConfig {
@@ -22,6 +29,10 @@ export interface AiConfig {
   baseUrl: string | undefined;
   effort: AiEffort;
   apiKey: string | undefined;
+  /** Catalog entry of the provider (capabilities, protocol). */
+  entry: ProviderEntry;
+  /** Azure OpenAI only. */
+  azureApiVersion?: string | undefined;
   /** True when the provider can be called (credentials and model resolved). */
   ready: boolean;
   /** What is missing when not ready, or how credentials are resolved. */
@@ -31,15 +42,17 @@ export interface AiConfig {
 /** Public view: never includes credentials. */
 export interface AiStatus {
   provider: AiProviderId;
+  label: string;
   model: string | undefined;
   baseUrl: string | undefined;
   ready: boolean;
   detail: string;
   /** Whether data leaves this machine when the provider is called. */
   external: boolean;
+  structured: StructuredSupport;
+  tools: "yes" | "model-dependent";
 }
 
-const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
 const EFFORTS: AiEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
 function anthropicProfileExists(): boolean {
@@ -48,25 +61,29 @@ function anthropicProfileExists(): boolean {
 }
 
 /**
- * Reads the AI configuration from environment variables:
- * QUALNEXA_AI_PROVIDER (anthropic | openai | ollama), QUALNEXA_AI_MODEL,
- * QUALNEXA_AI_BASE_URL, QUALNEXA_AI_EFFORT; credentials from
- * ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / `ant auth login` or OPENAI_API_KEY.
+ * Reads the AI configuration (Settings + environment): QUALNEXA_AI_PROVIDER
+ * (an id of the provider catalog), QUALNEXA_AI_MODEL, QUALNEXA_AI_BASE_URL,
+ * QUALNEXA_AI_EFFORT and the key of the chosen provider.
  */
 export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
-  const raw = (env.QUALNEXA_AI_PROVIDER ?? "anthropic").trim().toLowerCase();
-  const provider: AiProviderId = raw === "openai" || raw === "ollama" ? raw : "anthropic";
+  const raw = (env.QUALNEXA_AI_PROVIDER ?? "anthropic").trim().toLowerCase() || "anthropic";
+  const known = providerEntry(raw);
+  const entry = known ?? (providerEntry("anthropic") as ProviderEntry);
+  const provider: AiProviderId = entry.id;
   const effortRaw = (env.QUALNEXA_AI_EFFORT ?? "").trim().toLowerCase() as AiEffort;
   const effort: AiEffort = EFFORTS.includes(effortRaw) ? effortRaw : "high";
-  const model = env.QUALNEXA_AI_MODEL?.trim() || (provider === "anthropic" ? DEFAULT_ANTHROPIC_MODEL : undefined);
-  const baseUrl = env.QUALNEXA_AI_BASE_URL?.trim() || (provider === "ollama" ? "http://127.0.0.1:11434/v1" : provider === "openai" ? "https://api.openai.com/v1" : undefined);
+  const model = env.QUALNEXA_AI_MODEL?.trim() || entry.defaultModel;
+  const apiKey = entry.keyEnv ? env[entry.keyEnv]?.trim() || undefined : undefined;
+  const base = { provider, model, effort, apiKey, entry };
 
-  if (provider === "anthropic") {
-    const apiKey = env.ANTHROPIC_API_KEY?.trim() || undefined;
+  if (!known) {
+    return { ...base, baseUrl: undefined, ready: false, detail: `Unknown AI provider "${raw}". Choose one in Settings → AI provider.` };
+  }
+
+  if (entry.kind === "anthropic") {
     const hasCredential = Boolean(apiKey || env.ANTHROPIC_AUTH_TOKEN?.trim() || anthropicProfileExists());
-
     return {
-      provider, model, baseUrl, effort, apiKey,
+      ...base, baseUrl: undefined,
       ready: hasCredential,
       detail: hasCredential
         ? (apiKey ? "Using the Anthropic API key." : "Using the Anthropic credentials of this machine.")
@@ -74,32 +91,34 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     };
   }
 
-  if (!model) {
-    return {
-      provider, model, baseUrl, effort, apiKey: undefined, ready: false,
-      detail: `Choose the model in Settings → AI (${provider === "ollama" ? "a local Ollama model, e.g. one listed by `ollama list`" : "an OpenAI model"}).`,
-    };
+  const baseUrl = (entry.kind === "azure-openai" ? env.AZURE_OPENAI_ENDPOINT?.trim() : env.QUALNEXA_AI_BASE_URL?.trim() || entry.defaultBaseUrl)?.replace(/\/+$/, "") || undefined;
+  const azureApiVersion = entry.kind === "azure-openai" ? env.AZURE_OPENAI_API_VERSION?.trim() || DEFAULT_AZURE_API_VERSION : undefined;
+  const missing = [
+    !baseUrl ? (entry.kind === "azure-openai" ? "the Azure endpoint" : "the base URL of the server") : null,
+    entry.keyRequired && !apiKey ? `the ${entry.label} API key` : null,
+    !model ? (entry.kind === "azure-openai" ? "the deployment name (model)" : "the model") : null,
+  ].filter(Boolean);
+
+  if (missing.length > 0) {
+    return { ...base, baseUrl, azureApiVersion, ready: false, detail: `Set ${missing.join(", ")} in Settings → AI provider.` };
   }
 
-  if (provider === "openai") {
-    const apiKey = env.OPENAI_API_KEY?.trim() || undefined;
-    return {
-      provider, model, baseUrl, effort, apiKey,
-      ready: Boolean(apiKey),
-      detail: apiKey ? "Using the OpenAI API key." : "Add the OpenAI API key in Settings → AI.",
-    };
-  }
-
-  return { provider, model, baseUrl, effort, apiKey: undefined, ready: true, detail: `Local Ollama at ${baseUrl}.` };
+  return {
+    ...base, baseUrl, azureApiVersion, ready: true,
+    detail: entry.external ? `${entry.label} at ${new URL(baseUrl as string).host}.` : `Local ${entry.label} at ${baseUrl}.`,
+  };
 }
 
 export function publicStatus(config: AiConfig): AiStatus {
   return {
     provider: config.provider,
+    label: config.entry.label,
     model: config.model,
-    baseUrl: config.provider === "anthropic" ? undefined : config.baseUrl,
+    baseUrl: config.entry.kind === "anthropic" ? undefined : config.baseUrl,
     ready: config.ready,
     detail: config.detail,
-    external: config.provider !== "ollama",
+    external: config.entry.external,
+    structured: config.entry.structured,
+    tools: config.entry.tools,
   };
 }

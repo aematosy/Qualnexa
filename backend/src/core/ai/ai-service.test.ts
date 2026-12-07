@@ -1,3 +1,8 @@
+import {
+  providerEntry,
+  type ProviderEntry,
+} from "./provider-catalog.js";
+
 import assert from "node:assert/strict";
 
 import {
@@ -56,7 +61,7 @@ afterEach(() => {
   current = undefined;
 });
 
-const readyConfig: AiConfig = { provider: "ollama", model: "fake", baseUrl: "x", effort: "high", apiKey: undefined, ready: true, detail: "" };
+const readyConfig: AiConfig = { provider: "ollama", model: "fake", baseUrl: "x", effort: "high", apiKey: undefined, entry: providerEntry("ollama") as ProviderEntry, ready: true, detail: "" };
 
 function fakeProvider(completions: Partial<AiCompletion>[], requests: AiCompletionRequest[] = []): AiProvider {
   let index = 0;

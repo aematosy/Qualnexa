@@ -7,11 +7,8 @@ import {
 } from "react";
 
 import {
-  Bot,
   CheckCircle2,
-  Cloud,
   ExternalLink,
-  HardDrive,
   Loader2,
   Mail,
   Save,
@@ -29,6 +26,10 @@ import type {
 import {
   api,
 } from "../../lib/session";
+
+import {
+  AiProviderPanel,
+} from "./AiProviderPanel";
 
 import {
   GitHubMark,
@@ -129,11 +130,6 @@ function TestOutcome({ result }: { result: TestResult }) {
   );
 }
 
-const PROVIDERS = [
-  { id: "anthropic", label: "Claude", detail: "Anthropic API", icon: <Cloud size={15} /> },
-  { id: "openai", label: "OpenAI", detail: "Or any compatible API", icon: <Cloud size={15} /> },
-  { id: "ollama", label: "Ollama", detail: "Local, data stays here", icon: <HardDrive size={15} /> },
-];
 
 /** Settings → AI, Email and Sign-in & access: real configuration (ADMIN). */
 export function ConfigSettings({ section, currentEmail }: { section: ConfigSection; currentEmail: string }) {
@@ -170,53 +166,19 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
   const errorBanner = error && <div className="mb-4 rounded-[12px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-3 py-2.5 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>;
 
   if (section === "ai") {
-    const keys = ["QUALNEXA_AI_PROVIDER", "QUALNEXA_AI_MODEL", "QUALNEXA_AI_EFFORT", "QUALNEXA_AI_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
-    const provider = valueOf("QUALNEXA_AI_PROVIDER") ?? "anthropic";
-    const providerLocked = setting("QUALNEXA_AI_PROVIDER")?.locked;
+    const keys = snapshot.settings.filter((item) => item.section === "ai").map((item) => item.key);
     const dirty = keys.some((key) => key in draft);
 
     return (
       <div className="space-y-4">
         {errorBanner}
-        <Panel
-          icon={<Bot size={17} />}
-          title="AI provider"
-          description="Model used by AI Insights: failure triage, unstable tests, briefings and Ask Qualnexa. Changes apply to the next analysis, without restarting."
+        <AiProviderPanel
+          settings={snapshot.settings.filter((item) => item.section === "ai")}
+          draft={draft}
+          onChange={change}
+          status={snapshot.ai}
           actions={<SaveBar keys={keys} draft={draft} saving={saving} saved={saved} onSave={() => void save(keys).then(() => setResult(null))} onDiscard={() => discard(keys)} />}
-        >
-          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--hairline)] bg-[var(--fill-quinary)] px-3 py-2.5 text-[12px]">
-            <span className="font-semibold">Active now:</span>
-            <span className="font-mono">{snapshot.ai.provider}{snapshot.ai.model ? ` · ${snapshot.ai.model}` : ""}</span>
-            <StatusChip tone={snapshot.ai.ready ? "ok" : "warn"}>{snapshot.ai.ready ? "Ready" : "Not ready"}</StatusChip>
-            <span className="text-[var(--text-tertiary)]">{snapshot.ai.detail}</span>
-            {dirty && <span className="ml-auto text-[11px] font-semibold text-[var(--accent-strong)]">Save to apply your changes</span>}
-          </div>
-
-          <div className="mb-4 grid gap-2 sm:grid-cols-3">
-            {PROVIDERS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                disabled={providerLocked}
-                onClick={() => change("QUALNEXA_AI_PROVIDER", item.id)}
-                className={`flex items-center gap-3 rounded-[14px] border p-3 text-left transition disabled:cursor-not-allowed ${provider === item.id ? "border-[var(--accent-strong)] bg-[var(--accent-soft-surface)] shadow-[0_0_0_3px_var(--accent-soft-surface)]" : "border-[var(--hairline-strong)] hover:bg-[var(--fill-quinary)]"}`}
-              >
-                <span className={`flex h-8 w-8 items-center justify-center rounded-[10px] ${provider === item.id ? "bg-[var(--accent-strong)] text-white" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>{item.icon}</span>
-                <span>
-                  <span className="block text-[13px] font-semibold">{item.label}</span>
-                  <span className="block text-[11px] text-[var(--text-tertiary)]">{item.detail}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            {control("QUALNEXA_AI_MODEL")}
-            {provider === "anthropic" ? control("QUALNEXA_AI_EFFORT") : control("QUALNEXA_AI_BASE_URL")}
-            {provider === "anthropic" && <div className="md:col-span-2">{control("ANTHROPIC_API_KEY")}</div>}
-            {provider === "openai" && <div className="md:col-span-2">{control("OPENAI_API_KEY")}</div>}
-          </div>
-        </Panel>
+        />
 
         <Panel
           icon={<Zap size={17} />}
@@ -224,7 +186,7 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
           description="Sends one tiny real request to the active provider and shows which model answered and how long it took."
           actions={<Button tone="primary" disabled={testing || dirty} onClick={() => void runTest("/api/settings/test/ai", (body) => `${String(body.provider)} · ${String(body.model)} answered "${String(body.reply || "OK")}" in ${Number(body.latencyMs).toLocaleString()} ms.`)}>{testing ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}Test connection</Button>}
         >
-          <p className="text-[12px] text-[var(--text-tertiary)]">{dirty ? "Save your changes first: the test uses the saved configuration." : snapshot.ai.provider === "ollama" ? "Local models can take a few seconds on the first call while they load." : "Data sent to the provider has secrets redacted."}</p>
+          <p className="text-[12px] text-[var(--text-tertiary)]">{dirty ? "Save your changes first: the test uses the saved configuration." : snapshot.ai.external ? "Data sent to the provider has secrets redacted." : "Local models can take a few seconds on the first call while they load."}</p>
           <TestOutcome result={result} />
         </Panel>
       </div>
