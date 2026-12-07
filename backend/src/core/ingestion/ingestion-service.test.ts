@@ -240,3 +240,18 @@ test("only unrecognised JSON files are rejected with the list of ignored files",
   writeFileSync(join(directory, "package.json"), "{}");
   await assert.rejects(service.complete("web", executionId, { ciProvider: "other" }), /ignored: package\.json/);
 });
+
+test("a stored publication announces the finished execution once", async () => {
+  current = useTempDatabase();
+  playwrightProject();
+  const { onExecutionFinished } = await import("../execution/execution-events.js");
+  const seen: string[] = [];
+  const stop = onExecutionFinished((job) => { seen.push(`${job.id}:${job.status}`); });
+  const service = new IngestionService();
+  const { executionId, directory } = await service.allocate();
+  writeFileSync(join(directory, "results.xml"), JUNIT);
+  await service.complete("web", executionId, { ciProvider: "github", externalId: "once-1" });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  stop();
+  assert.deepEqual(seen, [`${executionId}:FAILED`]);
+});

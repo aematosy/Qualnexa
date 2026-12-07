@@ -136,3 +136,14 @@ test("per-test results decode XML entities and keep skipped tests out of failure
   assert.equal(skipped?.status, "SKIPPED");
   assert.deepEqual(result.failures.map((failure) => [failure.testName, failure.category]), [["test_negative", "ASSERTION"]]);
 });
+
+test("totals come from the test cases when the suite attributes are missing or wrong", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "qualnexa-junit-cases-"));
+  writeFileSync(join(directory, "TEST-cases.xml"), `<testsuites><testsuite name="checkout" tests="2">
+<testcase classname="checkout.spec.ts" name="pays" time="0.1"><failure message="expected 200 but was 500">AssertionError</failure></testcase>
+<testcase classname="checkout.spec.ts" name="refunds" time="0.1"/>
+<testcase classname="checkout.spec.ts" name="lists" time="0"><skipped/></testcase>
+</testsuite></testsuites>`);
+  const result = await parseJunitXmlResults([], undefined, [directory]);
+  assert.deepEqual([result?.total, result?.passed, result?.failed, result?.skipped], [3, 1, 1, 1]);
+});

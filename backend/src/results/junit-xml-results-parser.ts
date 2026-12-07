@@ -578,6 +578,14 @@ export async function parseJunitXmlResults(
     return undefined;
   }
 
+  // The test cases are the truth: some tools omit or miscount the
+  // <testsuite> attributes. The attributes only count when there are no cases.
+  if (tests.length > 0) {
+    total = tests.length;
+    failed = tests.filter((test) => test.status === "FAILED").length;
+    skipped = tests.filter((test) => test.status === "SKIPPED").length;
+  }
+
   const passed =
     Math.max(
       0,

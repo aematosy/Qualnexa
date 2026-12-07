@@ -91,7 +91,7 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 | 1 | **AI Insights**: proveedor configurable (Claude / OpenAI / Ollama), triage de fallos, tests inestables, briefing y asistente con herramientas | ✅ Hecho (1.3.0, change `2026-12-06-add-ai-insights`) |
 | 2 | **Ingesta CI/CD**: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins / Azure con rama, commit y entorno | ✅ Hecho (1.4.0, change `2026-12-06-add-ci-ingestion`) |
 | 3 | **Comparación de entornos y ramas** (sección Compare) e **histórico por test** | ✅ Hecho (1.6.0, change `2026-12-07-add-environment-comparison`) |
-| 4 | Notificaciones Slack / Microsoft Teams / Email (fallos nuevos, inestabilidad, caídas de pass rate, resumen IA) | Pendiente |
+| 4 | **Notificaciones** Slack / Microsoft Teams / Email (ejecución fallida, regresión, test inestable nuevo, caída de pass rate, recuperado; análisis de IA opcional) | ✅ Hecho (1.7.0, change `2026-12-07-add-notifications`) |
 | 5 | **Cuentas de equipo** (Google/GitHub/email, roles, invitaciones) y **Settings funcional**: ✅ Hecho (1.5.0, change `2026-12-06-add-team-accounts`). Landing pública: pendiente | Parcial |
 
 ### Configuración de la IA (Settings → AI provider, o variables del backend)
@@ -115,6 +115,14 @@ Ejemplo local sin coste: en Settings → AI provider elegir Ollama y el modelo `
 3. API: `POST /api/ingest/v1/executions` (Bearer, multipart: `metadata` JSON + archivos `.xml`, `*-result.json`, `.zip` como artifact; máx. 50 MB / 200 archivos). Reintentos con el mismo `externalId` devuelven la ejecución existente (200, `duplicate: true`).
 
 Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-JVM, Serenity, cucumber-js) y el reporter JSON de Playwright; los JSON se reconocen por su contenido. Solo un `ADMIN` crea o revoca tokens.
+
+### Notificaciones (Settings → Notifications, solo ADMIN)
+
+- **Canales:** Slack (incoming webhook de `hooks.slack.com`), Microsoft Teams (webhook de Workflows `*.logic.azure.com` / `*.environment.api.powerplatform.com` o conector `*.webhook.office.com`) y email (usa Settings → Email). Las URLs se guardan cifradas y solo se ven host y 4 últimos caracteres. Botón "Test" en cada canal.
+- **Reglas:** eventos (ejecución fallida, regresión, nuevo test inestable, caída de pass rate con umbral, recuperado), filtros por proyecto, entorno, rama (`release/*`) y origen (Qualnexa/CI), canales y "Include the AI analysis" (segundo mensaje cuando termina el triage).
+- **Comportamiento:** se evalúa al terminar cada ejecución local o publicada desde CI, en segundo plano; mismo aviso no se repite en 6 h; reintentos ante 5xx/429/red (2, 10, 30 s); histórico de los últimos 2.000 envíos.
+- **Hosts:** solo HTTPS de los proveedores; `QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST=true` permite otros hosts HTTPS (Mattermost, gateways internos).
+- **E2E:** la sección `notifications` necesita un certificado autofirmado (`QUALNEXA_E2E_TLS_CERT`/`KEY`) y el backend con `NODE_EXTRA_CA_CERTS=<cert>` y `QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST=true`.
 
 ### Cuentas, acceso y Settings
 
@@ -140,6 +148,7 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
+- Notificaciones: sin cola persistente (si el backend cae justo al terminar una ejecución, ese aviso se pierde); el seguimiento de IA vive en memoria (máx. 20 min) y se pierde al reiniciar; las ejecuciones marcadas `ERROR` al arrancar no notifican; sin hilos de Slack ni bots interactivos.
 - Compare y el histórico por test se calculan al leer (60 días en Compare, hasta 90 en el histórico), sin tabla de resultados por test. Los nombres de entorno no se normalizan (`staging` ≠ `stg`), y un test sin enlace al catálogo se identifica por suite + nombre, así que el JUnit y el JSON de Playwright del mismo test sin catálogo cuentan como dos tests.
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
 - Edición de datos: Excel solo en la primera hoja; tablas de Examples con comentarios entre filas no se editan desde Qualnexa; Examples dinámicos que no sean `read('…csv|xlsx')` solo se muestran.
@@ -189,8 +198,16 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 | 2026-12-06 | Cuentas: sesiones opacas en SQLite (cookie `qnx_session` httpOnly, solo hash sha256 guardado, caducidad deslizante) en vez de JWT, para poder revocarlas; OAuth iniciado en el backend con `state` en cookie; un hook global con lista blanca protege toda la API (una ruta nueva queda protegida por defecto); CSRF por `SameSite=Lax` + comprobación de `Origin`. |
 | 2026-12-06 | Configuración editable desde Settings guardada en la tabla `settings` (secretos AES-256-GCM, clave maestra fuera de la base) y leída en cada uso mediante `effectiveEnv()`: el entorno manda sobre lo guardado y nada requiere reiniciar. URLs con tokens de un solo uso se redactan en los logs. |
 | 2026-12-07 | Compare e histórico por test calculados al leer sobre las ejecuciones guardadas, con una identidad de test única (`c:<catalogTestId>` o `n:<suite>␟<nombre>`) compartida por Reports, Dashboard, Compare y la IA; tabla `test_results` descartada mientras los volúmenes sean pequeños. Veredictos con orden fijo (Regresión, Mejora, Falla en ambos, Inestable, Más lento ≥1,5× y ≥500 ms, Solo en A/B). |
+| 2026-12-07 | Notificaciones por un evento en proceso (`execution-events`) que emiten `ExecutionService` e `IngestionService` tras guardar el estado final; los listeners corren en microtareas y sus fallos nunca afectan a la ejecución. Detección por ámbito entorno + rama; deduplicación por hash (regla, canal, evento, proyecto, ámbito, tests) durante 6 h; webhooks restringidos a hosts HTTPS de los proveedores (evita SSRF). |
+| 2026-12-07 | JUnit: los totales salen de los `<testcase>` cuando existen; los atributos de `<testsuite>` solo cuentan si no hay casos (había reportes sin `failures` que se guardaban `PASSED` con tests fallidos). |
 
 ## 9. Bitácora (versionada)
+
+### 1.7.0 — 2026-12-07
+- **Notificaciones** (fase 4): canales Slack (bloques), Microsoft Teams (tarjeta adaptativa) y email, con webhooks cifrados, lista blanca de hosts HTTPS y botón de prueba; reglas por evento (ejecución fallida, regresión, nuevo test inestable, caída de pass rate al cruzar el umbral, recuperado) y filtros (proyecto, entorno, rama con `*`, origen); mensajes con rama, commit, tests afectados y enlaces al reporte y al pipeline; análisis de IA opcional como segundo mensaje; deduplicación 6 h, reintentos y histórico de envíos. Settings → Notifications (ADMIN). Migración 6.
+- **JUnit:** totales calculados desde los casos de test (corrige ejecuciones guardadas `PASSED` con tests fallidos cuando el reporte no trae el atributo `failures`).
+- E2E real: 167 comprobaciones OK, incluida la sección `notifications` con un receptor HTTPS local (cada evento, deduplicación, reintento ante 500, fallo ante 404, email y seguimiento de IA con Ollama); la URL de los webhooks no aparece en respuestas ni en logs. UI verificada con los datos del E2E.
+- 167 tests de backend, 19 de frontend. Change archivado `2026-12-07-add-notifications`; nueva spec `notifications`. Queda propuesto (sin implementar) `add-ai-provider-catalog`.
 
 ### 1.6.0 — 2026-12-07
 - **Compare** (fase 3): calidad por entorno o por rama (ejecuciones, pass rate, duración media, último estado y pass rate diario), con "sin entorno"/"sin rama" para comparar ejecuciones locales contra CI; comparación A → B con indicadores enfrentados y veredicto por test (Regresión, Falla en ambos, Inestable, Más lento, Solo en B, Mejora, Solo en A, Sin cambios), contadores filtrables y orden por gravedad. `GET /api/analytics/comparison`.

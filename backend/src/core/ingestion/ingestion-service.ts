@@ -37,6 +37,10 @@ import {
 } from "../execution/execution-log-store.js";
 
 import {
+  emitExecutionFinished,
+} from "../execution/execution-events.js";
+
+import {
   linkTestResults,
 } from "../execution/result-linking.js";
 
@@ -362,6 +366,8 @@ export class IngestionService {
       }
       throw cause;
     }
+
+    emitExecutionFinished(job);
 
     let analysis: IngestOutcome["analysis"];
 

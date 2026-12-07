@@ -2,12 +2,17 @@
 
 Usage:
   python3 -I e2e/full_e2e.py <base_url> [section,...]
-Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, compare, accounts, read
+Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, compare, accounts, notifications, read
 
 The API needs a session. On a new backend the script creates the first
 (ADMIN) account and activates it through the local dev mailbox, with a
 random password; on an existing one set QUALNEXA_E2E_ADMIN_EMAIL and
 QUALNEXA_E2E_ADMIN_PASSWORD.
+
+The notifications section needs a local HTTPS receiver for the webhooks:
+QUALNEXA_E2E_TLS_CERT / QUALNEXA_E2E_TLS_KEY (self-signed for 127.0.0.1),
+and the backend started with NODE_EXTRA_CA_CERTS=<cert> and
+QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST=true. Without them it is skipped.
 
 Projects (override with environment variables):
   QUALNEXA_E2E_KARATE    Karate_v2_demo checkout
@@ -727,6 +732,135 @@ if section("accounts"):
             print("    (AI provider set by the environment: configured from Settings skipped)")
         status, tested = call("POST", "/api/settings/test/ai")
         check("AI connection test answers", status == 200 and tested.get("ok"), tested)
+
+
+# --- Notifications (Slack / Teams / email) ----------------------------------
+if section("notifications"):
+    import http.server
+    import ssl
+    import subprocess
+    import tempfile
+    import threading
+
+    cert, key = os.environ.get("QUALNEXA_E2E_TLS_CERT"), os.environ.get("QUALNEXA_E2E_TLS_KEY")
+    if not (cert and key):
+        print("    (QUALNEXA_E2E_TLS_CERT/KEY not set: notifications section skipped)")
+    else:
+        received = []
+        fail_once = {"/flaky": 1}
+
+        class Receiver(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if self.path == "/gone":
+                    self.send_response(404); self.end_headers(); self.wfile.write(b"webhook not found"); return
+                if fail_once.get(self.path, 0) > 0:
+                    fail_once[self.path] -= 1
+                    self.send_response(500); self.end_headers(); self.wfile.write(b"try later"); return
+                received.append((self.path, json.loads(body or b"null")))
+                self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        hook = f"https://127.0.0.1:{server.server_address[1]}"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def texts(path):
+            return [json.dumps(body) for p, body in received if p == path]
+
+        def wait_for(condition, limit=60):
+            deadline = time.time() + limit
+            while time.time() < deadline:
+                value = condition()
+                if value:
+                    return value
+                time.sleep(0.5)
+            return condition()
+
+        status, _ = call("POST", "/api/notifications/channels", {"type": "SLACK", "name": "bad", "url": "http://10.0.0.5/hook"})
+        check("webhook over plain http is refused (400)", status == 400, status)
+
+        channels = {}
+        for name, type_, extra in [("slack", "SLACK", {"url": f"{hook}/slack"}), ("teams", "TEAMS", {"url": f"{hook}/teams"}),
+                                   ("gone", "SLACK", {"url": f"{hook}/gone"}), ("flaky", "SLACK", {"url": f"{hook}/flaky"}),
+                                   ("email", "EMAIL", {"recipients": ["qa-lead@e2e.test"]})]:
+            status, created = call("POST", "/api/notifications/channels", {"type": type_, "name": f"e2e-{name}", **extra})
+            channels[name] = created
+            check(f"channel {name} created", status == 201, created)
+        _, listed = call("GET", "/api/notifications/channels")
+        check("webhook URLs never returned", hook not in json.dumps(listed), [c.get("hint") for c in listed])
+
+        status, tested = call("POST", f"/api/notifications/channels/{channels['teams']['id']}/test")
+        check("test message delivered to Teams as an Adaptive Card", status == 200 and wait_for(lambda: any("AdaptiveCard" in t and "test notification" in t for t in texts("/teams")), 10), tested)
+
+        status, demo = call("POST", "/api/projects/ci", {"name": f"Notify Demo {secrets.token_hex(2)}"})
+        _, created = call("POST", f"/api/projects/{demo['id']}/ingest-tokens", {"name": "notify"})
+        token = created["token"]
+        all_ids = [c["id"] for c in channels.values()]
+        status, rule = call("POST", "/api/notifications/rules", {"name": "Checkout alerts", "events": ["EXECUTION_FAILED", "REGRESSION", "NEW_FLAKY", "RECOVERED"],
+                                                                 "filters": {"projectIds": [demo["id"]], "branches": ["main"]}, "channelIds": all_ids})
+        check("rule created", status == 201, rule)
+        status, drop = call("POST", "/api/notifications/rules", {"name": "Pass rate", "events": ["PASS_RATE_DROP"], "passRateThreshold": 0.8,
+                                                                 "filters": {"projectIds": [demo["id"]]}, "channelIds": [channels["slack"]["id"]]})
+        check("pass-rate rule created", status == 201, drop)
+        call("POST", "/api/notifications/rules", {"name": "Other branch", "events": ["EXECUTION_FAILED"], "filters": {"projectIds": [demo["id"]], "branches": ["release/*"]}, "channelIds": [channels["slack"]["id"]]})
+        if os.environ.get("QUALNEXA_E2E_OLLAMA_MODEL"):
+            call("POST", "/api/notifications/rules", {"name": "AI", "events": ["EXECUTION_FAILED"], "filters": {"projectIds": [demo["id"]]}, "channelIds": [channels["email"]["id"]], "includeAi": True})
+
+        work = tempfile.mkdtemp(prefix="qualnexa-notify-")
+
+        def publish(index, cases):
+            path = os.path.join(work, f"TEST-{index}.xml")
+            rows = "".join(f'<testcase classname="checkout.spec.ts" name="{n}" time="0.1">' + (f'<failure message="expected 200 but was 500 ({n})">AssertionError</failure>' if o == "F" else "") + "</testcase>" for n, o in cases)
+            with open(path, "w") as handle:
+                handle.write(f'<testsuites><testsuite name="checkout" tests="{len(cases)}">{rows}</testsuite></testsuites>')
+            done = subprocess.run(["curl", "-s", "-H", f"Authorization: Bearer {token}", "--form-string", "ciProvider=github", "--form-string", "branch=main",
+                                   "--form-string", "environment=qa", "--form-string", "commit=feedc0ffee12", "--form-string", f"pipelineUrl=https://github.com/acme/checkout/actions/runs/{index}",
+                                   "-F", f"file=@{path}", f"{BASE}/api/ingest/v1/executions"], capture_output=True, text=True, timeout=60)
+            time.sleep(1.0)
+            return json.loads(done.stdout)
+
+        for index in (1, 2, 3):
+            publish(index, [("pays", "P"), ("refunds", "P")])
+        check("passing runs send nothing", not texts("/slack"), texts("/slack"))
+
+        failing = publish(4, [("pays", "F"), ("refunds", "P")])
+        slack = wait_for(lambda: len(texts("/slack")) >= 4 and texts("/slack"))
+        joined = " ".join(slack or [])
+        check("Slack: execution failed + regression + new unstable test + pass-rate drop",
+              all(title in joined for title in ["Execution failed", "Regression detected", "New unstable test", "Pass rate dropped"]), [json.loads(t)["text"][:60] for t in slack or []])
+        check("Slack message carries branch, commit, failure and report link", "main" in joined and "feedc0f" in joined and "expected 200 but was 500 (pays)" in joined and f"#/reports/{failing['executionId']}" in joined)
+        check("release/* rule did not fire for main", "Other branch" not in json.dumps(call("GET", "/api/notifications/deliveries?limit=100")[1]))
+        check("Teams received the alerts as Adaptive Cards", wait_for(lambda: sum("AdaptiveCard" in t and "Regression detected" in t for t in texts("/teams")) >= 1, 10))
+
+        _, deliveries = call("GET", "/api/notifications/deliveries?limit=100")
+        gone = [d for d in deliveries if d["channelName"] == "e2e-gone"]
+        flaky = [d for d in deliveries if d["channelName"] == "e2e-flaky" and d["kind"] == "ALERT"]
+        check("a 404 webhook is recorded as failed with the provider answer", gone and all(d["status"] == "FAILED" and "404" in (d.get("error") or "") for d in gone), gone[:1])
+        check("a 500 is retried and then delivered", any(d["status"] == "SENT" and d["attempts"] == 2 for d in flaky), [(d["status"], d["attempts"]) for d in flaky])
+        check("no webhook URL in delivery errors", hook not in json.dumps(deliveries))
+        mails = wait_for(lambda: [m for m in call("GET", "/api/auth/dev-mailbox", client=new_client())[1] if m["to"] == "qa-lead@e2e.test"], 10)
+        check("email channel received the alert", any("Execution failed" in m["subject"] for m in mails or []), [m["subject"] for m in mails or []])
+
+        before = len(texts("/slack"))
+        publish(5, [("pays", "F"), ("refunds", "P")])
+        time.sleep(3)
+        _, deliveries = call("GET", "/api/notifications/deliveries?status=SUPPRESSED&limit=100")
+        check("the same failure again is suppressed (no new Slack message)", len(texts("/slack")) == before and len(deliveries) >= 1, (len(texts("/slack")), before, len(deliveries)))
+
+        publish(6, [("pays", "P"), ("refunds", "P")])
+        check("back to green is announced", wait_for(lambda: any("Back to green" in t for t in texts("/slack")), 15))
+
+        if os.environ.get("QUALNEXA_E2E_OLLAMA_MODEL"):
+            ai = wait_for(lambda: [d for d in call("GET", "/api/notifications/deliveries?limit=200")[1] if d["kind"] == "AI_FOLLOW_UP" and d["status"] in ("SENT", "SKIPPED")], 420)
+            check("AI follow-up delivered after the triage (local model)", any(d["status"] == "SENT" for d in ai or []), ai)
+
+        server.shutdown()
 
 # --- Read-only endpoints the UI uses -----------------------------------------
 if section("read"):

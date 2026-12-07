@@ -169,6 +169,53 @@ const MIGRATIONS: Migration[] = [
     updated_by TEXT
   );
   `,
+  // 6: notifications (channels with encrypted webhooks, rules, deliveries).
+  `
+  CREATE TABLE notification_channels (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    config TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    created_by TEXT
+  );
+
+  CREATE TABLE notification_rules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    events TEXT NOT NULL,
+    filters TEXT NOT NULL,
+    pass_rate_threshold REAL,
+    channel_ids TEXT NOT NULL,
+    include_ai INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    created_by TEXT
+  );
+
+  CREATE TABLE notification_deliveries (
+    id TEXT PRIMARY KEY,
+    rule_id TEXT,
+    channel_id TEXT NOT NULL,
+    event TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    project_id TEXT,
+    execution_id TEXT,
+    dedup_key TEXT,
+    status TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    error TEXT,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+  );
+
+  CREATE INDEX notification_deliveries_by_dedup ON notification_deliveries (dedup_key, created_at);
+  CREATE INDEX notification_deliveries_by_time ON notification_deliveries (created_at);
+  `,
 ];
 
 let database: DatabaseSync | undefined;

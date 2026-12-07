@@ -1,4 +1,8 @@
 import {
+  emitExecutionFinished,
+} from "./execution-events.js";
+
+import {
   randomUUID,
 } from "node:crypto";
 
@@ -32,6 +36,7 @@ import type {
 } from "./model.js";
 
 import {
+  getExecutionJob,
   saveExecutionJob,
 } from "./execution-store.js";
 
@@ -596,6 +601,9 @@ export class ExecutionService {
           outcome.error,
       });
 
+      const finished = getExecutionJob(job.id);
+      if (finished) emitExecutionFinished(finished);
+
     } catch (error) {
       this.activeProcesses.delete(
         job.id,
@@ -640,6 +648,9 @@ export class ExecutionService {
         error:
           message,
       });
+
+      const failed = getExecutionJob(job.id);
+      if (failed) emitExecutionFinished(failed);
     }
   }
 

@@ -52,11 +52,11 @@ test("creates the current schema", () => {
       .all()
       .map((row) => (row as { name: string }).name);
 
-  for (const name of ["projects", "execution_preferences", "executions", "executions_by_project", "execution_logs", "ai_analyses", "ai_analyses_by_subject", "ai_conversations", "ingest_tokens", "executions_by_external_id", "users", "user_identities", "sessions", "auth_tokens", "settings"]) {
+  for (const name of ["projects", "execution_preferences", "executions", "executions_by_project", "execution_logs", "ai_analyses", "ai_analyses_by_subject", "ai_conversations", "ingest_tokens", "executions_by_external_id", "users", "user_identities", "sessions", "auth_tokens", "settings", "notification_channels", "notification_rules", "notification_deliveries"]) {
     assert.ok(tables.includes(name), `missing ${name}`);
   }
 
-  assert.equal(schemaVersion(), 5);
+  assert.equal(schemaVersion(), 6);
 });
 
 test("reopening does not re-run migrations or lose data", () => {
@@ -70,7 +70,7 @@ test("reopening does not re-run migrations or lose data", () => {
 
   current.reopen();
 
-  assert.equal(schemaVersion(), 5);
+  assert.equal(schemaVersion(), 6);
 
   const row =
     getDatabase()
@@ -100,7 +100,7 @@ test("v2 migration turns stored stdout/stderr into log entries", () => {
 
     openDatabase(path);
 
-    assert.equal(schemaVersion(), 5);
+    assert.equal(schemaVersion(), 6);
 
     const entries = getDatabase()
       .prepare("SELECT seq, timestamp, stream, text FROM execution_logs WHERE execution_id = 'with-logs' ORDER BY seq")

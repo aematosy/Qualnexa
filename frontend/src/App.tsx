@@ -37,6 +37,7 @@ import {
   TriangleAlert,
   User,
   Users,
+  Bell,
   Bot,
   UserCircle2,
   ArrowRight,
@@ -104,6 +105,10 @@ import {
 import {
   TeamSettings,
 } from "./components/settings/TeamSettings";
+
+import {
+  NotificationsSettings,
+} from "./components/settings/NotificationsSettings";
 
 import {
   ConfigSettings,
@@ -299,7 +304,7 @@ type SettingsSummary = {
   };
 };
 
-type SettingsTab = "GENERAL" | "PROFILE" | "AI" | "EMAIL" | "SIGN_IN" | "TEAM" | "EXECUTION" | "RUNTIMES" | "PROJECT_ACCESS" | "APPEARANCE" | "ABOUT";
+type SettingsTab = "GENERAL" | "PROFILE" | "AI" | "EMAIL" | "SIGN_IN" | "TEAM" | "NOTIFICATIONS" | "EXECUTION" | "RUNTIMES" | "PROJECT_ACCESS" | "APPEARANCE" | "ABOUT";
 
 function App({ session }: { session: Session }) {
   const { theme, toggleTheme } = useTheme();
@@ -1014,6 +1019,7 @@ function App({ session }: { session: Session }) {
       return (
         <SettingsSection
           session={session}
+          onOpenReport={(jobId) => openReport(jobId)}
           loading={settingsLoading}
           error={settingsError}
           settings={settingsSummary}
@@ -1213,7 +1219,7 @@ function ThemeToggle() {
   );
 }
 
-function SettingsSection({ session, loading, error, settings, selectedTab, theme, onRefresh, onSelectTab, onToggleTheme, onLogout }: { session: Session; loading: boolean; error: string | null; settings: SettingsSummary | null; selectedTab: SettingsTab; theme: "light" | "dark"; onRefresh: () => void; onSelectTab: (tab: SettingsTab) => void; onToggleTheme: () => void; onLogout: () => void }) {
+function SettingsSection({ session, loading, error, settings, selectedTab, theme, onRefresh, onSelectTab, onToggleTheme, onLogout, onOpenReport }: { session: Session; onOpenReport: (executionId: string) => void; loading: boolean; error: string | null; settings: SettingsSummary | null; selectedTab: SettingsTab; theme: "light" | "dark"; onRefresh: () => void; onSelectTab: (tab: SettingsTab) => void; onToggleTheme: () => void; onLogout: () => void }) {
   const admin = session.user.role === "ADMIN";
   const groups: Array<{ title: string; tabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> }> = [
     { title: "Account", tabs: [{ id: "PROFILE", label: "Profile & security", icon: <User size={16} /> }] },
@@ -1221,6 +1227,7 @@ function SettingsSection({ session, loading, error, settings, selectedTab, theme
       title: "Workspace · admin",
       tabs: [
         { id: "TEAM" as SettingsTab, label: "Team", icon: <Users size={16} /> },
+        { id: "NOTIFICATIONS" as SettingsTab, label: "Notifications", icon: <Bell size={16} /> },
         { id: "AI" as SettingsTab, label: "AI provider", icon: <Bot size={16} /> },
         { id: "EMAIL" as SettingsTab, label: "Email", icon: <Mail size={16} /> },
         { id: "SIGN_IN" as SettingsTab, label: "Sign-in & access", icon: <ShieldCheck size={16} /> },
@@ -1238,8 +1245,8 @@ function SettingsSection({ session, loading, error, settings, selectedTab, theme
       ],
     },
   ];
-  const tab = !admin && ["TEAM", "AI", "EMAIL", "SIGN_IN"].includes(selectedTab) ? "PROFILE" : selectedTab;
-  const functional = tab === "PROFILE" || tab === "TEAM" || tab === "AI" || tab === "EMAIL" || tab === "SIGN_IN";
+  const tab = !admin && ["TEAM", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN"].includes(selectedTab) ? "PROFILE" : selectedTab;
+  const functional = tab === "PROFILE" || tab === "TEAM" || tab === "NOTIFICATIONS" || tab === "AI" || tab === "EMAIL" || tab === "SIGN_IN";
 
   return (
     <>
@@ -1277,6 +1284,7 @@ function SettingsSection({ session, loading, error, settings, selectedTab, theme
           {functional ? (
             tab === "PROFILE" ? <ProfileSettings user={session.user} onUserChange={session.setUser} onSignOut={onLogout} />
               : tab === "TEAM" ? <TeamSettings currentUser={session.user} />
+                : tab === "NOTIFICATIONS" ? <NotificationsSettings onOpenReport={onOpenReport} />
                 : <ConfigSettings section={tab === "AI" ? "ai" : tab === "EMAIL" ? "email" : "signin"} currentEmail={session.user.email} />
           ) : loading || !settings ? (
             <div className="py-10 text-center text-[13px] text-[var(--text-quaternary)]">Loading settings...</div>

@@ -41,6 +41,18 @@ import {
 } from "./core/accounts/account-service.js";
 
 import {
+  NotificationService,
+} from "./core/notifications/notification-service.js";
+
+import {
+  onExecutionFinished,
+} from "./core/execution/execution-events.js";
+
+import {
+  notificationRoutes,
+} from "./api/notification-routes.js";
+
+import {
   secretKey,
 } from "./core/settings/secret-box.js";
 
@@ -500,6 +512,21 @@ await settingsConfigRoutes(
   app,
   accountService,
   aiService,
+);
+
+// Notifications: every finished execution (local or CI) is evaluated in the background.
+const notificationService =
+  new NotificationService({
+    ai: aiService,
+  });
+
+onExecutionFinished(
+  (job) => notificationService.handleExecutionFinished(job).then(() => undefined),
+);
+
+await notificationRoutes(
+  app,
+  notificationService,
 );
 
 await ingestRoutes(
