@@ -74,6 +74,8 @@ export interface TestInsight {
   key: string;
   projectId: string;
   projectName: string;
+  /** Identity of the test within its project (test history). */
+  testKey: string;
   catalogTestId?: string;
   name: string;
   suite: string;

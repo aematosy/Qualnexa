@@ -1,3 +1,8 @@
+import {
+  projectTestKey,
+  testKeyOf,
+} from "./test-identity.js";
+
 import type {
   ExecutionFailure,
   ExecutionJob,
@@ -94,6 +99,8 @@ export interface ProjectHealth {
 
 export interface TestInsight {
   key: string;
+  /** Identity of the test within its project (for the test history). */
+  testKey: string;
   projectId: string;
   projectName: string;
   catalogTestId?: string | undefined;
@@ -327,14 +334,13 @@ function testInsights(executions: StoredExecution[]): TestInsight[] {
 
   for (const { job, createdAt } of executions) {
     for (const test of job.result?.tests ?? []) {
-      const key = test.catalogTestId
-        ? `${job.projectId}|${test.catalogTestId}`
-        : `${job.projectId}|${test.suite}|${test.name}`;
+      const key = projectTestKey(job.projectId, test);
 
       const insight =
         insights.get(key) ??
         {
           key,
+          testKey: testKeyOf(test),
           projectId: job.projectId,
           projectName: job.projectName,
           catalogTestId: test.catalogTestId,

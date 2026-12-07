@@ -9,6 +9,9 @@ export default defineConfig({
   ],
 
   server: {
+    // Same address as FRONTEND_URL (links in emails, OAuth callbacks):
+    // "localhost" alone may bind only to IPv6 (::1) on macOS.
+    host: "127.0.0.1",
     port: 5173,
 
     proxy: {

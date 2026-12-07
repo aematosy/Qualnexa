@@ -13,6 +13,9 @@ import {
   Clock3,
   FolderGit2,
   Gauge,
+  GitCompareArrows,
+  History as HistoryIcon,
+  Loader2,
   Globe,
   History,
   Info,
@@ -79,6 +82,22 @@ import type {
 } from "./components/auth/AuthGate";
 
 import {
+  CompareView,
+} from "./components/compare/CompareView";
+
+import {
+  TestHistoryPanel,
+} from "./components/history/TestHistoryPanel";
+
+import type {
+  TestHistoryTarget,
+} from "./types/comparison";
+
+import {
+  testKeyOf,
+} from "./lib/test-key";
+
+import {
   ProfileSettings,
 } from "./components/settings/ProfileSettings";
 
@@ -126,7 +145,7 @@ import type {
   ExecutionSelection,
 } from "./types/execution";
 
-type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" | "HISTORY" | "REPORTS" | "AI_INSIGHTS" | "INTEGRATIONS" | "SETTINGS" | "REPORT_DETAIL";
+type SidebarSection = "DASHBOARD" | "PROJECTS" | "EXECUTIONS" | "ENVIRONMENTS" | "HISTORY" | "REPORTS" | "COMPARE" | "AI_INSIGHTS" | "INTEGRATIONS" | "SETTINGS" | "REPORT_DETAIL";
 
 type ReportOrigin =
   | { type: "REPORTS" }
@@ -306,6 +325,9 @@ function App({ session }: { session: Session }) {
   // Bumped when an execution dialog closes so the History section reloads.
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [aiFocusExecutionId, setAiFocusExecutionId] = useState<string | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<TestHistoryTarget | null>(null);
+  // Executions opened by URL that are not in the loaded list: fetched on demand.
+  const [reportLookup, setReportLookup] = useState<Record<string, "loading" | "missing">>({});
   const [, setJobHistoryLoading] = useState(false);
   const [, setJobHistoryError] = useState<string | null>(null);
   const [settingsSummary, setSettingsSummary] = useState<SettingsSummary | null>(null);
@@ -401,6 +423,26 @@ function App({ session }: { session: Session }) {
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, [jobHistory, projects]);
+
+  // A report opened by its URL may not be among the loaded executions: ask the backend.
+  useEffect(() => {
+    const id = selectedReportJobId;
+    if (activeSection !== "REPORT_DETAIL" || !id || jobHistory.some((job) => job.id === id) || reportLookup[id]) return;
+
+    setReportLookup((current) => ({ ...current, [id]: "loading" }));
+    void fetch(`/api/executions/jobs/${encodeURIComponent(id)}`, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        const job = (await response.json()) as ExecutionJob;
+        setJobHistory((current) => [job, ...current.filter((item) => item.id !== job.id)]);
+        setReportLookup((current) => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+      })
+      .catch(() => setReportLookup((current) => ({ ...current, [id]: "missing" })));
+  }, [activeSection, selectedReportJobId, jobHistory, reportLookup]);
 
   async function loadProjects() {
     setLoadingProjects(true);
@@ -538,6 +580,15 @@ function App({ session }: { session: Session }) {
 
   function navigateToReport(executionId: string) {
     window.location.hash = `#/reports/${encodeURIComponent(executionId)}`;
+  }
+
+  function openReport(executionId: string, origin: ReportOrigin = { type: "REPORTS" }) {
+    setHistoryTarget(null);
+    setReportOrigin(origin);
+    setSelectedReportJobId(executionId);
+    setActiveSection("REPORT_DETAIL");
+    navigateToReport(executionId);
+    window.scrollTo({ top: 0 });
   }
 
   function clearHashRoute() {
@@ -868,6 +919,10 @@ function App({ session }: { session: Session }) {
       );
     }
 
+    if (activeSection === "COMPARE") {
+      return <CompareView projects={projects} onOpenReport={(jobId) => openReport(jobId)} onOpenTestHistory={setHistoryTarget} />;
+    }
+
     if (activeSection === "REPORTS") {
       return (
         <ReportsView
@@ -918,9 +973,14 @@ function App({ session }: { session: Session }) {
       );
     }
 
+    if (activeSection === "REPORT_DETAIL" && selectedReportJobId && reportLookup[selectedReportJobId] === "loading" && !jobHistory.some((job) => job.id === selectedReportJobId)) {
+      return <div className="flex items-center gap-2 py-16 text-[13px] text-[var(--text-quaternary)]"><Loader2 size={15} className="animate-spin" />Loading execution…</div>;
+    }
+
     if (activeSection === "REPORT_DETAIL") {
       return (
         <ReportDetailSection
+          onOpenTestHistory={setHistoryTarget}
           onAnalyzeWithAi={(jobId) => {
             setAiFocusExecutionId(jobId);
             setActiveSection("AI_INSIGHTS");
@@ -980,6 +1040,7 @@ function App({ session }: { session: Session }) {
             window.scrollTo({ top: 0 });
           },
           onOpenExecution: (jobId) => setRunningJobId(jobId),
+          onOpenTestHistory: setHistoryTarget,
           onOpenReport: (jobId) => {
             // The report reads from the job list; make sure it includes this execution.
             void loadExecutionJobs();
@@ -1037,6 +1098,7 @@ function App({ session }: { session: Session }) {
               <SidebarItem icon={<Boxes size={17} />} label="Environments" active={activeSection === "ENVIRONMENTS"} onClick={() => setActiveSection("ENVIRONMENTS")} />
               <SidebarItem icon={<History size={17} />} label="History" active={activeSection === "HISTORY"} onClick={() => setActiveSection("HISTORY")} />
               <SidebarItem icon={<Activity size={17} />} label="Reports" active={activeSection === "REPORTS"} onClick={() => setActiveSection("REPORTS")} />
+              <SidebarItem icon={<GitCompareArrows size={17} />} label="Compare" active={activeSection === "COMPARE"} onClick={() => setActiveSection("COMPARE")} />
               <SidebarItem icon={<Webhook size={17} />} label="Integrations" active={activeSection === "INTEGRATIONS"} onClick={() => setActiveSection("INTEGRATIONS")} />
               <SidebarItem icon={<Sparkles size={17} />} label="AI Insights" active={activeSection === "AI_INSIGHTS"} onClick={() => { setAiFocusExecutionId(null); setActiveSection("AI_INSIGHTS"); }} />
               <div className="my-3 h-px bg-[var(--fill-quaternary)]" />
@@ -1114,6 +1176,8 @@ function App({ session }: { session: Session }) {
           </div>
         </div>
       )}
+
+      {historyTarget && <TestHistoryPanel target={historyTarget} onClose={() => setHistoryTarget(null)} onOpenReport={(jobId) => openReport(jobId)} />}
 
       <AddProjectDialog open={addProjectOpen} onClose={() => setAddProjectOpen(false)} onSubmit={handleAddProject} />
       <ExecutionConfigurationDialog project={executionConfiguration ? projects.find((project) => project.id === executionConfiguration.projectId) ?? null : null} selection={executionConfiguration?.selection ?? null} onClose={() => setExecutionConfiguration(null)} onConfirm={(projectId, selection, environment) => { setExecutionConfiguration(null); void prepareExecution(projectId, selection, environment); }} />
@@ -1638,7 +1702,7 @@ function EnvironmentsSection({ loading, error, report, projects, onRefresh }: { 
 }
 
 
-function ReportDetailSection({ job, origin, project, onBack, onBackToProject, onAnalyzeWithAi }: { job: ExecutionJob | null; origin: ReportOrigin; project: ProjectManifest | null; onBack: () => void; onBackToProject: () => void; onAnalyzeWithAi: (jobId: string) => void }) {
+function ReportDetailSection({ job, origin, project, onBack, onBackToProject, onAnalyzeWithAi, onOpenTestHistory }: { job: ExecutionJob | null; origin: ReportOrigin; project: ProjectManifest | null; onBack: () => void; onBackToProject: () => void; onAnalyzeWithAi: (jobId: string) => void; onOpenTestHistory: (target: TestHistoryTarget) => void }) {
   const [expandedTests, setExpandedTests] = useState<string[]>([]);
 
   if (!job) {
@@ -1652,7 +1716,7 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject, on
           {projectScoped && <><span>{origin.projectName}</span><span>›</span><span>Runs</span><span>›</span></>}
           <span>Run detail unavailable</span>
         </div>
-        <InlineAlert title={projectScoped ? "Run not found for this project" : "Run not found"} message="The selected execution is no longer available in memory." />
+        <InlineAlert title={projectScoped ? "Run not found for this project" : "Run not found"} message="No execution exists with this id. It may have been removed, or the link is incomplete." />
       </>
     );
   }
@@ -1807,6 +1871,11 @@ function ReportDetailSection({ job, origin, project, onBack, onBackToProject, on
 
                   {expanded && (
                     <div className="border-t border-[var(--hairline)] bg-[var(--fill-quinary)]/45 px-6 py-5">
+                      <div className="mb-4 flex justify-end">
+                        <button type="button" onClick={() => onOpenTestHistory({ projectId: job.projectId, testKey: testKeyOf(test), name: test.name })} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-semibold transition hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-strong)]">
+                          <HistoryIcon size={13} />Test history across runs
+                        </button>
+                      </div>
                       {test.steps && test.steps.length > 0 ? (
                         <div className="space-y-3">
                           <div className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[var(--text-quaternary)]">Steps</div>

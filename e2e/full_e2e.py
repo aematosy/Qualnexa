@@ -2,7 +2,7 @@
 
 Usage:
   python3 -I e2e/full_e2e.py <base_url> [section,...]
-Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, accounts, read
+Sections: register, karate, serenity, playwright, pytest, explorer, config, lifecycle, ingest, compare, accounts, read
 
 The API needs a session. On a new backend the script creates the first
 (ADMIN) account and activates it through the local dev mailbox, with a
@@ -509,7 +509,14 @@ if section("ingest"):
     karate_cucumber = sorted(os.path.join(root, name) for root in [os.path.join(KARATE, "target", d, "cucumber-json") for d in (os.listdir(os.path.join(KARATE, "target")) if os.path.isdir(os.path.join(KARATE, "target")) else []) if d.startswith("karate-reports")]
                              if os.path.isdir(root) for name in os.listdir(root) if name.endswith(".json") and not name.startswith("._"))
     cucumber_sources += karate_cucumber[:4]
-    cucumber_sources = [path for path in cucumber_sources if os.path.isfile(path)]
+    def readable_cucumber(path):
+        try:
+            with open(path) as handle:
+                return isinstance(json.load(handle), list)
+        except (OSError, ValueError):
+            return False
+
+    cucumber_sources = [path for path in cucumber_sources if os.path.isfile(path) and readable_cucumber(path)]
     if cucumber_sources:
         os.makedirs(os.path.join(work, "cucumber"))
         for index, path in enumerate(cucumber_sources):
@@ -548,6 +555,86 @@ if section("ingest"):
     _, dash = call("GET", "/api/analytics/dashboard?days=7&tzOffsetMinutes=0")
     check("dashboard includes the CI-only project", any(p["projectName"] == "Checkout Payments" and p["executions"] == 1 for p in dash["projects"]), [p["projectName"] for p in dash["projects"]])
     shutil.rmtree(work, ignore_errors=True)
+
+# --- Environment / branch comparison and test history ------------------------
+if section("compare"):
+    import subprocess
+    import tempfile
+
+    status, demo = call("POST", "/api/projects/ci", {"name": f"Compare Demo {secrets.token_hex(2)}"})
+    check("compare: CI-only project registered", status == 201, demo)
+    status, created = call("POST", f"/api/projects/{demo['id']}/ingest-tokens", {"name": "compare"})
+    token = created["token"]
+    work = tempfile.mkdtemp(prefix="qualnexa-compare-")
+
+    def junit(cases):
+        rows = []
+        for name, outcome, seconds in cases:
+            body = f'<failure message="expected 200 but was 500 ({name})">AssertionError</failure>' if outcome == "F" else ""
+            rows.append(f'<testcase classname="checkout.spec.ts" name="{name}" time="{seconds}">{body}</testcase>')
+        failures = sum(1 for _, outcome, _ in cases if outcome == "F")
+        return f'<testsuites><testsuite name="checkout.spec.ts" tests="{len(cases)}" failures="{failures}">{"".join(rows)}</testsuite></testsuites>'
+
+    def publish_junit(index, branch, environment, cases):
+        path = os.path.join(work, f"TEST-{index}.xml")
+        with open(path, "w") as handle:
+            handle.write(junit(cases))
+        done = subprocess.run(["curl", "-s", "-H", f"Authorization: Bearer {token}", "--form-string", "ciProvider=github", "--form-string", f"branch={branch}",
+                               "--form-string", f"environment={environment}", "--form-string", f"pipelineUrl=https://github.com/acme/checkout/actions/runs/{index}",
+                               "-F", f"file=@{path}", f"{BASE}/api/ingest/v1/executions"], capture_output=True, text=True, timeout=60)
+        outcome = json.loads(done.stdout)
+        time.sleep(0.05)
+        return outcome
+
+    # Oldest -> newest.
+    first = publish_junit(1, "main", "qa", [("pays", "P", 0.1), ("refunds", "P", 0.1), ("lists orders", "P", 0.1)])
+    publish_junit(2, "main", "staging", [("pays", "F", 0.1), ("refunds", "P", 0.1), ("lists orders", "P", 3.0)])
+    publish_junit(3, "feature/pay", "qa", [("pays", "P", 0.1), ("refunds", "F", 0.1), ("new checkout", "P", 0.2)])
+    check("compare: 3 CI runs published", first.get("status") == "PASSED", first)
+
+    q = f"/api/analytics/comparison?projectId={demo['id']}&days=7&tzOffsetMinutes=0"
+    _, env_overview = call("GET", q + "&dimension=environment")
+    values = {item["value"]: item for item in env_overview["values"]}
+    check("environments: qa 2 runs 50%, staging 1 run 0%", values.get("qa", {}).get("executions") == 2 and values["qa"]["passRate"] == 0.5
+          and values.get("staging", {}).get("passRate") == 0, values)
+
+    _, env = call("GET", q + "&dimension=environment&a=qa&b=staging")
+    verdicts = {test["name"]: test["verdict"] for test in env["comparison"]["tests"]}
+    check("qa -> staging: pays REGRESSION, refunds IMPROVED, lists orders SLOWER, new checkout ONLY_A",
+          verdicts == {"pays": "REGRESSION", "refunds": "IMPROVED", "lists orders": "SLOWER", "new checkout": "ONLY_A"}, verdicts)
+    regression = next(test for test in env["comparison"]["tests"] if test["verdict"] == "REGRESSION")
+    check("regression shows the failure message of B", "expected 200 but was 500" in (regression["b"].get("lastFailureMessage") or ""), regression)
+    check("tests listed by severity", [test["verdict"] for test in env["comparison"]["tests"]] == ["REGRESSION", "SLOWER", "IMPROVED", "ONLY_A"], [t["verdict"] for t in env["comparison"]["tests"]])
+
+    _, br = call("GET", q + "&dimension=branch&a=main&b=" + urllib.parse.quote("feature/pay"))
+    verdicts = {test["name"]: test["verdict"] for test in br["comparison"]["tests"]}
+    check("main -> feature/pay: refunds REGRESSION, pays IMPROVED, lists orders ONLY_A, new checkout ONLY_B",
+          verdicts == {"refunds": "REGRESSION", "pays": "IMPROVED", "lists orders": "ONLY_A", "new checkout": "ONLY_B"}, verdicts)
+    check("comparing a value with itself -> 400", call("GET", q + "&dimension=branch&a=main&b=main")[0] == 400)
+
+    _, history = call("GET", f"/api/analytics/test-history?projectId={demo['id']}&testKey={urllib.parse.quote(regression['testKey'])}&days=30")
+    stats = history.get("stats", {})
+    by_env = {item["value"]: (item["runs"], item["passRate"]) for item in history.get("byEnvironment", [])}
+    check("test history of 'pays': 3 runs, streak 1 pass, flip rate 100%", stats.get("runs") == 3 and stats.get("streak") == {"outcome": "PASS", "count": 1} and stats.get("flipRate") == 1, stats)
+    check("test history breakdown by environment (qa 2/100%, staging 1/0%)", by_env == {"qa": (2, 1), "staging": (1, 0)}, by_env)
+    check("test history entries carry origin, branch and environment", all(e["trigger"] == "CI" and e.get("branch") and e.get("environment") for e in history["entries"]), history["entries"][:1])
+
+    # One catalog test, local and CI runs together (needs the playwright and ingest sections).
+    pw = projects.get("playwright-demo")
+    if pw and (not ONLY or {"playwright", "ingest"} <= ONLY):
+        _, jobs = call("GET", f"/api/executions?projectId={pw['id']}&trigger=CI&limit=5")
+        ci_job = next(iter(jobs.get("items", [])), None)
+        _, full = call("GET", f"/api/executions/jobs/{ci_job['id']}") if ci_job else (0, {})
+        linked_test = next((t for t in full.get("result", {}).get("tests", []) if t.get("catalogTestId")), None)
+        check("a CI run of playwright-demo has catalog-linked tests", linked_test is not None, ci_job)
+        if linked_test:
+            _, h = call("GET", f"/api/analytics/test-history?projectId={pw['id']}&testKey={urllib.parse.quote('c:' + linked_test['catalogTestId'])}&days=30")
+            triggers = {entry["trigger"] for entry in h.get("entries", [])}
+            check("catalog test history joins local and CI runs", {"MANUAL", "CI"} <= triggers, triggers)
+
+    status, job = call("GET", f"/api/executions/jobs/{first['executionId']}")
+    check("an execution can be fetched by id for direct links", status == 200 and job.get("id") == first["executionId"], status)
+    check("unknown execution id -> 404", call("GET", "/api/executions/jobs/does-not-exist")[0] == 404)
 
 # --- Accounts, roles, settings ----------------------------------------------
 if section("accounts"):

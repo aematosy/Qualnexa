@@ -6,7 +6,16 @@ import type {
 import {
   getExecutionJob,
   listExecutions,
+  listProjectExecutionsSince,
 } from "../../execution/execution-store.js";
+
+import {
+  buildTestHistory,
+} from "../../analytics/test-history.js";
+
+import {
+  testKeyOf,
+} from "../../analytics/test-identity.js";
 
 import {
   readLastLogEntries,
@@ -49,44 +58,30 @@ export interface TestHistoryEntry {
   status: ExecutionTestResult["status"];
   durationMs?: number | undefined;
   message?: string | undefined;
+  environment?: string | undefined;
+  branch?: string | undefined;
 }
 
-function sameTest(left: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">, right: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">): boolean {
-  return left.catalogTestId && right.catalogTestId
-    ? left.catalogTestId === right.catalogTestId
-    : left.suite === right.suite && left.name === right.name;
-}
-
-/** Outcomes of one test across the project's recent executions, newest first. */
+/** Outcomes of one test across the project's recent executions (90 days), newest first. */
 export function testHistory(
   projectId: string,
   test: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">,
   limit = LIMITS.history,
   excludeExecutionId?: string,
 ): TestHistoryEntry[] {
-
-  const history: TestHistoryEntry[] = [];
-
-  for (const execution of listExecutions({ projectId }, 60).items) {
-    if (execution.id === excludeExecutionId) continue;
-
-    const match = execution.result?.tests.find((candidate) => sameTest(candidate, test));
-
-    if (match) {
-      const failure = execution.result?.failures.find((item) => item.testId === match.id);
-      history.push({
-        executionId: execution.id,
-        createdAt: execution.createdAt,
-        status: match.status,
-        durationMs: match.durationMs,
-        message: failure ? prepareText(failure.message.split("\n")[0], 200) : undefined,
-      });
-    }
-
-    if (history.length >= limit) break;
-  }
-
-  return history;
+  const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  return buildTestHistory(listProjectExecutionsSince(projectId, since), testKeyOf(test)).entries
+    .filter((entry) => entry.executionId !== excludeExecutionId)
+    .slice(0, limit)
+    .map((entry) => ({
+      executionId: entry.executionId,
+      createdAt: entry.at,
+      status: entry.status,
+      durationMs: entry.durationMs,
+      message: entry.message ? prepareText(entry.message, 200) : undefined,
+      environment: entry.environment,
+      branch: entry.branch,
+    }));
 }
 
 /** Last log lines of an execution, redacted and shortened. */

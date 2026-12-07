@@ -38,7 +38,7 @@ import {
 } from "./brand-icons";
 
 type Mode = "signin" | "signup" | "forgot";
-export type AuthPage = { kind: "form"; error?: string } | { kind: "verify" | "invite" | "reset"; token: string };
+export type AuthPage = { kind: "form"; error?: string } | { kind: "verify" | "invite" | "reset"; token: string } | { kind: "mailbox" };
 
 const ERRORS: Record<string, string> = {
   oauth_state: "The sign-in expired or was interrupted. Please try again.",
@@ -54,6 +54,7 @@ const ERRORS: Record<string, string> = {
 export function authPageFromHash(hash: string): AuthPage | undefined {
   const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
   const params = new URLSearchParams(query);
+  if (path === "/auth/mailbox") return { kind: "mailbox" };
   const page = /^\/auth\/(verify|invite|reset)$/.exec(path)?.[1] as "verify" | "invite" | "reset" | undefined;
   if (page) return { kind: page, token: params.get("token") ?? "" };
   if (path === "/login") return { kind: "form", error: params.get("error") ?? undefined };
@@ -282,9 +283,9 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
                 </div>
               )}
 
-              {error && <Notice tone="error">{error}{unverified && <> <button type="button" onClick={() => void resend()} className="font-semibold underline">Resend activation email</button></>}</Notice>}
+              {error && <Notice tone="error">{error}{unverified && <> <button type="button" onClick={() => void resend()} className="font-semibold underline">Resend activation email</button>{devMailbox && <> · <a href="#/auth/mailbox" className="font-semibold underline">open the dev mailbox</a></>}</>}</Notice>}
               {notice && <Notice tone="success">{notice}</Notice>}
-              {devMailbox && (notice || mode === "signup") && <Notice tone="info">Development mode: emails are kept in the <a className="font-semibold underline" href="/api/auth/dev-mailbox" target="_blank" rel="noreferrer">local dev mailbox</a>. An administrator can connect Resend in Settings → Email.</Notice>}
+              {devMailbox && (notice || mode === "signup") && <Notice tone="info">Development mode: emails are kept in the <a className="font-semibold underline" href="#/auth/mailbox">local dev mailbox</a>. An administrator can connect Resend in Settings → Email.</Notice>}
 
               <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="flex h-10 w-full items-center justify-center gap-2 rounded-[12px] bg-[var(--accent-strong)] text-[13px] font-semibold text-white shadow-[0_6px_16px_rgba(10,132,255,0.25)] transition hover:bg-[var(--accent-strong-hover)] disabled:opacity-50">
                 {busy ? <Loader2 size={15} className="animate-spin" /> : page.kind === "invite" || mode === "signup" ? <UserPlus size={15} /> : page.kind === "reset" ? <KeyRound size={15} /> : mode === "forgot" ? <Mail size={15} /> : <LogIn size={15} />}

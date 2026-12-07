@@ -1,3 +1,7 @@
+import type {
+  TestHistoryTarget,
+} from "../../types/comparison";
+
 import {
   useState,
 } from "react";
@@ -78,6 +82,8 @@ export interface DashboardNavigation {
   onOpenExecution: (executionId: string) => void;
   /** Report of a finished execution. */
   onOpenReport: (executionId: string) => void;
+  /** History of one test across executions. */
+  onOpenTestHistory: (target: TestHistoryTarget) => void;
 }
 
 const PERIODS: DashboardPeriod[] = [7, 14, 30];
@@ -445,7 +451,7 @@ function FailingTestsPanel({ tests, nav, now }: { tests: TestInsight[]; nav: Das
         <ol className="space-y-1">
           {tests.map((test, index) => (
             <li key={test.key}>
-              <button type="button" onClick={() => nav.onOpenReport(test.lastExecutionId)} className="group grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-[12px] px-2 py-2 text-left transition hover:bg-[var(--fill-quaternary)]">
+              <button type="button" onClick={() => nav.onOpenTestHistory({ projectId: test.projectId, testKey: test.testKey, name: test.name })} title="Open test history" className="group grid w-full grid-cols-[22px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-[12px] px-2 py-2 text-left transition hover:bg-[var(--fill-quaternary)]">
                 <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-[var(--text-quaternary)]">{index + 1}</span>
                 <span className="min-w-0">
                   <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{displayTestName(test.name)}</span>
@@ -480,7 +486,7 @@ function FlakyTestsPanel({ tests, nav }: { tests: TestInsight[]; nav: DashboardN
 
             return (
               <li key={test.key}>
-                <button type="button" onClick={() => nav.onOpenReport(test.lastExecutionId)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[12px] px-2 py-2 text-left transition hover:bg-[var(--fill-quaternary)]">
+                <button type="button" onClick={() => nav.onOpenTestHistory({ projectId: test.projectId, testKey: test.testKey, name: test.name })} title="Open test history" className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[12px] px-2 py-2 text-left transition hover:bg-[var(--fill-quaternary)]">
                   <span className="min-w-0">
                     <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{displayTestName(test.name)}</span>
                     <span className="block truncate font-mono text-[10.5px] text-[var(--text-quaternary)]">{test.projectName} · {testLocation(test)}</span>

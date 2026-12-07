@@ -1,3 +1,8 @@
+import {
+  projectTestKey,
+  testKeyOf,
+} from "./test-identity.js";
+
 import type {
   ExecutionFailure,
   ExecutionJobStatus,
@@ -56,6 +61,9 @@ export interface FailureCluster {
 
 export interface SlowTest {
   key: string;
+  /** Identity of the test within its project (for the test history). */
+  testKey: string;
+  projectId: string;
   name: string;
   projectName: string;
   catalogTestId?: string | undefined;
@@ -116,7 +124,7 @@ export function failureSignature(message: string): string {
 }
 
 function testKey(projectId: string, test: { catalogTestId?: string | undefined; suite: string; name: string }): string {
-  return test.catalogTestId ? `${projectId}|${test.catalogTestId}` : `${projectId}|${test.suite}|${test.name}`;
+  return projectTestKey(projectId, test);
 }
 
 /**
@@ -189,7 +197,7 @@ export function buildReports(
 
       if (test.durationMs !== undefined && test.status !== "SKIPPED") {
         const timing = timings.get(key) ?? {
-          key, name: test.name, projectName: job.projectName, catalogTestId: test.catalogTestId,
+          key, testKey: testKeyOf(test), projectId: job.projectId, name: test.name, projectName: job.projectName, catalogTestId: test.catalogTestId,
           runs: 0, avgDurationMs: 0, maxDurationMs: 0, total: 0, lastExecutionId: job.id,
         };
         timing.runs += 1;

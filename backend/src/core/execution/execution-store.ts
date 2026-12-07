@@ -417,6 +417,17 @@ export function listExecutionsCreatedSince(
   return rows.map(toStoredExecution);
 }
 
+/** Executions of one project (or all) created at or after `sinceIso`, newest first. */
+export function listProjectExecutionsSince(
+  projectId: string | undefined,
+  sinceIso: string,
+): StoredExecution[] {
+  const rows = (projectId
+    ? getDatabase().prepare(`SELECT id, created_at, data FROM executions WHERE project_id = ? AND created_at >= ? ORDER BY created_at DESC, id DESC`).all(projectId, sinceIso)
+    : getDatabase().prepare(`SELECT id, created_at, data FROM executions WHERE created_at >= ? ORDER BY created_at DESC, id DESC`).all(sinceIso)) as { id: string; created_at: string; data: string }[];
+  return rows.map(toStoredExecution);
+}
+
 /** The most recent execution of each project, whenever it happened. */
 export function listLatestExecutionPerProject(): StoredExecution[] {
 

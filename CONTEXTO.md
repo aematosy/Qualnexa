@@ -90,7 +90,7 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 |---|---|---|
 | 1 | **AI Insights**: proveedor configurable (Claude / OpenAI / Ollama), triage de fallos, tests inestables, briefing y asistente con herramientas | ✅ Hecho (1.3.0, change `2026-12-06-add-ai-insights`) |
 | 2 | **Ingesta CI/CD**: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins / Azure con rama, commit y entorno | ✅ Hecho (1.4.0, change `2026-12-06-add-ci-ingestion`) |
-| 3 | Comparación de entornos y ramas; histórico por test | Pendiente |
+| 3 | **Comparación de entornos y ramas** (sección Compare) e **histórico por test** | ✅ Hecho (1.6.0, change `2026-12-07-add-environment-comparison`) |
 | 4 | Notificaciones Slack / Microsoft Teams / Email (fallos nuevos, inestabilidad, caídas de pass rate, resumen IA) | Pendiente |
 | 5 | **Cuentas de equipo** (Google/GitHub/email, roles, invitaciones) y **Settings funcional**: ✅ Hecho (1.5.0, change `2026-12-06-add-team-accounts`). Landing pública: pendiente | Parcial |
 
@@ -124,6 +124,7 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - **Quién puede crear cuenta:** invitados, dominios de `QUALNEXA_ALLOWED_DOMAINS`, o cualquiera con `QUALNEXA_OPEN_SIGNUP=true`. Los `ADMIN` invitan desde Settings → Team.
 - **Correo:** Resend (`RESEND_API_KEY` + `EMAIL_FROM`, o desde Settings → Email). Sin clave y fuera de producción, los correos quedan en `GET /api/auth/dev-mailbox`; en producción sin clave, registrarse o invitar falla con un mensaje claro.
 - **Secretos de Settings:** cifrados con AES-256-GCM; clave maestra `QUALNEXA_SECRET_KEY` o `<QUALNEXA_DATA_DIR>/secret.key` (600). Hacer copia de esa clave aparte de la base: sin ella hay que volver a introducir los secretos.
+- **Buzón de desarrollo:** sin Resend, los correos (activación, invitación, restablecer) se ven en `http://127.0.0.1:5173/#/auth/mailbox`, con botón para abrir cada enlace; solo el más reciente de cada tipo es válido.
 - **E2E:** `e2e/full_e2e.py` crea el primer `ADMIN` en un backend nuevo (contraseña aleatoria, activación por el buzón local); contra un backend existente usar `QUALNEXA_E2E_ADMIN_EMAIL` / `QUALNEXA_E2E_ADMIN_PASSWORD`.
 
 
@@ -139,6 +140,7 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-inspeccionarse para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
+- Compare y el histórico por test se calculan al leer (60 días en Compare, hasta 90 en el histórico), sin tabla de resultados por test. Los nombres de entorno no se normalizan (`staging` ≠ `stg`), y un test sin enlace al catálogo se identifica por suite + nombre, así que el JUnit y el JSON de Playwright del mismo test sin catálogo cuentan como dos tests.
 - Dashboard: lee las ejecuciones del periodo y el anterior (máx. 60 días) en cada consulta, sin agregados persistidos; los tests sin `catalogTestId` (anteriores a 0.9.0) se agrupan por suite + nombre. "Inestable" = pasó y falló en el periodo (no reintentos del mismo run salvo `FLAKY`).
 - Edición de datos: Excel solo en la primera hoja; tablas de Examples con comentarios entre filas no se editan desde Qualnexa; Examples dinámicos que no sean `read('…csv|xlsx')` solo se muestran.
 - AI Insights: con Ollama local (`qwen3:14b`) cada análisis tarda 2–4 min y los modelos pequeños pueden dar textos menos precisos; con Claude es más rápido y fiable pero tiene coste. Los análisis se guardan y no se repiten solos. Por eso la nota de salud del briefing se calcula en código, no la da el modelo.
@@ -160,6 +162,7 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - **Java:** Temurin 17 (por defecto), Homebrew `openjdk@21` y `openjdk` 27. En la terminal, `usejava 21` / `usejava 17` y cambio automático al hacer `cd` según `.java-version`/`pom.xml`/Gradle (definido en `~/.zshrc`; copia previa en `~/.zshrc.bak-usejava-20261205`).
 - **Herramientas:** Node 25, Maven y Gradle de Homebrew.
 - **OpenSpec:** dependencia de desarrollo en la raíz (`npx openspec`), telemetría desactivada.
+- **Login con Google (máquina de desarrollo):** cliente OAuth "Qualnexa Dev" del proyecto Google Cloud `qualnexa` (cuenta del usuario), con callback `http://127.0.0.1:5173/api/auth/oauth/google/callback` (y `localhost:5173`). Client ID y secret guardados cifrados en Settings → Sign-in & access de la base local (`backend/.data`), no en `.env`. El consent screen está en modo prueba: solo entran los test users configurados en Google. Vite escucha en `127.0.0.1:5173` (`localhost` solo, en macOS, puede quedar en IPv6 y romper los enlaces de los correos).
 - **Identidad git:** no hay configuración global; los commits se hacen con `git -c user.name=… -c user.email=…` usando el mismo autor que los commits recientes (`git log -1 --format='%an <%ae>'`).
 
 ## 8. Decisiones tomadas
@@ -185,8 +188,17 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 | 2026-12-06 | Ingesta CI: tokens por proyecto (`qnx_<prefijo>_<secreto>`, solo hash sha256), la publicación crea una Execution normal con `trigger: CI` y los mismos parsers/linkers que las ejecuciones locales; idempotencia por `externalId`; proyectos solo-CI (`ci://<slug>`) que no se ejecutan localmente. |
 | 2026-12-06 | Cuentas: sesiones opacas en SQLite (cookie `qnx_session` httpOnly, solo hash sha256 guardado, caducidad deslizante) en vez de JWT, para poder revocarlas; OAuth iniciado en el backend con `state` en cookie; un hook global con lista blanca protege toda la API (una ruta nueva queda protegida por defecto); CSRF por `SameSite=Lax` + comprobación de `Origin`. |
 | 2026-12-06 | Configuración editable desde Settings guardada en la tabla `settings` (secretos AES-256-GCM, clave maestra fuera de la base) y leída en cada uso mediante `effectiveEnv()`: el entorno manda sobre lo guardado y nada requiere reiniciar. URLs con tokens de un solo uso se redactan en los logs. |
+| 2026-12-07 | Compare e histórico por test calculados al leer sobre las ejecuciones guardadas, con una identidad de test única (`c:<catalogTestId>` o `n:<suite>␟<nombre>`) compartida por Reports, Dashboard, Compare y la IA; tabla `test_results` descartada mientras los volúmenes sean pequeños. Veredictos con orden fijo (Regresión, Mejora, Falla en ambos, Inestable, Más lento ≥1,5× y ≥500 ms, Solo en A/B). |
 
 ## 9. Bitácora (versionada)
+
+### 1.6.0 — 2026-12-07
+- **Compare** (fase 3): calidad por entorno o por rama (ejecuciones, pass rate, duración media, último estado y pass rate diario), con "sin entorno"/"sin rama" para comparar ejecuciones locales contra CI; comparación A → B con indicadores enfrentados y veredicto por test (Regresión, Falla en ambos, Inestable, Más lento, Solo en B, Mejora, Solo en A, Sin cambios), contadores filtrables y orden por gravedad. `GET /api/analytics/comparison`.
+- **Histórico por test:** panel lateral desde el detalle del reporte, el Dashboard y Compare: pass rate, flip rate, racha, duración media y p95, tira de resultados, desglose por entorno y rama, fallos agrupados y cada ejecución enlazada. Une las ejecuciones locales y de CI de un mismo test del catálogo. `GET /api/analytics/test-history`; la IA usa la misma función.
+- **Enlace directo a una ejecución:** el detalle pide al backend la ejecución que no está cargada; "Run not found" solo si no existe.
+- **Login arreglado en la máquina de desarrollo:** Vite escucha en `127.0.0.1` (los enlaces de los correos apuntaban a una dirección sin servidor), nueva página de buzón de desarrollo `#/auth/mailbox` enlazada desde el login; Google OAuth configurado desde Settings y probado de verdad (cuenta vinculada, rol ADMIN).
+- E2E real: 145 comprobaciones OK (sección nueva `compare`: veredictos entre entornos y ramas, histórico con local + CI, 400 con A = B, 404 de ejecución inexistente); el E2E ignora reportes Cucumber vacíos. UI verificada: Compare, comparación qa → staging, histórico desde Compare y Dashboard, enlace directo a una ejecución publicada tras cargar la página.
+- 155 tests de backend, 19 de frontend. Change archivado `2026-12-07-add-environment-comparison`; nuevas specs `environment-comparison` y `test-history`.
 
 ### 1.5.0 — 2026-12-06
 - **Cuentas de equipo y API protegida:** toda la API exige sesión (salvo auth, ingesta con token y el script). Usuarios, identidades, sesiones y tokens de un solo uso persistentes (migración 5). Login con email + contraseña (activación por correo), Google y GitHub (flujo iniciado en el backend con `state` verificado, solo emails verificados, vínculo por email). Roles `ADMIN`/`MEMBER` (nunca sin admin), invitaciones por correo, restablecer contraseña, perfil propio y cierre de otras sesiones. CORS restringido y rechazo de orígenes ajenos.

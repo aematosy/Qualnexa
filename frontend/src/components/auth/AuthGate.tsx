@@ -18,6 +18,10 @@ import {
 } from "../../lib/session";
 
 import {
+  DevMailbox,
+} from "./DevMailbox";
+
+import {
   AuthScreen,
   authPageFromHash,
   type AuthPage,
@@ -75,6 +79,10 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
         <Loader2 size={16} className="mr-2 animate-spin" />Loading Qualnexa…
       </div>
     );
+  }
+
+  if (page?.kind === "mailbox") {
+    return <DevMailbox />;
   }
 
   // Links from emails work whether or not someone is signed in on this browser.
