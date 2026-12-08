@@ -273,3 +273,17 @@ a:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .qn-pulse-ring { animation: none; }
 }
+
+/* Landing: data flowing along the illustration's connectors. */
+@keyframes qn-flow {
+  to { stroke-dashoffset: -24; }
+}
+
+.qn-flow {
+  stroke-dasharray: 4 8;
+  animation: qn-flow 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qn-flow { animation: none; }
+}

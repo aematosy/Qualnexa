@@ -23,9 +23,15 @@ import {
 
 import {
   AuthScreen,
-  authPageFromHash,
-  type AuthPage,
 } from "./AuthScreen";
+
+import {
+  LandingPage,
+} from "../landing/LandingPage";
+
+import {
+  resolvePublicView,
+} from "../../lib/public-route";
 
 export interface Session {
   user: CurrentUser;
@@ -35,17 +41,30 @@ export interface Session {
 }
 
 /**
- * Nothing of Qualnexa is shown without a session: the gate loads the
- * current user, shows the sign-in screen otherwise (and when a request
- * reports the session ended), and handles the pages opened from emails.
+ * Nothing of the workspace is shown without a session: the gate loads the
+ * current user and, without one, shows the public landing page (fresh visit)
+ * or the sign-in screen (`#/login`, `#/signup`, or a session that ended while
+ * in use). It also handles the pages opened from emails.
  */
 export function AuthGate({ children }: { children: (session: Session) => ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null | undefined>(undefined);
   const [hash, setHash] = useState(() => window.location.hash);
+  // Set when a session ends while Qualnexa is open: show the form, not the landing.
+  const [sessionLost, setSessionLost] = useState(false);
 
   useEffect(() => {
-    const onHash = () => setHash(window.location.hash);
-    const onUnauthorized = () => setUser(null);
+    const onHash = () => {
+      const next = window.location.hash;
+      setHash(next);
+      // Choosing the home page (e.g. "Qualnexa home" on the form) shows the landing again.
+      if (next === "" || next === "#/" || next === "#") setSessionLost(false);
+    };
+    const onUnauthorized = () => {
+      setUser((current) => {
+        if (current) setSessionLost(true);
+        return null;
+      });
+    };
     window.addEventListener("hashchange", onHash);
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => {
@@ -67,11 +86,10 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
 
   const signOut = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
+    setSessionLost(true);
     setUser(null);
     window.location.hash = "#/login";
   }, []);
-
-  const page: AuthPage | undefined = authPageFromHash(hash);
 
   if (user === undefined) {
     return (
@@ -81,17 +99,19 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     );
   }
 
-  if (page?.kind === "mailbox") {
+  const route = resolvePublicView(hash, user !== null, sessionLost);
+
+  if (route.view === "mailbox") {
     return <DevMailbox />;
   }
 
-  // Links from emails work whether or not someone is signed in on this browser.
-  if (page && page.kind !== "form") {
-    return <AuthScreen key={hash} page={page} onSignedIn={onSignedIn} />;
+  if (route.view === "auth") {
+    // The sign-in form stays mounted across #/login ⇄ #/signup; pages from emails remount per link.
+    return <AuthScreen key={route.page.kind === "form" ? `form:${route.page.error ?? ""}` : hash} page={route.page} onSignedIn={onSignedIn} />;
   }
 
-  if (!user) {
-    return <AuthScreen key={hash} page={page ?? { kind: "form" }} onSignedIn={onSignedIn} />;
+  if (route.view === "landing" || !user) {
+    return <LandingPage />;
   }
 
   return <>{children({ user, setUser, signOut })}</>;

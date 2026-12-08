@@ -33,13 +33,16 @@ import {
 } from "../../lib/session";
 
 import {
+  type AuthMode,
+  type AuthPage,
+} from "../../lib/public-route";
+
+import {
   GitHubMark,
   GoogleMark,
 } from "./brand-icons";
 
-type Mode = "signin" | "signup" | "forgot";
-export type AuthPage = { kind: "form"; error?: string } | { kind: "verify" | "invite" | "reset"; token: string } | { kind: "mailbox" };
-
+type Mode = AuthMode | "forgot";
 const ERRORS: Record<string, string> = {
   oauth_state: "The sign-in expired or was interrupted. Please try again.",
   oauth_cancelled: "Sign-in was cancelled.",
@@ -49,17 +52,6 @@ const ERRORS: Record<string, string> = {
   not_invited: "You need an invitation to join this workspace. Ask an administrator.",
   disabled: "This account is disabled. Ask an administrator.",
 };
-
-/** Reads `#/auth/<page>?token=…` and `#/login?error=…`. */
-export function authPageFromHash(hash: string): AuthPage | undefined {
-  const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
-  const params = new URLSearchParams(query);
-  if (path === "/auth/mailbox") return { kind: "mailbox" };
-  const page = /^\/auth\/(verify|invite|reset)$/.exec(path)?.[1] as "verify" | "invite" | "reset" | undefined;
-  if (page) return { kind: page, token: params.get("token") ?? "" };
-  if (path === "/login") return { kind: "form", error: params.get("error") ?? undefined };
-  return undefined;
-}
 
 function Field({ label, icon, ...props }: { label: string; icon: ReactNode } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
@@ -136,7 +128,26 @@ function Brand() {
  */
 export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (user: CurrentUser) => void }) {
   const [providers, setProviders] = useState<AuthProviders | null>(null);
-  const [mode, setMode] = useState<Mode>("signin");
+  const [mode, setModeState] = useState<Mode>(page.kind === "form" && page.mode ? page.mode : "signin");
+
+  // Sign-in and sign-up each have their own address, so a reload or a shared link keeps the mode.
+  function setMode(next: Mode) {
+    setModeState(next);
+    if (next !== "forgot" && page.kind === "form") {
+      const target = next === "signup" ? "#/signup" : "#/login";
+      if (window.location.hash !== target) {
+        window.history.replaceState(null, "", target);
+        // replaceState fires no event: tell the gate, which keeps the form mounted.
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      }
+    }
+  }
+
+  // A link to #/login or #/signup while the form is open switches the mode.
+  const routeMode = page.kind === "form" ? page.mode : undefined;
+  useEffect(() => {
+    if (routeMode) setModeState(routeMode);
+  }, [routeMode]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -151,7 +162,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
   }, []);
 
   useEffect(() => {
-    if (providers?.firstAccount) setMode("signup");
+    if (providers?.firstAccount) setModeState("signup");
   }, [providers?.firstAccount]);
 
   // Pages opened from an email.
@@ -244,7 +255,10 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
       <main className="flex items-center justify-center px-6 py-12">
         <div className="w-full max-w-[400px]">
           <div className="mb-7">
-            <div className="mb-6 flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:hidden"><ShieldCheck size={18} className="text-[var(--accent-strong)]" />Qualnexa</div>
+            <div className="mb-6 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:invisible"><ShieldCheck size={18} className="text-[var(--accent-strong)]" />Qualnexa</div>
+              <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Qualnexa home</a>
+            </div>
             <h2 className="text-[24px] font-semibold tracking-tight">{heading.title}</h2>
             <p className="mt-1.5 text-[13px] leading-5 text-[var(--text-tertiary)]">{heading.text}</p>
           </div>

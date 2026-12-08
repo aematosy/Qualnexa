@@ -36,7 +36,12 @@ Toda ruta `/api/*` SHALL exigir una sesión válida de un usuario activo y verif
 
 #### Scenario: Interfaz sin sesión
 
-- **WHEN** se abre Qualnexa sin sesión, o una sesión caduca mientras se usa
+- **WHEN** se abre Qualnexa sin sesión en la ruta raíz
+- **THEN** se muestra la landing pública y no se muestran datos de proyectos ni ejecuciones
+
+#### Scenario: Sesión caducada en la interfaz
+
+- **WHEN** una sesión caduca mientras se usa, o se abre `#/login` sin sesión
 - **THEN** se muestra la pantalla de inicio de sesión y no se muestran datos de proyectos ni ejecuciones
 
 ### Requirement: Rutas públicas de la API

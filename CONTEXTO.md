@@ -3,7 +3,7 @@
 > Documento vivo y versionado. Se lee al **empezar cada sesión** y se actualiza al **terminar cada cambio**.
 > Reglas permanentes del proyecto: [`CLAUDE.md`](CLAUDE.md). Comportamiento acordado del sistema: [`openspec/specs/`](openspec/specs).
 
-**Última actualización:** 2026-12-06 · **Rama de trabajo:** `feat/execution-status-error-timeout`
+**Última actualización:** 2026-12-08 · **Rama de trabajo:** `feat/execution-status-error-timeout`
 
 ---
 
@@ -92,7 +92,7 @@ Visión: además de ejecutar, Qualnexa interpreta resultados con agentes de IA y
 | 2 | **Ingesta CI/CD**: API con token para publicar JUnit/Allure desde GitHub Actions / GitLab / Jenkins / Azure con rama, commit y entorno | ✅ Hecho (1.4.0, change `2026-12-06-add-ci-ingestion`) |
 | 3 | **Comparación de entornos y ramas** (sección Compare) e **histórico por test** | ✅ Hecho (1.6.0, change `2026-12-07-add-environment-comparison`) |
 | 4 | **Notificaciones** Slack / Microsoft Teams / Email (ejecución fallida, regresión, test inestable nuevo, caída de pass rate, recuperado; análisis de IA opcional) | ✅ Hecho (1.7.0, change `2026-12-07-add-notifications`) |
-| 5 | **Cuentas de equipo** (Google/GitHub/email, roles, invitaciones) y **Settings funcional**: ✅ Hecho (1.5.0, change `2026-12-06-add-team-accounts`). Landing pública: pendiente | Parcial |
+| 5 | **Cuentas de equipo** (Google/GitHub/email, roles, invitaciones) y **Settings funcional** (1.5.0, change `2026-12-06-add-team-accounts`); **landing pública** (1.9.0, change `2026-12-08-add-public-landing`) | ✅ Hecho |
 
 ### Configuración de la IA (Settings → AI provider, o variables del backend)
 
@@ -202,8 +202,16 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 | 2026-12-07 | Notificaciones por un evento en proceso (`execution-events`) que emiten `ExecutionService` e `IngestionService` tras guardar el estado final; los listeners corren en microtareas y sus fallos nunca afectan a la ejecución. Detección por ámbito entorno + rama; deduplicación por hash (regla, canal, evento, proyecto, ámbito, tests) durante 6 h; webhooks restringidos a hosts HTTPS de los proveedores (evita SSRF). |
 | 2026-12-07 | JUnit: los totales salen de los `<testcase>` cuando existen; los atributos de `<testsuite>` solo cuentan si no hay casos (había reportes sin `failures` que se guardaban `PASSED` con tests fallidos). |
 | 2026-12-07 | Proveedores de IA como catálogo declarativo (URL, clave, formato estructurado, herramientas, cómo listar modelos) sobre dos implementaciones: SDK de Anthropic y protocolo OpenAI Chat Completions (Azure solo cambia URL y cabecera `api-key`). Copilot excluido por no tener API pública; se ofrece GitHub Models. |
+| 2026-12-08 | Landing pública en `#/` sin sesión, solo con contenido estático y la política de registro pública (`/api/auth/providers`); nada del workspace. La sesión caducada va al formulario, no a la landing. Enrutado por hash con una función pura (`lib/public-route.ts`), sin react-router. Sin capturas ni cifras: ilustración esquemática. La lista de funcionalidades es estática: revisarla al añadir capacidades. |
 
 ## 9. Bitácora (versionada)
+
+### 1.9.0 — 2026-12-08
+- **Landing pública** (fase 5, completa el roadmap de producto): quien abre Qualnexa sin sesión ve una página de presentación con cabecera, ilustración esquemática (frameworks → Qualnexa → resultados, analytics, IA, alertas), frameworks en dos grupos (adaptador propio: Playwright, Pytest, Karate, Serenity/Cucumber; por comando personalizado: Cypress, JUnit, TestNG, Selenium, Maven, Gradle, npm), 9 funcionalidades, "cómo funciona" en 3 pasos, sección self-hosted y CTA final. Modo claro/oscuro con la preferencia de la app y diseño móvil.
+- **CTAs según la política real:** workspace nuevo → "Set up your workspace"; registro abierto → "Create account" + "Sign in"; solo invitación (o política no disponible) → "Sign in" con aviso.
+- **Rutas:** `#/login` y `#/signup` abren el formulario en su modo (el hash se mantiene al cambiar de modo); "Qualnexa home" vuelve a la landing; con sesión `#/` abre la app; una sesión caducada lleva al formulario. Metadatos `description`, `og:*` y `theme-color`.
+- Verificado en el navegador con un backend aislado: workspace nuevo, solo invitación, login real → app, sesión caducada → formulario, vuelta a la landing, 375 px sin scroll horizontal, modo oscuro; la landing solo llama a `/api/auth/me` y `/api/auth/providers`.
+- 172 tests de backend, 26 de frontend. Change archivado `2026-12-08-add-public-landing`; nueva spec `public-landing`.
 
 ### 1.8.0 — 2026-12-07
 - **Catálogo de proveedores de IA:** Claude, OpenAI (ChatGPT), Google Gemini, GitHub Models, Azure OpenAI, OpenRouter, Groq, Mistral, DeepSeek, xAI Grok, Ollama, LM Studio y servidores compatibles con OpenAI; clave cifrada por proveedor en Settings; formato de respuesta según capacidad (JSON Schema, modo JSON con esquema en instrucciones) con reintento en modo JSON si un modelo rechaza JSON Schema; error claro si el modelo no admite herramientas.
