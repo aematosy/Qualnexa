@@ -9,6 +9,8 @@ export type ExecutionSelection =
   | {
       type: "TESTS";
       testIds: string[];
+      /** Lines of the Examples rows to run, by test id (parametrized scenarios). */
+      exampleLines?: Record<string, number[]>;
     }
   | {
       type: "LABELS";
@@ -63,6 +65,10 @@ export interface ExecutionPlan {
   buildTools: string[];
 
   readiness: ReadinessCheck[];
+
+  runtimeSelection?: {
+    javaHome?: string;
+  };
 
   status:
     | "READY"

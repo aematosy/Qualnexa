@@ -1,0 +1,87 @@
+# Spec Delta
+
+## Purpose
+
+Definir cómo se consulta el histórico de ejecuciones de Qualnexa (por proyecto, por estado, en orden y por páginas) y cómo se presenta en la interfaz, a partir de las ejecuciones persistidas.
+
+## ADDED Requirements
+
+### Requirement: Listado de ejecuciones
+
+El sistema SHALL exponer `GET /api/executions` con las ejecuciones guardadas, de la más reciente a la más antigua (por momento de creación), filtrables por `projectId` y por uno o varios `status`. Cada entrada MUST incluir: `id`, proyecto (`projectId`, `projectName`), `status`, `trigger`, frameworks, entorno, selección, tests planificados, `createdAt`, `startedAt`, `finishedAt`, `durationMs`, `exitCode`, resultado normalizado, `error` y número de artifacts. Las entradas MUST NOT incluir logs.
+
+#### Scenario: Histórico de un proyecto
+
+- **WHEN** el cliente pide `GET /api/executions?projectId=<id>`
+- **THEN** recibe solo las ejecuciones de ese proyecto, la más reciente primero
+
+#### Scenario: Filtro por estado
+
+- **WHEN** el cliente pide `GET /api/executions?status=FAILED&status=ERROR`
+- **THEN** recibe solo ejecuciones en `FAILED` o `ERROR`
+
+#### Scenario: Ejecución en curso
+
+- **WHEN** hay una ejecución `RUNNING`
+- **THEN** aparece en el listado con su estado actual
+
+#### Scenario: Parámetros inválidos
+
+- **WHEN** `status` no es un estado válido o `limit` no es un entero entre 1 y 200
+- **THEN** el sistema responde `400`
+
+### Requirement: Paginación del histórico
+
+El listado SHALL devolver como máximo `limit` entradas (50 por defecto, 200 como máximo) y un cursor opaco `nextCursor` cuando haya más. Pedir el listado con ese cursor MUST devolver las entradas siguientes sin repetir ni saltar ninguna, aunque entre tanto se creen ejecuciones nuevas.
+
+#### Scenario: Recorrer todas las páginas
+
+- **WHEN** el cliente pide páginas sucesivas con `nextCursor` hasta que no venga
+- **THEN** recibe cada ejecución exactamente una vez
+
+#### Scenario: Ejecuciones nuevas durante la paginación
+
+- **WHEN** se crea una ejecución mientras el cliente recorre páginas
+- **THEN** las páginas siguientes no la repiten ni desplazan las entradas ya devueltas
+
+### Requirement: Selección registrada en cada ejecución
+
+Al crear una ejecución, el sistema SHALL guardar la selección del plan (todos los tests, contenedor, tests concretos o etiquetas con su modo de combinación) y el número de tests planificados, y MUST devolverlos en el listado y en `GET /api/executions/jobs/:id`. Las ejecuciones creadas antes de este cambio no tienen selección registrada.
+
+#### Scenario: Ejecución por tag
+
+- **WHEN** se ejecuta un plan con selección por tag `@smoke` que planifica 4 tests
+- **THEN** la ejecución registra la selección `LABELS` con `@smoke` y 4 tests planificados
+
+### Requirement: Histórico en la interfaz
+
+La interfaz SHALL mostrar el histórico en la sección "History" del sidebar, con todas las ejecuciones de la más reciente a la más antigua, filtros por proyecto y estado, y carga de más entradas por páginas. Cada fila MUST mostrar proyecto, estado, qué se seleccionó, entorno, inicio, duración y los totales de resultado si los hay, y al pulsarla MUST abrir el detalle de la ejecución con sus logs. Los datos MUST venir de la API, sin valores simulados.
+
+#### Scenario: Revisar una ejecución pasada
+
+- **WHEN** el usuario abre "History" y pulsa una ejecución terminada
+- **THEN** ve su estado, resultado y logs completos
+
+#### Scenario: Filtrar el histórico
+
+- **WHEN** el usuario filtra "History" por un proyecto y por los estados `FAILED` y `ERROR`
+- **THEN** solo ve ejecuciones de ese proyecto en esos estados
+
+#### Scenario: Sin ejecuciones
+
+- **WHEN** no hay ejecuciones que cumplan los filtros
+- **THEN** la sección lo indica en lugar de mostrar datos de ejemplo
+
+### Requirement: Ejecuciones en el detalle de proyecto
+
+El panel de ejecuciones del detalle de un proyecto SHALL mostrar en cada fila qué se seleccionó, y su filtro de estado MUST ofrecer y aplicar los estados canónicos de ejecución (`QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `ERROR`, `CANCELLED`, `TIMEOUT`).
+
+#### Scenario: Filtrar ejecuciones fallidas del proyecto
+
+- **WHEN** el usuario filtra el panel de ejecuciones del proyecto por `FAILED`
+- **THEN** ve exactamente las ejecuciones de ese proyecto en estado `FAILED`
+
+#### Scenario: Qué se ejecutó
+
+- **WHEN** una ejecución del proyecto se lanzó por el tag `@smoke`
+- **THEN** su fila indica `@smoke` como selección

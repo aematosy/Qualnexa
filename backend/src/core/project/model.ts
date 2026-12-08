@@ -1,7 +1,9 @@
 export type ProjectSourceType =
   | "LOCAL_PATH"
   | "LOCAL_UPLOAD"
-  | "GIT";
+  | "GIT"
+  /** No code here: results arrive only from CI pipelines (ingestion). */
+  | "CI";
 
 export interface ProjectSourceDescriptor {
   type: ProjectSourceType;
@@ -28,6 +30,13 @@ export interface BuildToolDescriptor {
   type: string;
   versionConstraint?: string | undefined;
   wrapperAvailable: boolean;
+
+  /**
+   * Absolute build output directory when the project moves it away from
+   * the tool's default (e.g. Maven `<build><directory>`). Reports such as
+   * JUnit XML are also searched there.
+   */
+  outputDirectory?: string | undefined;
 }
 
 export interface CatalogVocabulary {
@@ -61,6 +70,9 @@ export interface FrameworkDescriptor {
   vocabulary: CatalogVocabulary;
 
   selectors: TestSelectorDescriptor[];
+
+  /** Labels whose tests the framework itself never runs (e.g. Karate's @ignore). */
+  skippedLabels?: string[] | undefined;
 }
 
 export interface TestCaseDescriptor {
@@ -150,4 +162,7 @@ export interface ProjectManifest {
     | "PARTIAL"
     | "UNSUPPORTED"
     | "FAILED";
+
+  /** When the code was last inspected (registration or re-scan). Absent on older projects. */
+  inspectedAt?: string | undefined;
 }

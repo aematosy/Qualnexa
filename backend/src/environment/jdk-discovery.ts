@@ -1,4 +1,5 @@
 import {
+  access,
   readdir,
   realpath,
 } from "node:fs/promises";
@@ -15,12 +16,24 @@ import {
   probeCommand,
 } from "./tool-probe.js";
 
+import {
+  parseJavaMajorVersion,
+} from "./java-version.js";
+
 export interface JdkCandidate {
   path: string;
   version?: string | undefined;
+  majorVersion?: number | undefined;
   vendor?: string | undefined;
   isSystemDefault: boolean;
 }
+
+// Homebrew "opt" links (e.g. /opt/homebrew/opt/openjdk@21) survive
+// `brew upgrade`, unlike the versioned Cellar directories they point to.
+const HOMEBREW_OPT_ROOTS = [
+  "/opt/homebrew/opt",
+  "/usr/local/opt",
+];
 
 const VERSION_PATTERN =
   /version "([^"]+)"/;
@@ -39,6 +52,7 @@ function javaExecutableFor(
 
 async function listGlobDirectories(
   parent: string,
+  includeSymbolicLinks = false,
 ): Promise<string[]> {
 
   try {
@@ -53,7 +67,11 @@ async function listGlobDirectories(
     return entries
       .filter(
         (entry) =>
-          entry.isDirectory(),
+          entry.isDirectory() ||
+          (
+            includeSymbolicLinks &&
+            entry.isSymbolicLink()
+          ),
       )
       .map(
         (entry) =>
@@ -81,36 +99,30 @@ async function candidateHomeDirectories(): Promise<string[]> {
       ),
     );
 
-    for (
-      const cellarRoot
-      of await listGlobDirectories(
-        "/opt/homebrew/Cellar",
-      )
-    ) {
-      if (
-        !cellarRoot
-          .split("/")
-          .pop()
-          ?.startsWith("openjdk")
-      ) {
-        continue;
-      }
-
+    for (const optRoot of HOMEBREW_OPT_ROOTS) {
       for (
-        const versionDir
+        const entry
         of await listGlobDirectories(
-          cellarRoot,
+          optRoot,
+          true,
         )
       ) {
-        directories.push(
-          join(
-            versionDir,
-            "libexec",
-            "openjdk.jdk",
-            "Contents",
-            "Home",
-          ),
-        );
+        if (
+          entry
+            .split("/")
+            .pop()
+            ?.startsWith("openjdk")
+        ) {
+          directories.push(
+            join(
+              entry,
+              "libexec",
+              "openjdk.jdk",
+              "Contents",
+              "Home",
+            ),
+          );
+        }
       }
     }
   }
@@ -173,7 +185,52 @@ async function candidateHomeDirectories(): Promise<string[]> {
   return directories;
 }
 
+async function isJdkHome(
+  home: string,
+): Promise<boolean> {
+
+  try {
+    await access(
+      javaExecutableFor(home),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The JDK that build tools pick up when Qualnexa does not override it:
+ * JAVA_HOME inherited by the backend (Maven, Gradle and the macOS
+ * /usr/bin/java launcher all honour it), else the `java` found on PATH.
+ */
 async function resolveSystemDefaultHome(): Promise<string | undefined> {
+
+  const inheritedHome =
+    process.env.JAVA_HOME?.trim();
+
+  if (
+    inheritedHome &&
+    await isJdkHome(inheritedHome)
+  ) {
+    return inheritedHome;
+  }
+
+  if (process.platform === "darwin") {
+    // /usr/bin/java is only a launcher stub; ask macOS for the real home.
+    const probe =
+      await probeCommand(
+        "/usr/libexec/java_home",
+        [],
+      );
+
+    const home =
+      probe.rawOutput?.trim();
+
+    return probe.found && home
+      ? home
+      : undefined;
+  }
 
   const whichCommand =
     process.platform === "win32"
@@ -219,10 +276,54 @@ async function resolveSystemDefaultHome(): Promise<string | undefined> {
   }
 }
 
+async function realHome(
+  home: string,
+): Promise<string> {
+
+  try {
+    return await realpath(home);
+  } catch {
+    return home;
+  }
+}
+
+/**
+ * Several paths can point to the same installation (Homebrew aliases such
+ * as openjdk, openjdk@25 and openjdk@27). Prefer the path whose name states
+ * the version it really contains, then the shortest one.
+ */
+function preferredPath(
+  current: JdkCandidate,
+  other: JdkCandidate,
+): JdkCandidate {
+
+  const statesVersion =
+    (candidate: JdkCandidate) =>
+      candidate.majorVersion !== undefined &&
+      candidate.path.includes(
+        `@${candidate.majorVersion}/`,
+      );
+
+  if (statesVersion(current) !== statesVersion(other)) {
+    return statesVersion(current)
+      ? current
+      : other;
+  }
+
+  return other.path.length < current.path.length
+    ? other
+    : current;
+}
+
 export async function discoverJdks(): Promise<JdkCandidate[]> {
 
   const systemDefaultHome =
     await resolveSystemDefaultHome();
+
+  const systemDefaultRealHome =
+    systemDefaultHome
+      ? await realHome(systemDefaultHome)
+      : undefined;
 
   const homeDirectories =
     new Set(
@@ -235,10 +336,11 @@ export async function discoverJdks(): Promise<JdkCandidate[]> {
     );
   }
 
-  const candidates:
-    JdkCandidate[] = [];
+  const byInstallation =
+    new Map<string, JdkCandidate>();
 
   for (const home of homeDirectories) {
+
     const probe =
       await probeCommand(
         javaExecutableFor(home),
@@ -255,28 +357,50 @@ export async function discoverJdks(): Promise<JdkCandidate[]> {
         VENDOR_PATTERN,
       );
 
-    candidates.push({
+    const installation =
+      await realHome(home);
+
+    const candidate: JdkCandidate = {
       path: home,
       version: probe.version,
+      majorVersion:
+        parseJavaMajorVersion(
+          probe.version,
+        ),
       vendor: vendorMatch?.[0]?.trim(),
       isSystemDefault:
-        systemDefaultHome === home,
-    });
+        installation === systemDefaultRealHome,
+    };
+
+    const existing =
+      byInstallation.get(
+        installation,
+      );
+
+    byInstallation.set(
+      installation,
+      existing
+        ? preferredPath(
+            existing,
+            candidate,
+          )
+        : candidate,
+    );
   }
 
-  return candidates.sort(
+  return [
+    ...byInstallation.values(),
+  ].sort(
     (left, right) => {
-      if (left.isSystemDefault) {
-        return -1;
+
+      if (left.isSystemDefault !== right.isSystemDefault) {
+        return left.isSystemDefault
+          ? -1
+          : 1;
       }
 
-      if (right.isSystemDefault) {
-        return 1;
-      }
-
-      return (right.version ?? "").localeCompare(
-        left.version ?? "",
-      );
+      return (right.majorVersion ?? 0) -
+        (left.majorVersion ?? 0);
     },
   );
 }

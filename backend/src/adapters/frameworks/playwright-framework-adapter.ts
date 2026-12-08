@@ -13,6 +13,7 @@ import type {
 } from "../../core/inspection/contracts.js";
 
 import type {
+  EnvironmentDescriptor,
   FrameworkDescriptor,
   TestCatalog,
   TestContainerDescriptor,
@@ -23,7 +24,12 @@ import {
 } from "../../core/inspection/file-finder.js";
 
 import {
+  parsePlaywrightFile,
+} from "./playwright-test-parser.js";
+
+import {
   readJsonIfExists,
+  readTextIfExists,
 } from "../../core/inspection/file-utils.js";
 
 type PackageJson = {
@@ -33,6 +39,11 @@ type PackageJson = {
   >;
 
   devDependencies?: Record<
+    string,
+    string
+  >;
+
+  scripts?: Record<
     string,
     string
   >;
@@ -50,6 +61,7 @@ const baseDescriptor: FrameworkDescriptor = {
     "SELECT_ALL",
     "SELECT_CONTAINER",
     "SELECT_TEST",
+    "SELECT_LABEL",
     "SELECT_EXPRESSION",
   ],
 
@@ -96,6 +108,17 @@ const baseDescriptor: FrameworkDescriptor = {
 
       kind:
         "TEST",
+    },
+
+    {
+      id:
+        "label",
+
+      displayName:
+        "Tags",
+
+      kind:
+        "LABEL",
     },
 
     {
@@ -171,6 +194,57 @@ export class PlaywrightFrameworkAdapter
     };
   }
 
+  async discoverEnvironments(
+    workspace: ProjectWorkspace,
+  ): Promise<EnvironmentDescriptor[]> {
+
+    const configCandidates = [
+      resolve(
+        workspace.root,
+        "playwright.config.ts",
+      ),
+      resolve(
+        workspace.root,
+        "playwright.config.js",
+      ),
+      resolve(
+        workspace.root,
+        "playwright.config.mjs",
+      ),
+      resolve(
+        workspace.root,
+        "playwright.config.cjs",
+      ),
+    ];
+
+    const environments =
+      new Map<string, EnvironmentDescriptor>();
+
+    for (const candidate of configCandidates) {
+      const content =
+        await readTextIfExists(candidate);
+
+      if (!content) {
+        continue;
+      }
+
+      for (const projectName of extractPlaywrightProjects(content)) {
+        environments.set(
+          projectName,
+          {
+            id: projectName,
+            displayName: projectName,
+            source: candidate,
+          },
+        );
+      }
+    }
+
+    return [
+      ...environments.values(),
+    ];
+  }
+
   async discoverTests(
     workspace: ProjectWorkspace,
   ): Promise<TestCatalog> {
@@ -179,13 +253,16 @@ export class PlaywrightFrameworkAdapter
       await findFiles(
         workspace.root,
         (_path, name) =>
-          /\.(spec|test)\.(ts|tsx|js|jsx)$/i.test(
+          /\.(spec|test)\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(
             name,
           ),
       );
 
     const containers:
       TestContainerDescriptor[] = [];
+
+    const labels =
+      new Set<string>();
 
     let testCount = 0;
 
@@ -196,72 +273,66 @@ export class PlaywrightFrameworkAdapter
           "utf8",
         );
 
-      const tests = [
-        ...content.matchAll(
-          /\btest(?:\.\w+)?\s*\(\s*["'`]([^"'`]+)["'`]/g,
-        ),
-      ].map(
-        (match, index) => ({
-          id:
-            `${relative(workspace.root, file)}:${index + 1}`,
+      const relativePath =
+        relative(
+          workspace.root,
+          file,
+        );
 
-          name:
-            match[1] ??
-            `Test ${index + 1}`,
+      const tests =
+        parsePlaywrightFile(
+          content,
+          relativePath,
+        );
 
-          path:
-            relative(
-              workspace.root,
-              file,
-            ),
-
-          labels: [],
-        }),
+      tests.forEach(
+        (test) =>
+          test.labels.forEach(
+            (label) => labels.add(label),
+          ),
       );
 
       testCount +=
         tests.length;
 
       containers.push({
-        id:
-          relative(
-            workspace.root,
-            file,
-          ),
-
+        id: relativePath,
         frameworkId:
           baseDescriptor.id,
-
-        name:
-          relative(
-            workspace.root,
-            file,
-          ),
-
-        path:
-          relative(
-            workspace.root,
-            file,
-          ),
-
+        name: relativePath,
+        path: relativePath,
         vocabulary:
           baseDescriptor.vocabulary,
-
         labels: [],
-
         tests,
       });
     }
 
     return {
       containers,
-
-      labels: [],
-
+      labels:
+        [...labels].sort(),
       selectors:
         baseDescriptor.selectors,
-
       testCount,
     };
   }
+}
+
+function extractPlaywrightProjects(
+  source: string,
+): string[] {
+
+  const projectNames = [
+    ...source.matchAll(
+      /name\s*:\s*["'`]([^"'`]+)["'`]/g,
+    ),
+  ].map(
+    (match) =>
+      match[1]?.trim() ?? "",
+  ).filter(Boolean);
+
+  return [
+    ...new Set(projectNames),
+  ];
 }

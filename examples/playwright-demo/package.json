@@ -1,0 +1,12 @@
+{
+  "name": "qualnexa-playwright-demo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright demo project used to validate Qualnexa end to end.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

@@ -9,6 +9,7 @@ export interface ToolStatus {
 export interface JdkCandidate {
   path: string;
   version?: string;
+  majorVersion?: number;
   vendor?: string;
   isSystemDefault: boolean;
 }

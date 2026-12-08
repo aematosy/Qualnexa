@@ -1,0 +1,24 @@
+# .github/workflows/tests.yml — run your suite, then publish the results to Qualnexa.
+name: tests
+on: [push, pull_request]
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx playwright install --with-deps
+      - run: npx playwright test --reporter=junit
+        env: { PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/junit.xml }
+      - name: Publish to Qualnexa
+        if: always()            # also when tests fail
+        env:
+          QUALNEXA_URL: ${{ vars.QUALNEXA_URL }}
+          QUALNEXA_TOKEN: ${{ secrets.QUALNEXA_TOKEN }}
+          QUALNEXA_ENVIRONMENT: staging
+          QUALNEXA_FRAMEWORK: playwright
+          QUALNEXA_ANALYZE: "true"
+        run: |
+          curl -fsSL "$QUALNEXA_URL/api/ingest/qualnexa-publish.sh" -o qualnexa-publish.sh
+          bash qualnexa-publish.sh "test-results/*.xml"

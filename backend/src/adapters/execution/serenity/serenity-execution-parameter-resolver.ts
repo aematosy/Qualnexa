@@ -13,9 +13,13 @@ implements ExecutionParameterSemanticResolver {
     const normalized =
       propertyName.trim();
 
+    // `environment` is the property Serenity reads; `serenity.environment`
+    // is kept so builds that already bind it keep working.
     if (
       normalized ===
-      "serenity.environment"
+        "environment" ||
+      normalized ===
+        "serenity.environment"
     ) {
       return {
         parameterId:

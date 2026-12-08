@@ -99,24 +99,29 @@ implements ProcessExecutor {
             },
           );
 
-        let stdout = "";
-        let stderr = "";
         let timedOut = false;
         let killEscalationTimer:
           NodeJS.Timeout | undefined;
 
-        onSpawn?.({
-          kill: (
-            signal = "SIGTERM",
-          ) => {
-            if (processHandle.pid) {
-              killProcessTree(
-                processHandle.pid,
-                signal,
-              );
-            }
+        // Only report a handle once the process really started, so a
+        // command that cannot start is never announced as running.
+        processHandle.on(
+          "spawn",
+          () => {
+            onSpawn?.({
+              kill: (
+                signal = "SIGTERM",
+              ) => {
+                if (processHandle.pid) {
+                  killProcessTree(
+                    processHandle.pid,
+                    signal,
+                  );
+                }
+              },
+            });
           },
-        });
+        );
 
         const timeoutTimer =
           setTimeout(
@@ -146,13 +151,16 @@ implements ProcessExecutor {
             timeoutMs,
           );
 
+        // Decode per stream so multi-byte characters split across chunks
+        // are not corrupted.
+        processHandle.stdout.setEncoding("utf8");
+        processHandle.stderr.setEncoding("utf8");
+
         processHandle.stdout.on(
           "data",
           (chunk) => {
             const text =
               chunk.toString();
-
-            stdout += text;
 
             onOutput?.({
               stream: "stdout",
@@ -166,8 +174,6 @@ implements ProcessExecutor {
           (chunk) => {
             const text =
               chunk.toString();
-
-            stderr += text;
 
             onOutput?.({
               stream: "stderr",
@@ -209,10 +215,6 @@ implements ProcessExecutor {
             resolve({
               exitCode:
                 code ?? -1,
-
-              stdout,
-
-              stderr,
 
               startedAt,
 

@@ -19,6 +19,10 @@ import type {
 } from "../../core/project/model.js";
 
 import {
+  parsePytestFile,
+} from "./pytest-test-parser.js";
+
+import {
   findFiles,
 } from "../../core/inspection/file-finder.js";
 
@@ -166,43 +170,23 @@ export class PytestFrameworkAdapter
           "utf8",
         );
 
-      const markerMatches = [
-        ...content.matchAll(
-          /@pytest\.mark\.([A-Za-z0-9_]+)/g,
-        ),
-      ];
+      const relativePath =
+        relative(
+          workspace.root,
+          file,
+        );
 
-      markerMatches.forEach(
-        (match) => {
-          if (match[1]) {
-            markers.add(
-              match[1],
-            );
-          }
-        },
-      );
+      const tests =
+        parsePytestFile(
+          content,
+          relativePath,
+        );
 
-      const tests = [
-        ...content.matchAll(
-          /^def\s+(test_[A-Za-z0-9_]+)\s*\(/gm,
-        ),
-      ].map(
-        (match, index) => ({
-          id:
-            `${relative(workspace.root, file)}:${index + 1}`,
+      const fileLabels =
+        [...new Set(tests.flatMap((test) => test.labels))].sort();
 
-          name:
-            match[1] ??
-            `test_${index + 1}`,
-
-          path:
-            relative(
-              workspace.root,
-              file,
-            ),
-
-          labels: [],
-        }),
+      fileLabels.forEach(
+        (label) => markers.add(label),
       );
 
       testCount +=
@@ -233,7 +217,8 @@ export class PytestFrameworkAdapter
         vocabulary:
           descriptor.vocabulary,
 
-        labels: [],
+        labels:
+          fileLabels,
 
         tests,
       });

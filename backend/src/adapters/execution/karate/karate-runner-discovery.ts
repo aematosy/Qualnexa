@@ -157,3 +157,33 @@ export function findMostSpecificRunner(
 
   return best;
 }
+
+/**
+ * The most specific runner whose base path covers every one of `paths`,
+ * so a selection spanning several folders runs once, in one runner.
+ */
+export function findCoveringRunner(
+  paths: string[],
+  runners: KarateRunnerInfo[],
+): KarateRunnerInfo | undefined {
+
+  let best:
+    KarateRunnerInfo | undefined;
+
+  let bestLength = -1;
+
+  for (const runner of runners) {
+    for (const basePath of runner.basePaths) {
+      if (
+        paths.length > 0 &&
+        paths.every((path) => isPathUnderBase(path, basePath)) &&
+        basePath.length > bestLength
+      ) {
+        best = runner;
+        bestLength = basePath.length;
+      }
+    }
+  }
+
+  return best;
+}

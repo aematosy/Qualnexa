@@ -9,6 +9,7 @@ import type {
 import type {
   BuildInvocation,
   ExecutionPlan,
+  InvocationContext,
 } from "../../../core/execution/model.js";
 
 import type {
@@ -21,6 +22,7 @@ import {
 
 import {
   resolveFrameworkEnvironmentProperty,
+  resolveFrameworkReportProperties,
   resolveFrameworkTagStrategy,
 } from "../shared/framework-tag-strategy.js";
 
@@ -46,9 +48,53 @@ implements ExecutionRecipeProvider {
     );
   }
 
+  canApplySelection(
+    project: ProjectManifest,
+    plan: ExecutionPlan,
+  ): boolean {
+
+    const selectionType =
+      plan.selection.type;
+
+    if (selectionType === "ALL") {
+      return true;
+    }
+
+    const frameworkIds =
+      project.frameworks.map(
+        (framework) => framework.id,
+      );
+
+    const hasStrategy =
+      this.selectionStrategies.some(
+        (strategy) =>
+          frameworkIds.includes(
+            strategy.frameworkId,
+          ),
+      );
+
+    if (selectionType === "LABELS") {
+      const mavenProfiles =
+        project.executionProfiles.filter(
+          (profile) =>
+            profile.buildToolId.toUpperCase() ===
+            "MAVEN",
+        );
+
+      return (
+        hasStrategy ||
+        resolveTargetNames(mavenProfiles, "labels").length > 0 ||
+        resolveFrameworkTagStrategy(frameworkIds) !== undefined
+      );
+    }
+
+    return hasStrategy;
+  }
+
   async createInvocation(
     project: ProjectManifest,
     plan: ExecutionPlan,
+    context?: InvocationContext,
   ): Promise<BuildInvocation> {
 
     const mavenProfiles =
@@ -91,6 +137,16 @@ implements ExecutionRecipeProvider {
         "labels",
       );
 
+    if (context) {
+      Object.assign(
+        properties,
+        resolveFrameworkReportProperties(
+          frameworkIds,
+          context.reportsDirectory,
+        ),
+      );
+    }
+
     if (plan.environment) {
       const targets =
         environmentPropertyNames.length > 0
@@ -108,7 +164,9 @@ implements ExecutionRecipeProvider {
       }
     }
 
-    if (plan.selection.type !== "ALL") {
+    // ALL goes through the strategy too: it may pick which runner to use
+    // (Karate) so that a project with several runners does not run twice.
+    {
       const matchingStrategy =
         this.selectionStrategies.find(
           (strategy) =>
@@ -124,15 +182,9 @@ implements ExecutionRecipeProvider {
           plan.selectedTests,
         );
 
-      if (override) {
-        Object.assign(
-          properties,
-          override.properties,
-        );
-
-        testClassFilter =
-          override.testClassFilter;
-      } else if (
+      // Tags first, then the framework strategy on top: a strategy may
+      // restrict features (Cucumber) or replace the same property (Karate).
+      if (
         plan.selection.type === "LABELS"
       ) {
         const expression =
@@ -167,6 +219,16 @@ implements ExecutionRecipeProvider {
                   : expression;
           }
         }
+      }
+
+      if (override) {
+        Object.assign(
+          properties,
+          override.properties,
+        );
+
+        testClassFilter =
+          override.testClassFilter;
       }
     }
 

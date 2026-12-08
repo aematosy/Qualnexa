@@ -1,0 +1,389 @@
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  rm,
+  stat,
+} from "node:fs/promises";
+
+import {
+  randomUUID,
+} from "node:crypto";
+
+import {
+  basename,
+  join,
+} from "node:path";
+
+import type {
+  TestResultLinker,
+} from "../execution/contracts.js";
+
+import type {
+  CiProvider,
+  ExecutionArtifact,
+  ExecutionJob,
+  ExecutionResult,
+  SelectedTest,
+} from "../execution/model.js";
+
+import {
+  findExecutionByExternalId,
+  saveExecutionJob,
+} from "../execution/execution-store.js";
+
+import {
+  appendLogEntries,
+} from "../execution/execution-log-store.js";
+
+import {
+  emitExecutionFinished,
+} from "../execution/execution-events.js";
+
+import {
+  linkTestResults,
+} from "../execution/result-linking.js";
+
+import {
+  getProject,
+} from "../project/project-store.js";
+
+import type {
+  ProjectManifest,
+} from "../project/model.js";
+
+import {
+  reportsDirectoryFor,
+} from "../../config/reports-dir.js";
+
+import {
+  artifactsDirectoryFor,
+} from "../../config/artifacts-dir.js";
+
+import {
+  parseJunitXmlResults,
+} from "../../results/junit-xml-results-parser.js";
+
+import {
+  parseAllureResults,
+} from "../../results/allure-results-parser.js";
+
+import {
+  isCucumberJson,
+  parseCucumberJson,
+} from "../../results/cucumber-json-results-parser.js";
+
+import {
+  isPlaywrightJson,
+  parsePlaywrightJson,
+} from "../../results/playwright-json-results-parser.js";
+
+import {
+  readFile,
+} from "node:fs/promises";
+
+/** Allure helper files published next to `*-result.json`: not reports themselves. */
+const ALLURE_AUXILIARY = /-(container|attachment)\.json$/i;
+
+interface JsonReports {
+  cucumber: Parameters<typeof parseCucumberJson>[0];
+  playwright: Parameters<typeof parsePlaywrightJson>[0];
+  recognised: string[];
+  ignored: string[];
+}
+
+/** Classifies the published JSON files by content (Allure is read by its own parser). */
+async function classifyJson(directory: string, files: string[]): Promise<JsonReports> {
+  const reports: JsonReports = { cucumber: [], playwright: [], recognised: [], ignored: [] };
+
+  for (const file of files) {
+    if (/-result\.json$/i.test(file)) {
+      reports.recognised.push(file);
+      continue;
+    }
+    if (ALLURE_AUXILIARY.test(file)) continue;
+
+    try {
+      const document: unknown = JSON.parse(await readFile(join(directory, file), "utf8"));
+      if (isCucumberJson(document)) {
+        reports.cucumber.push(document);
+        reports.recognised.push(file);
+      } else if (isPlaywrightJson(document)) {
+        reports.playwright.push(document);
+        reports.recognised.push(file);
+      } else {
+        reports.ignored.push(file);
+      }
+    } catch {
+      reports.ignored.push(file);
+    }
+  }
+
+  return reports;
+}
+
+export class IngestionError extends Error {}
+
+export interface IngestMetadata {
+  branch?: string | undefined;
+  commit?: string | undefined;
+  commitMessage?: string | undefined;
+  environment?: string | undefined;
+  ciProvider: CiProvider;
+  pipelineUrl?: string | undefined;
+  buildNumber?: string | undefined;
+  startedAt?: string | undefined;
+  finishedAt?: string | undefined;
+  framework?: string | undefined;
+  externalId?: string | undefined;
+  analyze?: boolean | undefined;
+}
+
+export interface IngestOutcome {
+  executionId: string;
+  status: ExecutionJob["status"];
+  duplicate: boolean;
+  tests?: { total: number; passed: number; failed: number; skipped: number; flaky: number } | undefined;
+  error?: string | undefined;
+  url: string;
+  analysis?: { id?: string; status: string; message?: string } | undefined;
+}
+
+/** Triage hook (AI Insights); optional so ingestion works without it. */
+export interface TriageStarter {
+  startExecutionTriage(executionId: string): { id: string; status: string };
+}
+
+const PROVIDER_LABEL: Record<CiProvider, string> = {
+  github: "GitHub Actions",
+  gitlab: "GitLab CI",
+  jenkins: "Jenkins",
+  azure: "Azure Pipelines",
+  other: "CI",
+};
+
+const FRAMEWORK_NAMES: Record<string, string> = {
+  playwright: "Playwright", pytest: "Pytest", karate: "Karate", serenity: "Serenity BDD", cucumber: "Cucumber",
+  cypress: "Cypress", junit: "JUnit", testng: "TestNG", jest: "Jest", selenium: "Selenium", allure: "Allure",
+};
+
+/** Where uploaded files of one execution are kept (inside its reports directory). */
+export function ingestDirectoryFor(executionId: string): string {
+  return join(reportsDirectoryFor(executionId), "ingest");
+}
+
+function catalogTests(project: ProjectManifest): SelectedTest[] {
+  return project.testCatalog.containers.flatMap((container) =>
+    container.tests.map((test) => ({
+      id: test.id,
+      name: test.name,
+      containerId: container.id,
+      containerName: container.name,
+      containerType: container.vocabulary.container,
+      path: test.path,
+      line: test.line,
+      labels: [...new Set([...container.labels, ...test.labels])],
+    })),
+  );
+}
+
+function merge(results: (ExecutionResult | undefined)[]): ExecutionResult | undefined {
+  const present = results.filter((result): result is ExecutionResult => result !== undefined);
+
+  if (present.length <= 1) {
+    return present[0];
+  }
+
+  return {
+    total: present.reduce((sum, result) => sum + result.total, 0),
+    passed: present.reduce((sum, result) => sum + result.passed, 0),
+    failed: present.reduce((sum, result) => sum + result.failed, 0),
+    skipped: present.reduce((sum, result) => sum + result.skipped, 0),
+    flaky: present.reduce((sum, result) => sum + result.flaky, 0),
+    durationMs: present.reduce((sum, result) => sum + (result.durationMs ?? 0), 0),
+    source: present.map((result) => result.source).join("+"),
+    tests: present.flatMap((result) => result.tests),
+    failures: present.flatMap((result) => result.failures),
+  };
+}
+
+function validDate(value: string | undefined): string | undefined {
+  return value && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : undefined;
+}
+
+/**
+ * Turns results published by a CI pipeline into a regular Execution
+ * (trigger CI): JUnit XML and Allure files are parsed with the same rules as
+ * local runs, linked to the project's catalog when it has one, and stored.
+ */
+export class IngestionService {
+  constructor(
+    private readonly linkers: TestResultLinker[] = [],
+    private readonly triage?: TriageStarter,
+  ) {}
+
+  /** Returns the execution an earlier publication with this external id created. */
+  existing(projectId: string, externalId: string | undefined): ExecutionJob | undefined {
+    return externalId ? findExecutionByExternalId(projectId, externalId) : undefined;
+  }
+
+  /** A new execution id and the directory where its uploaded files go. */
+  async allocate(): Promise<{ executionId: string; directory: string }> {
+    const executionId = randomUUID();
+    const directory = ingestDirectoryFor(executionId);
+    await mkdir(directory, { recursive: true });
+    return { executionId, directory };
+  }
+
+  async discard(executionId: string): Promise<void> {
+    await rm(reportsDirectoryFor(executionId), { recursive: true, force: true });
+  }
+
+  outcomeOf(job: ExecutionJob, duplicate: boolean, analysis?: IngestOutcome["analysis"]): IngestOutcome {
+    return {
+      executionId: job.id,
+      status: job.status,
+      duplicate,
+      tests: job.result ? { total: job.result.total, passed: job.result.passed, failed: job.result.failed, skipped: job.result.skipped, flaky: job.result.flaky } : undefined,
+      error: job.error,
+      url: `/#/reports/${job.id}`,
+      analysis,
+    };
+  }
+
+  /** Parses the files already written in the execution's ingest directory and stores the execution. */
+  async complete(projectId: string, executionId: string, metadata: IngestMetadata): Promise<IngestOutcome> {
+    const project = getProject(projectId);
+
+    if (!project) {
+      throw new IngestionError("The token's project no longer exists.");
+    }
+
+    const directory = ingestDirectoryFor(executionId);
+    const files = await readdir(directory).catch(() => [] as string[]);
+    const xmlFiles = files.filter((file) => /\.xml$/i.test(file));
+    const json = await classifyJson(directory, files.filter((file) => /\.json$/i.test(file)));
+    const resultFiles = [...xmlFiles, ...json.recognised];
+    const archives = files.filter((file) => /\.zip$/i.test(file));
+
+    if (resultFiles.length === 0) {
+      throw new IngestionError(json.ignored.length > 0
+        ? `No recognised result files (ignored: ${json.ignored.slice(0, 5).join(", ")}). Send JUnit XML, Allure *-result.json, Cucumber JSON or Playwright JSON.`
+        : "No result files: send JUnit XML (*.xml), Allure results (*-result.json), Cucumber JSON or Playwright JSON.");
+    }
+
+    const parsed = merge([
+      xmlFiles.length > 0 ? await parseJunitXmlResults([], undefined, [directory]).catch(() => undefined) : undefined,
+      await parseAllureResults(directory),
+      parseCucumberJson(json.cucumber),
+      parsePlaywrightJson(json.playwright),
+    ]);
+
+    const frameworkIds = metadata.framework
+      ? [metadata.framework.toLowerCase()]
+      : project.frameworks.map((framework) => framework.id);
+
+    const result = parsed
+      ? linkTestResults(parsed, catalogTests(project), frameworkIds, this.linkers)
+      : undefined;
+
+    // Same rules as local runs: failing tests -> FAILED; nothing readable -> ERROR.
+    const status: ExecutionJob["status"] = !result || result.total === 0
+      ? "ERROR"
+      : result.failed > 0 ? "FAILED" : "PASSED";
+
+    const error = status === "ERROR"
+      ? (result ? "The published reports contain no tests." : "No test results could be read from the published files.")
+      : undefined;
+
+    const artifacts: ExecutionArtifact[] = [];
+
+    for (const archive of archives) {
+      const destination = artifactsDirectoryFor(executionId);
+      await mkdir(destination, { recursive: true });
+      await copyFile(join(directory, archive), join(destination, basename(archive)));
+      artifacts.push({ name: basename(archive), relativePath: basename(archive), sizeBytes: (await stat(join(destination, archive))).size });
+    }
+
+    const now = new Date().toISOString();
+    const finishedAt = validDate(metadata.finishedAt) ?? now;
+    const startedAt = validDate(metadata.startedAt)
+      ?? (result?.durationMs ? new Date(Date.parse(finishedAt) - result.durationMs).toISOString() : finishedAt);
+
+    const job: ExecutionJob = {
+      id: executionId,
+      planId: "ci",
+      projectId: project.id,
+      projectName: project.name,
+      frameworks: metadata.framework
+        ? [FRAMEWORK_NAMES[metadata.framework.toLowerCase()] ?? metadata.framework]
+        : project.frameworks.map((framework) => framework.displayName),
+      environment: metadata.environment,
+      status,
+      lifecycleStatus: "COMPLETED",
+      trigger: "CI",
+      startedAt,
+      finishedAt,
+      durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
+      result,
+      error,
+      artifacts,
+      ci: {
+        provider: metadata.ciProvider,
+        branch: metadata.branch,
+        commit: metadata.commit,
+        commitMessage: metadata.commitMessage,
+        pipelineUrl: metadata.pipelineUrl,
+        buildNumber: metadata.buildNumber,
+        externalId: metadata.externalId,
+        files: { results: resultFiles.length, artifacts: archives.length },
+      },
+    };
+
+    const origin = [metadata.branch, metadata.commit?.slice(0, 7)].filter(Boolean).join(" @ ");
+    appendLogEntries(executionId, [
+      { stream: "system", text: `Published from ${PROVIDER_LABEL[metadata.ciProvider]}${origin ? ` (${origin})` : ""}${metadata.buildNumber ? `, build ${metadata.buildNumber}` : ""}.` },
+      ...(metadata.pipelineUrl ? [{ stream: "system" as const, text: `Pipeline: ${metadata.pipelineUrl}` }] : []),
+      { stream: "system", text: `Files: ${resultFiles.length} result file(s), ${archives.length} artifact(s).` },
+      ...json.ignored.map((file) => ({ stream: "system" as const, text: `Ignored ${file}: not a recognised report format (JUnit XML, Allure, Cucumber JSON, Playwright JSON).` })),
+      {
+        stream: "system",
+        text: result
+          ? `Results: ${result.total} tests, ${result.passed} passed, ${result.failed} failed, ${result.skipped} skipped (${result.source}).`
+          : "Results: no test reports could be read.",
+      },
+      { stream: "system", text: `Finished: ${status}${error ? ` — ${error}` : ""}` },
+    ]);
+
+    try {
+      saveExecutionJob(job);
+    } catch (cause) {
+      // Two publications with the same external id raced: keep the first one.
+      const winner = this.existing(project.id, metadata.externalId);
+      if (winner) {
+        await this.discard(executionId);
+        return this.outcomeOf(winner, true);
+      }
+      throw cause;
+    }
+
+    emitExecutionFinished(job);
+
+    let analysis: IngestOutcome["analysis"];
+
+    if (metadata.analyze && (status === "FAILED" || status === "ERROR")) {
+      if (!this.triage) {
+        analysis = { status: "UNAVAILABLE", message: "AI analysis is not available." };
+      } else {
+        try {
+          const started = this.triage.startExecutionTriage(executionId);
+          analysis = { id: started.id, status: started.status };
+        } catch (cause) {
+          analysis = { status: "NOT_STARTED", message: cause instanceof Error ? cause.message : "AI analysis could not start." };
+        }
+      }
+    }
+
+    return this.outcomeOf(job, false, analysis);
+  }
+}

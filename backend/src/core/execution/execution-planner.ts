@@ -45,6 +45,15 @@ export class ExecutionPlanner {
     const readiness:
       ReadinessCheck[] = [];
 
+    if (project.source.type === "CI") {
+      readiness.push({
+        id: "ci-only",
+        label: "Source",
+        status: "BLOCKED",
+        message: "This project has no local code: its results are published from CI pipelines (Integrations).",
+      });
+    }
+
     readiness.push({
       id: "framework",
       label: "Framework",
@@ -131,6 +140,58 @@ export class ExecutionPlanner {
             ? "No discovered tests matched this selection, but a custom command is configured and will run regardless."
             : "Selection did not match any tests.",
     });
+
+    const skippedLabels =
+      new Set(
+        project.frameworks.flatMap(
+          (framework) =>
+            framework.skippedLabels ?? [],
+        ),
+      );
+
+    const skippedTests =
+      selectedTests.filter(
+        (test) =>
+          test.labels.some(
+            (label) => skippedLabels.has(label),
+          ),
+      );
+
+    if (skippedTests.length > 0) {
+      const labels =
+        [...skippedLabels]
+          .filter(
+            (label) =>
+              skippedTests.some(
+                (test) => test.labels.includes(label),
+              ),
+          )
+          .join(", ");
+
+      const frameworks =
+        project.frameworks
+          .filter(
+            (framework) =>
+              (framework.skippedLabels ?? []).length > 0,
+          )
+          .map(
+            (framework) => framework.displayName,
+          )
+          .join(", ");
+
+      readiness.push({
+        id: "skipped-labels",
+        label: "Skipped by the framework",
+        status:
+          skippedTests.length === selectedTests.length
+            ? "BLOCKED"
+            : "WARNING",
+        message:
+          skippedTests.length === selectedTests.length
+            ? `The selected test(s) are tagged ${labels}, which ${frameworks} never runs. Remove the tag to execute them.`
+            : `${skippedTests.length} of ${selectedTests.length} selected test(s) are tagged ${labels} and will not run.`,
+      });
+    }
 
     const blocked =
       readiness.some(
@@ -246,14 +307,44 @@ function resolveSelection(
           [],
         );
 
+      const exampleLines =
+        request.selection.exampleLines ??
+        {};
+
       return flattenTests(
         containers,
-      ).filter(
-        (test) =>
-          requestedIds.has(
-            test.id,
-          ),
-      );
+      )
+        .filter(
+          (test) =>
+            requestedIds.has(
+              test.id,
+            ),
+        )
+        .flatMap(
+          (test) => {
+            const rows =
+              [...new Set(exampleLines[test.id] ?? [])]
+                .filter(
+                  (line) =>
+                    test.line === undefined ||
+                    line > test.line,
+                )
+                .sort((left, right) => left - right);
+
+            // One planned run per chosen Examples row: frameworks select a
+            // row by its line (Karate, Cucumber); results still link to the
+            // scenario through its id.
+            return rows.length === 0
+              ? [test]
+              : rows.map(
+                  (line) => ({
+                    ...test,
+                    line,
+                    name: `${test.name} · row ${line}`,
+                  }),
+                );
+          },
+        );
     }
 
     case "LABELS": {

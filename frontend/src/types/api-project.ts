@@ -33,6 +33,7 @@ export interface BuildToolDescriptor {
   type: string;
   versionConstraint?: string;
   wrapperAvailable: boolean;
+  outputDirectory?: string;
 }
 
 export interface FrameworkDescriptor {
@@ -104,4 +105,7 @@ export interface ProjectManifest {
 
   inspectionStatus:
     InspectionStatus;
+
+  /** When the code was last inspected (registration or re-scan). Absent on older projects. */
+  inspectedAt?: string;
 }

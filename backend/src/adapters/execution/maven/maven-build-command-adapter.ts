@@ -89,7 +89,9 @@ implements BuildCommandAdapter {
       workingDirectory:
         root,
 
-      environment: {},
+      environment: {
+        ...(invocation.environment ?? {}),
+      },
     };
   }
 }

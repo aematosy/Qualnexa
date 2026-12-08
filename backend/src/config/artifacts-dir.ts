@@ -1,40 +1,25 @@
 import {
-  fileURLToPath,
-} from "node:url";
-
-import {
-  dirname,
   join,
-  resolve,
 } from "node:path";
 
-const moduleDirectory =
-  dirname(
-    fileURLToPath(
-      import.meta.url,
-    ),
-  );
-
-const backendRoot =
-  resolve(
-    moduleDirectory,
-    "..",
-    "..",
-  );
-
-export const ARTIFACTS_ROOT =
-  join(
-    backendRoot,
-    ".data",
-    "artifacts",
-  );
+import {
+  dataDirectory,
+} from "./data-dir.js";
 
 export function artifactsDirectoryFor(
   jobId: string,
 ): string {
-
   return join(
-    ARTIFACTS_ROOT,
+    dataDirectory(),
+    "artifacts",
     jobId,
+  );
+}
+
+/** Root directory holding the artifacts of every execution. */
+export function artifactsRoot(): string {
+  return join(
+    dataDirectory(),
+    "artifacts",
   );
 }

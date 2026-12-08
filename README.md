@@ -1,4 +1,6 @@
-# Test Automation Execution Platform
+# Test Automation Execution Platform (Qualnexa)
+
+> Estado actual, roadmap y arranque diario: [`CONTEXTO.md`](CONTEXTO.md) · Reglas del proyecto: [`CLAUDE.md`](CLAUDE.md) · Specs: [`openspec/specs/`](openspec/specs)
 
 Centralized platform for discovering, validating and executing automation projects.
 
@@ -22,7 +24,7 @@ Architecture:
 
 - Frontend: React + TypeScript + Vite (`frontend/`)
 - Backend: Fastify + TypeScript (`backend/`)
-- Persistence: in-memory (no database yet)
+- Persistence: SQLite (`node:sqlite`) in `QUALNEXA_DATA_DIR` (default `backend/.data/`); users, sessions and plans still in memory
 - Email delivery: Resend in production, local mailbox fallback in development
 - Execution: local process execution (no container isolation yet)
 

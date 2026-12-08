@@ -47,6 +47,11 @@ const descriptor: FrameworkDescriptor = {
       "Tag",
   },
 
+  // Karate never runs scenarios tagged @ignore (they are callable only).
+  skippedLabels: [
+    "@ignore",
+  ],
+
   selectors: [
     {
       id:

@@ -6,6 +6,7 @@ import {
   GitBranch,
   KeyRound,
   X,
+  Webhook,
 } from "lucide-react";
 import {
   useRef,
@@ -80,9 +81,11 @@ export function AddProjectDialog({
   const canSubmit =
     name.trim().length > 0 &&
     (
-      sourceType === "LOCAL"
-        ? localSourceValid
-        : remoteSourceValid
+      sourceType === "CI"
+        ? true
+        : sourceType === "LOCAL"
+          ? localSourceValid
+          : remoteSourceValid
     );
 
   function reset() {
@@ -194,7 +197,7 @@ export function AddProjectDialog({
             Project source
           </div>
 
-          <div className="mb-7 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="mb-7 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             <SourceButton
               active={sourceType === "LOCAL"}
               title="Local project"
@@ -218,7 +221,21 @@ export function AddProjectDialog({
               icon={<GitBranch size={19} />}
               onClick={() => setSourceType("BITBUCKET")}
             />
+
+            <SourceButton
+              active={sourceType === "CI"}
+              title="CI only"
+              description="Results published from pipelines"
+              icon={<Webhook size={19} />}
+              onClick={() => setSourceType("CI")}
+            />
           </div>
+
+          {sourceType === "CI" && (
+            <div className="rounded-[18px] border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/60 p-4 text-[12.5px] leading-6 text-[var(--text-secondary)]">
+              No code is needed on this machine. After creating it, open <span className="font-semibold">Integrations</span> to get an ingest token and the snippet for GitHub Actions, GitLab CI or Jenkins. Its executions arrive from those pipelines.
+            </div>
+          )}
 
           {sourceType === "LOCAL" && (
             <LocalSource
@@ -236,7 +253,7 @@ export function AddProjectDialog({
             />
           )}
 
-          {sourceType !== "LOCAL" && (
+          {(sourceType === "GITHUB" || sourceType === "BITBUCKET") && (
             <RepositorySource
               provider={sourceType}
               repositoryUrl={repositoryUrl}
@@ -269,7 +286,7 @@ export function AddProjectDialog({
               type="button"
               disabled={!canSubmit}
               onClick={handleSubmit}
-              className="rounded-full bg-[#0a84ff] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,0.4)] transition hover:bg-[#0074e8] active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--fill-secondary)] disabled:text-[var(--text-quinary)] disabled:shadow-none"
+              className="rounded-full bg-[var(--accent-strong)] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_2px_8px_rgba(10,132,255,0.28)] transition hover:bg-[var(--accent-strong-hover)] active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--fill-secondary)] disabled:text-[var(--text-quinary)] disabled:shadow-none"
             >
               Analyze project
             </button>
@@ -314,12 +331,12 @@ function SourceButton({
       className={[
         "relative rounded-[16px] border p-4 text-left transition",
         active
-          ? "border-[#0a84ff] bg-[#0a84ff]/[0.06] ring-1 ring-[#0a84ff]/40"
+          ? "border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)] ring-1 ring-[var(--accent-soft-border)]"
           : "border-[var(--hairline-strong)] bg-[var(--surface)] hover:border-[var(--hairline-heavy)]",
       ].join(" ")}
     >
       {active && (
-        <div className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-[#0a84ff] text-white">
+        <div className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-strong)] text-white">
           <Check size={13} />
         </div>
       )}

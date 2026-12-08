@@ -37,6 +37,7 @@ import {
 import {
   getExecutionJob,
   getExecutionPlan,
+  listExecutionJobs,
   saveExecutionPlan,
 } from "../core/execution/execution-store.js";
 
@@ -47,6 +48,24 @@ import {
 import {
   artifactsDirectoryFor,
 } from "../config/artifacts-dir.js";
+
+import {
+  resolveJavaRuntime,
+} from "../environment/jdk-selection.js";
+
+import {
+  readLogEntries,
+} from "../core/execution/execution-log-store.js";
+
+import {
+  InvalidCursorError,
+  isActiveStatus,
+  listExecutions,
+} from "../core/execution/execution-store.js";
+
+import type {
+  ExecutionLogPage,
+} from "../core/execution/model.js";
 
 const selectionSchema =
   z.discriminatedUnion(
@@ -79,6 +98,15 @@ const selectionSchema =
             z.string(),
           )
             .min(1),
+
+        exampleLines:
+          z.record(
+            z.string(),
+            z.array(
+              z.number().int().positive(),
+            ).min(1),
+          )
+            .optional(),
       }),
 
       z.object({
@@ -131,6 +159,93 @@ const requestSchema =
         ]),
       )
         .optional(),
+  });
+
+const EXECUTION_STATUSES = [
+  "QUEUED",
+  "RUNNING",
+  "PASSED",
+  "FAILED",
+  "ERROR",
+  "CANCELLED",
+  "TIMEOUT",
+] as const;
+
+const historyQuerySchema =
+  z.object({
+    projectId:
+      z.string()
+        .min(1)
+        .optional(),
+
+    // ?status=FAILED&status=ERROR arrives as an array, a single one as a string.
+    status:
+      z.union([
+        z.enum(EXECUTION_STATUSES),
+        z.array(
+          z.enum(EXECUTION_STATUSES),
+        ),
+      ])
+        .optional()
+        .transform(
+          (value) =>
+            value === undefined
+              ? undefined
+              : Array.isArray(value)
+                ? value
+                : [value],
+        ),
+
+    limit:
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(200)
+        .default(50),
+
+    cursor:
+      z.string()
+        .min(1)
+        .optional(),
+
+    branch:
+      z.string()
+        .min(1)
+        .max(200)
+        .optional(),
+
+    environment:
+      z.string()
+        .min(1)
+        .max(200)
+        .optional(),
+
+    trigger:
+      z.enum(["MANUAL", "SCHEDULED", "API", "CI", "RETRY"])
+        .optional(),
+  });
+
+const DEFAULT_LOG_PAGE_SIZE = 1000;
+
+const MAX_LOG_PAGE_SIZE = 5000;
+
+const logQuerySchema =
+  z.object({
+    after:
+      z.coerce
+        .number()
+        .int()
+        .min(0)
+        .default(0),
+
+    limit:
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_LOG_PAGE_SIZE)
+        .default(DEFAULT_LOG_PAGE_SIZE),
   });
 
 const startJobSchema =
@@ -219,6 +334,40 @@ export async function executionRoutes(
                 ),
             },
           );
+
+        const javaRuntime =
+          await resolveJavaRuntime(
+            project,
+            preferences?.jdkPath,
+          );
+
+        const selectionCheck =
+          executionService.assessSelection(
+            project,
+            plan,
+            preferences,
+          );
+
+        if (selectionCheck) {
+          plan.readiness.push(
+            selectionCheck,
+          );
+
+          if (selectionCheck.status === "BLOCKED") {
+            plan.status = "BLOCKED";
+          }
+        }
+
+        if (javaRuntime) {
+          plan.readiness.push(
+            javaRuntime.readiness,
+          );
+
+          plan.runtimeSelection = {
+            javaHome:
+              javaRuntime.javaHome,
+          };
+        }
 
         saveExecutionPlan(
           plan,
@@ -309,6 +458,9 @@ export async function executionRoutes(
         executionService.createJob(
           project,
           plan,
+          // Only the UI starts executions today; other triggers
+          // (SCHEDULED, API, CI, RETRY) will set their own value.
+          "MANUAL",
         );
 
       void executionService.run(
@@ -321,6 +473,58 @@ export async function executionRoutes(
       return reply
         .code(202)
         .send(job);
+    },
+  );
+
+  app.get(
+    "/api/executions/jobs",
+    async () => {
+      return listExecutionJobs();
+    },
+  );
+
+  app.get(
+    "/api/executions/jobs/:id/plan",
+    async (
+      request,
+      reply,
+    ) => {
+
+      const { id } =
+        request.params as {
+          id: string;
+        };
+
+      const job =
+        getExecutionJob(id);
+
+      if (!job) {
+        return reply
+          .code(404)
+          .send({
+            message:
+              "Execution job not found.",
+          });
+      }
+
+      const plan =
+        getExecutionPlan(
+          job.planId,
+        );
+
+      if (!plan) {
+        return reply
+          .code(404)
+          .send({
+            message:
+              "Execution plan not found for this job.",
+          });
+      }
+
+      return {
+        jobId: job.id,
+        plan,
+      };
     },
   );
 
@@ -349,6 +553,143 @@ export async function executionRoutes(
       }
 
       return job;
+    },
+  );
+
+  app.get(
+    "/api/executions",
+    async (
+      request,
+      reply,
+    ) => {
+
+      const parsed =
+        historyQuerySchema.safeParse(
+          request.query,
+        );
+
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "Invalid history query: 'status' must be an execution status and 'limit' an integer between 1 and 200.",
+
+            issues:
+              parsed.error.issues,
+          });
+      }
+
+      try {
+        return listExecutions(
+          {
+            projectId:
+              parsed.data.projectId,
+
+            branch:
+              parsed.data.branch,
+
+            environment:
+              parsed.data.environment,
+
+            trigger:
+              parsed.data.trigger,
+
+            statuses:
+              parsed.data.status,
+          },
+          parsed.data.limit,
+          parsed.data.cursor,
+        );
+      } catch (error) {
+        if (error instanceof InvalidCursorError) {
+          return reply
+            .code(400)
+            .send({
+              message:
+                "Invalid cursor: use the nextCursor returned by a previous page.",
+            });
+        }
+
+        throw error;
+      }
+    },
+  );
+
+  app.get(
+    "/api/executions/jobs/:id/logs",
+    async (
+      request,
+      reply,
+    ) => {
+
+      const { id } =
+        request.params as {
+          id: string;
+        };
+
+      const parsed =
+        logQuerySchema.safeParse(
+          request.query,
+        );
+
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "Invalid log query: 'after' must be an integer >= 0 and 'limit' an integer between 1 and 5000.",
+
+            issues:
+              parsed.error.issues,
+          });
+      }
+
+      const job =
+        getExecutionJob(id);
+
+      if (!job) {
+        return reply
+          .code(404)
+          .send({
+            message:
+              "Execution job not found.",
+          });
+      }
+
+      // Read the status before the entries: if the execution was already
+      // finished, every entry it will ever have is on this page or later.
+      const finished =
+        !isActiveStatus(
+          job.status,
+        );
+
+      const {
+        entries,
+        hasMore,
+      } =
+        readLogEntries(
+          id,
+          parsed.data.after,
+          parsed.data.limit,
+        );
+
+      const page: ExecutionLogPage = {
+        executionId:
+          id,
+
+        entries,
+
+        lastSeq:
+          entries.at(-1)?.seq ??
+          parsed.data.after,
+
+        hasMore,
+
+        finished,
+      };
+
+      return page;
     },
   );
 
