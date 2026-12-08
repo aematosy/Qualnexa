@@ -10,7 +10,18 @@ import {
   History,
   ChevronRight,
   Search,
+  RefreshCw,
 } from "lucide-react";
+
+import {
+  formatRescanSummary,
+  rescanAvailability,
+  rescanProject,
+} from "../lib/project-rescan.ts";
+
+import {
+  formatRelativeTime,
+} from "../lib/analytics-format.ts";
 
 import type {
   ProjectManifest,
@@ -62,6 +73,25 @@ export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onB
   const [sortBy, setSortBy] = useState<"NEWEST" | "OLDEST" | "STATUS" | "DURATION" | "PASS_RATE">("NEWEST");
   const [page, setPage] = useState(1);
   const pageSize = 10;
+  const rescan = rescanAvailability(project.source.type);
+  const [rescanning, setRescanning] = useState(false);
+  const [rescanMessage, setRescanMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  async function handleRescan() {
+    setRescanning(true);
+    setRescanMessage(null);
+    try {
+      const { project: updated, summary } = await rescanProject(project.id);
+      onProjectUpdated?.(updated);
+      const word = (updated.frameworks[0]?.vocabulary.test ?? "test").toLowerCase();
+      setRescanMessage({ tone: "ok", text: `Catalog updated: ${formatRescanSummary(summary, word)}` });
+    } catch (error) {
+      // The stored catalog is unchanged: keep showing it.
+      setRescanMessage({ tone: "error", text: error instanceof Error ? error.message : "Re-scan failed." });
+    } finally {
+      setRescanning(false);
+    }
+  }
 
   const projectRuns = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -155,11 +185,32 @@ export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onB
                 </h1>
                 <p className="mt-2 max-w-3xl break-all text-[13px] text-[var(--text-quaternary)]">
                   {project.source.location}
+                  {project.inspectedAt && (
+                    <span className="whitespace-nowrap" title={new Date(project.inspectedAt).toLocaleString()}>
+                      {" · "}Last scanned {formatRelativeTime(project.inspectedAt, Date.now())}
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              {rescan !== "HIDDEN" && (
+                <button
+                  type="button"
+                  onClick={() => void handleRescan()}
+                  disabled={rescan === "REUPLOAD" || rescanning}
+                  title={
+                    rescan === "REUPLOAD"
+                      ? "This project was uploaded as a copy. Upload it again to refresh its tests."
+                      : "Analyze the project folder again to refresh its tests, frameworks and profiles"
+                  }
+                  className="inline-flex items-center gap-2 rounded-2xl border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] font-semibold text-[var(--text-primary)] transition hover:bg-[var(--fill-quinary)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+                >
+                  <RefreshCw size={15} className={rescanning ? "animate-spin" : undefined} />
+                  {rescanning ? "Scanning…" : "Re-scan"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onExecute({ type: "ALL" })}
@@ -170,6 +221,25 @@ export function ProjectDetailsPage({ project, runs, initialTab = "OVERVIEW", onB
               </button>
             </div>
           </div>
+          {rescanMessage && (
+            <div
+              role="status"
+              className={`mt-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-[13px] ${
+                rescanMessage.tone === "ok"
+                  ? "border-[rgba(52,199,89,0.3)] bg-[rgba(52,199,89,0.08)] text-[var(--text-primary)]"
+                  : "border-[rgba(255,59,48,0.3)] bg-[rgba(255,59,48,0.08)] text-[var(--text-primary)]"
+              }`}
+            >
+              <span className="min-w-0 break-words">{rescanMessage.text}</span>
+              <button
+                type="button"
+                onClick={() => setRescanMessage(null)}
+                className="shrink-0 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
         </header>
 
         <section className="mb-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">

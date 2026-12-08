@@ -198,6 +198,8 @@ export class ProjectInspectionService {
 
       executionProfiles,
       inspectionStatus,
+      inspectedAt:
+        new Date().toISOString(),
     };
   }
 }

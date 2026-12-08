@@ -11,9 +11,14 @@ import type {
 } from "../core/inspection/project-inspection-service.js";
 
 import {
+  getProject,
   listProjects,
   saveProject,
 } from "../core/project/project-store.js";
+
+import {
+  diffCatalogs,
+} from "../core/project/catalog-diff.js";
 
 const inspectSchema =
   z.object({
@@ -113,6 +118,82 @@ export async function projectRoutes(
               error instanceof Error
                 ? error.message
                 : "Project inspection failed.",
+          });
+      }
+    },
+  );
+
+  // Re-inspects a registered project from its stored source. The project
+  // keeps its id and name (so executions and preferences stay attached);
+  // only its manifest is replaced. A failed inspection changes nothing.
+  app.post<{ Params: { id: string } }>(
+    "/api/projects/:id/rescan",
+    async (
+      request,
+      reply,
+    ) => {
+
+      const stored =
+        getProject(
+          request.params.id,
+        );
+
+      if (!stored) {
+        return reply
+          .code(404)
+          .send({
+            message:
+              "Project not found.",
+          });
+      }
+
+      if (stored.source.type === "LOCAL_UPLOAD") {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "This project was uploaded as a copy. Upload it again to refresh its tests.",
+          });
+      }
+
+      if (stored.source.type === "CI") {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "This project has no code to scan: its results arrive from CI.",
+          });
+      }
+
+      try {
+        const manifest =
+          await inspectionService.inspect(
+            stored.name,
+            stored.source,
+          );
+
+        const project =
+          saveProject({
+            ...manifest,
+            id: stored.id,
+          });
+
+        return {
+          project,
+          summary:
+            diffCatalogs(
+              stored.testCatalog,
+              project.testCatalog,
+            ),
+        };
+      } catch (error) {
+        return reply
+          .code(400)
+          .send({
+            message:
+              error instanceof Error
+                ? error.message
+                : "Project re-scan failed.",
           });
       }
     },
