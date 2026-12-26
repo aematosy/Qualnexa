@@ -21,10 +21,6 @@ import {
 } from "../../lib/public-route";
 
 import {
-  HOSTED,
-} from "../../lib/platform";
-
-import {
   Logo,
 } from "../shell/Logo";
 
@@ -140,7 +136,7 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
 
   if (user === undefined) return <Opening unavailable={unavailable} />;
 
-  const route = resolvePublicView(hash, user !== null, sessionLost, HOSTED);
+  const route = resolvePublicView(hash, user !== null, sessionLost);
 
   function screen() {
     if (route.view === "mailbox") return <DevMailbox />;

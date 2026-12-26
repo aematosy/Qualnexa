@@ -249,7 +249,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
           <div className="mb-7">
             <div className="mb-6 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:invisible"><Logo size={22} />Qualnexa</div>
-              {!HOSTED && <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Home</a>}
+              <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Home</a>
             </div>
             <h2 className="text-[23px] font-semibold tracking-tight">{heading.title}</h2>
             <p className="mt-1.5 text-[13px] leading-5 text-[var(--text-tertiary)]">{heading.text}</p>

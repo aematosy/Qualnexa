@@ -1,3 +1,5 @@
+import { HOSTED } from "../../lib/platform";
+
 /**
  * Schematic of what Qualnexa does: test frameworks on the left, Qualnexa in
  * the middle, what comes out on the right. Deliberately without numbers: the
@@ -10,7 +12,7 @@ const INPUTS = [
   { label: "Karate" },
   { label: "Cypress" },
   { label: "JUnit, TestNG" },
-  { label: "Custom command" },
+  { label: HOSTED ? "Selenium" : "Custom command" },
 ];
 
 const OUTPUTS = [
@@ -67,7 +69,7 @@ export function PipelineIllustration() {
         <path d="m12.4 13 2.4 2.6 4.2-6.8" stroke="#fff" strokeWidth={2.2} />
       </g>
       <text x={HUB.x + HUB.width / 2} y={HUB.y + 78} textAnchor="middle" fontSize={15} fontWeight={700} fill="#ffffff">Qualnexa</text>
-      <text x={HUB.x + HUB.width / 2} y={HUB.y + 98} textAnchor="middle" fontSize={10} fill="#ffffff" fillOpacity={0.72}>run or receive</text>
+      <text x={HUB.x + HUB.width / 2} y={HUB.y + 98} textAnchor="middle" fontSize={10} fill="#ffffff" fillOpacity={0.72}>{HOSTED ? "receive" : "run or receive"}</text>
       <text x={HUB.x + HUB.width / 2} y={HUB.y + 112} textAnchor="middle" fontSize={10} fill="#ffffff" fillOpacity={0.72}>compare and keep</text>
     </svg>
   );

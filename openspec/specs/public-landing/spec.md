@@ -8,7 +8,7 @@ Presentar Qualnexa a quien la abre sin sesión: qué es, qué frameworks y capac
 
 ### Requirement: Landing pública sin sesión
 
-Al abrir Qualnexa sin sesión en la ruta raíz (`#/` o sin hash), el frontend SHALL mostrar una landing pública. En modo nube SHALL mostrar en su lugar el formulario de acceso. Con sesión válida, la ruta raíz SHALL abrir la aplicación como hasta ahora. La landing MUST NOT pedir ni mostrar datos de proyectos, ejecuciones, métricas, usuarios ni configuración del workspace: solo contenido estático del producto y la política de registro de `GET /api/auth/providers`.
+Al abrir Qualnexa sin sesión en la ruta raíz (`#/` o sin hash), el frontend SHALL mostrar una landing pública. Con sesión válida, la ruta raíz SHALL abrir la aplicación como hasta ahora. La landing MUST NOT pedir ni mostrar datos de proyectos, ejecuciones, métricas, usuarios ni configuración del workspace: solo contenido estático del producto y la política de registro de `GET /api/auth/providers`.
 
 #### Scenario: Visita nueva
 
@@ -24,7 +24,7 @@ Al abrir Qualnexa sin sesión en la ruta raíz (`#/` o sin hash), el frontend SH
 #### Scenario: Instancia de un equipo
 
 - **WHEN** alguien sin sesión abre una instancia en modo nube
-- **THEN** ve el formulario de acceso, sin landing
+- **THEN** ve la landing, con la entrada al formulario de acceso
 
 ### Requirement: Contenido honesto del producto
 
@@ -61,7 +61,7 @@ Si esa petición falla, la landing SHALL seguir mostrándose con el CTA de inici
 
 ### Requirement: Rutas de acceso directas
 
-`#/login` SHALL abrir el formulario de inicio de sesión y `#/signup` SHALL abrirlo en modo alta, sin pasar por la landing. El formulario de acceso SHALL ofrecer un enlace de vuelta a la landing, si la hay. Los enlaces de correo (`#/auth/verify`, `#/auth/invite`, `#/auth/reset`) y el buzón de desarrollo SHALL seguir funcionando como hasta ahora.
+`#/login` SHALL abrir el formulario de inicio de sesión y `#/signup` SHALL abrirlo en modo alta, sin pasar por la landing. El formulario de acceso SHALL ofrecer un enlace de vuelta a la landing. Los enlaces de correo (`#/auth/verify`, `#/auth/invite`, `#/auth/reset`) y el buzón de desarrollo SHALL seguir funcionando como hasta ahora.
 
 #### Scenario: Enlace directo al alta
 
@@ -92,3 +92,13 @@ La landing SHALL funcionar en modo claro y oscuro, con un conmutador de tema que
 
 - **WHEN** la landing se abre con un ancho de 375 px
 - **THEN** todo el contenido es legible y no hay scroll horizontal
+
+### Requirement: Contenido de la landing en modo nube
+
+En modo nube, la landing SHALL explicar que los resultados llegan desde el CI, qué formatos se leen y que el acceso es por invitación. MUST NOT decir que Qualnexa ejecuta los tests ni ofrecer opciones que esa instalación no tiene.
+
+#### Scenario: Sin promesas de ejecución
+
+- **WHEN** alguien sin sesión lee la landing de una instancia en modo nube
+- **THEN** ve cómo conectar un pipeline
+- **AND** ningún texto ofrece ejecutar tests desde Qualnexa

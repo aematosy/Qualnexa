@@ -38,17 +38,16 @@ export function isAppLink(hash: string): boolean {
  * - with a session, the app;
  * - `#/login`, `#/signup`, a link to a screen of the app, or a session that
  *   ended while in use: the sign-in screen;
- * - otherwise (a fresh visit): the public landing page, or the form when this
- *   Qualnexa is published for a team, which needs no presentation.
+ * - otherwise (a fresh visit): the public landing page.
  */
-export function resolvePublicView(hash: string, hasSession: boolean, sessionLost: boolean, hosted = false): PublicView {
+export function resolvePublicView(hash: string, hasSession: boolean, sessionLost: boolean): PublicView {
   const page = authPageFromHash(hash);
   if (page?.kind === "mailbox") return { view: "mailbox" };
   if (page && page.kind !== "form") return { view: "auth", page };
   if (hasSession) return { view: "app" };
   if (page) return { view: "auth", page };
   if (sessionLost || isAppLink(hash)) return { view: "auth", page: { kind: "form", mode: "signin" } };
-  return hosted ? { view: "auth", page: { kind: "form" } } : { view: "landing" };
+  return { view: "landing" };
 }
 
 export interface RegistrationPolicy {

@@ -68,8 +68,3 @@ test("a link to a screen asks for the session instead of showing the landing", (
   assert.equal(isAppLink("#/projects"), true);
   for (const hash of ["", "#", "#/", "#/login", "#/signup", "#/login?error=oauth_state", "#/auth/verify?token=x", "#/auth/mailbox", "#features"]) assert.equal(isAppLink(hash), false, hash);
 });
-
-test("published for a team, a fresh visit goes straight to the form", () => {
-  assert.deepEqual(resolvePublicView("", false, false, true), { view: "auth", page: { kind: "form" } });
-  assert.deepEqual(resolvePublicView("", true, false, true), { view: "app" });
-});

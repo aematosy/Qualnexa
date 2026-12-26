@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowRight, Moon, Sun } from "lucide-react";
 
 import type { AuthProviders } from "../../types/auth";
+import { HOSTED } from "../../lib/platform";
 import { landingCtas, type LandingCtas } from "../../lib/public-route";
 import { useTheme } from "../../theme";
 import { Logo } from "../shell/Logo";
@@ -12,7 +13,9 @@ const ADAPTERS = ["Playwright", "Pytest", "Karate", "Serenity BDD", "Cucumber"];
 /** Run as a custom command; results are read from JUnit XML. */
 const VIA_COMMAND = ["Cypress", "Selenium", "JUnit", "TestNG", "Maven", "Gradle", "npm", "any other command"];
 
-const CHAPTERS: { id: string; title: string; text: string; items: { title: string; text: string }[] }[] = [
+interface Chapter { id: string; title: string; text: string; items: { title: string; text: string }[] }
+
+const LOCAL_CHAPTERS: Chapter[] = [
   {
     id: "run",
     title: "Run",
@@ -44,6 +47,58 @@ const CHAPTERS: { id: string; title: string; text: string; items: { title: strin
     ],
   },
 ];
+
+/** Published for a team, tests run in CI and Qualnexa receives their results. */
+const HOSTED_CHAPTERS: Chapter[] = [
+  {
+    id: "connect",
+    title: "Connect",
+    text: "Your tests keep running where they run today. One step at the end of the pipeline sends the results here.",
+    items: [
+      { title: "Bring your pipelines", text: "GitHub Actions, GitLab CI and Jenkins, with a ready-made step to copy." },
+      { title: "Keep your reports", text: "JUnit XML, Allure, Cucumber JSON and Playwright JSON are read as they are." },
+      { title: "Go back to the source", text: "Every run keeps its branch, its commit and a link to the pipeline that produced it." },
+    ],
+  },
+  {
+    id: "understand",
+    title: "Understand",
+    text: "Every report becomes the same model, so a Karate suite and a Playwright suite can be read side by side.",
+    items: [
+      { title: "See what changed", text: "Compare branches and environments test by test, and find what regressed." },
+      { title: "Tell flaky from broken", text: "Each test keeps its own timeline, with the runs where it changed its mind." },
+      { title: "Get the failure explained", text: "With an AI provider connected, agents read the error and the history, then propose a cause and a fix." },
+    ],
+  },
+  {
+    id: "team",
+    title: "Share",
+    text: "One private space for the team, open from any browser. Only invited people can enter.",
+    items: [
+      { title: "Your team", text: "Administrators invite people and choose what each one can manage." },
+      { title: "Your alerts", text: "Slack, Microsoft Teams or email when a run fails, a test regresses or the pass rate drops." },
+      { title: "Your AI provider", text: "Claude, OpenAI, Gemini, Azure and others, with your own key, stored encrypted." },
+    ],
+  },
+];
+
+const CHAPTERS = HOSTED ? HOSTED_CHAPTERS : LOCAL_CHAPTERS;
+
+const COPY = HOSTED
+  ? {
+      title: "All your test automation, understood in one place.",
+      intro: "Qualnexa sits on top of the frameworks your teams already use. Your pipelines send their results, and you learn whether quality is getting better.",
+      first: { lead: "Works with your frameworks:", rest: `${[...ADAPTERS, "Cypress", "Selenium", "JUnit", "TestNG"].join(", ")}.` },
+      second: { lead: "Reads what they already write:", rest: "JUnit XML, Allure, Cucumber JSON and Playwright JSON." },
+      closing: "Connect the first pipeline and see its results here.",
+    }
+  : {
+      title: "All your test automation, run and understood in one place.",
+      intro: "Qualnexa sits on top of the frameworks your teams already use. Run them from one screen, follow them live, and learn whether quality is getting better.",
+      first: { lead: "Finds and runs the tests by itself:", rest: `${ADAPTERS.join(", ")}.` },
+      second: { lead: "Runs with your own command", rest: `and reads its JUnit XML: ${VIA_COMMAND.join(", ")}.` },
+      closing: "Bring the first project and see its tests in a minute.",
+    };
 
 function Cta({ ctas, dark = false }: { ctas: LandingCtas; dark?: boolean }) {
   return (
@@ -99,15 +154,15 @@ export function LandingPage() {
         <section className="mx-auto max-w-6xl px-5 pb-16 pt-14 sm:pt-20">
           <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
           <div className="qn-page">
-            <h1 className="text-[38px] font-semibold leading-[1.06] tracking-[-0.03em] sm:text-[50px]">All your test automation, run and understood in one place.</h1>
-            <p className="mt-5 max-w-xl text-[16px] leading-7 text-[var(--text-tertiary)]">Qualnexa sits on top of the frameworks your teams already use. Run them from one screen, follow them live, and learn whether quality is getting better.</p>
+            <h1 className="text-[38px] font-semibold leading-[1.06] tracking-[-0.03em] sm:text-[50px]">{COPY.title}</h1>
+            <p className="mt-5 max-w-xl text-[16px] leading-7 text-[var(--text-tertiary)]">{COPY.intro}</p>
             <div className="mt-8"><Cta ctas={ctas} />{ctas.note && <p className="mt-3 text-[13px] text-[var(--text-quaternary)]">{ctas.note}</p>}</div>
           </div>
           <div className="animate-fade-in"><PipelineIllustration /></div>
           </div>
           <div className="mt-14 grid border-t border-[var(--hairline-strong)] pt-6 gap-5 text-[14px] leading-6 md:grid-cols-2 md:gap-12">
-            <p className="text-[var(--text-tertiary)]"><b className="font-semibold text-[var(--text-primary)]">Finds and runs the tests by itself:</b> {ADAPTERS.join(", ")}.</p>
-            <p className="text-[var(--text-tertiary)]"><b className="font-semibold text-[var(--text-primary)]">Runs with your own command</b> and reads its JUnit XML: {VIA_COMMAND.join(", ")}.</p>
+            <p className="text-[var(--text-tertiary)]"><b className="font-semibold text-[var(--text-primary)]">{COPY.first.lead}</b> {COPY.first.rest}</p>
+            <p className="text-[var(--text-tertiary)]"><b className="font-semibold text-[var(--text-primary)]">{COPY.second.lead}</b> {COPY.second.rest}</p>
           </div>
         </section>
 
@@ -127,7 +182,7 @@ export function LandingPage() {
 
         <section className="bg-[#101824] text-white">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-8 px-5 py-16">
-            <h2 className="max-w-lg text-[28px] font-semibold leading-tight tracking-[-0.025em] sm:text-[34px]">Bring the first project and see its tests in a minute.</h2>
+            <h2 className="max-w-lg text-[28px] font-semibold leading-tight tracking-[-0.025em] sm:text-[34px]">{COPY.closing}</h2>
             <Cta ctas={ctas} dark />
           </div>
         </section>

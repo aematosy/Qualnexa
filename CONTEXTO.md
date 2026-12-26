@@ -235,6 +235,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.17.0 — 2026-12-26
+- **La página de presentación vuelve a la versión publicada** (pedido del usuario; sustituye la decisión de abrir directamente el acceso). Tiene textos propios: los resultados llegan desde el CI y no se ofrece ejecutar tests. Change archivado `2026-12-26-hosted-landing`.
+- Verificado: servida con las cabeceras de seguridad de la nube, en escritorio, móvil y modo oscuro.
+
 ### 1.16.2 — 2026-12-26
 - **Paquetes con avisos de seguridad actualizados:** `npm audit` pasa de 8 a 0. Vite 8.4.6 y semver 7.8.6. `overrides` en `backend/package.json`: `exceljs` usa `unzipper` 0.12 y `uuid` 11, y `archiver` usa `readdir-glob` 4, porque sus versiones publicadas piden las antiguas. Quitar cada uno cuando el paquete se actualice.
 - En Render: arranque desde `main`, base y escritura en el almacén de Neon comprobados; una `cf-connecting-ip` falsa la rechaza Cloudflare con 403.
@@ -248,7 +252,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ### 1.16.0 — 2026-12-25
 - **Fallo de seguridad corregido, también en local:** escribir la dirección codificada (`/%61pi/projects`) saltaba el inicio de sesión y la comprobación de origen en toda la API. Existía desde que hay cuentas.
-- **Modo nube** (fase 4 de `docs/PLAN_NUBE.md`, un solo equipo): sin ejecución local, carpetas, subidas ni edición; la interfaz guía hacia el CI y abre en el acceso, sin landing. Un servicio sirve web y API con cabeceras de seguridad. No arranca si falta configuración y dice cuál.
+- **Modo nube** (fase 4 de `docs/PLAN_NUBE.md`, un solo equipo): sin ejecución local, carpetas, subidas ni edición; la interfaz guía hacia el CI y abre en el acceso, sin landing (recuperada en 1.17.0). Un servicio sirve web y API con cabeceras de seguridad. No arranca si falta configuración y dice cuál.
 - **Invitaciones:** se conservan aunque el correo falle y dan un enlace para copiar.
 - **CI:** límite de 30 publicaciones por minuto y proyecto en la nube; el script reintenta cerca de 3 minutos sin duplicar.
 - **Copias:** una al día en el almacén, las 7 últimas; `npm --prefix backend run restore` restaura en una base vacía.
