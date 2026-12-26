@@ -5,6 +5,7 @@ import { createInspectionService } from "../composition.js";
 import { isInstalled, uninstall } from "./autostart.js";
 import { readConfig, runnerDirectory, serverAddress, writeConfig } from "./config.js";
 import { connectTo, isRunning, keepRunning, stopRunning } from "./setup.js";
+import { pickFolder } from "./folder-picker.js";
 import { shareFolder } from "./share-folder.js";
 import { start } from "./start.js";
 import { messageOf } from "./worker.js";
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
       return;
     }
     case "status": return status();
-    case "start": return start();
+    case "start": return start({ pickFolder });
     case "uninstall":
       uninstall();
       if (process.platform === "win32") await stopRunning();

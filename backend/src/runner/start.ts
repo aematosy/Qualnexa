@@ -2,20 +2,25 @@ import { existsSync, mkdirSync, rmSync, statSync, truncateSync, writeFileSync } 
 import { join } from "node:path";
 
 import { createExecutionService, createInspectionService } from "../composition.js";
+import { dataDirectory } from "../config/data-dir.js";
 import { flushAllLogs } from "../core/execution/execution-log-store.js";
-import { pendingExecutionWrites, recoverInterruptedExecutions } from "../core/execution/execution-store.js";
+import { pendingExecutionWrites } from "../core/execution/execution-store.js";
 import { closeDatabase, openDatabase } from "../infrastructure/persistence/database.js";
+import { lockDirectory } from "../infrastructure/persistence/directory-lock.js";
+import { NodeProcessExecutor } from "../infrastructure/process/node-process-executor.js";
 import { RefusedError, RunnerClient } from "./client.js";
 import { readConfig, runnerDirectory } from "./config.js";
+import { GuardedExecutor } from "./guarded-executor.js";
 import { pidFile, stopFile } from "./setup.js";
-import { RunnerWorker } from "./worker.js";
+import { recoverWork } from "./work.js";
+import { RunnerWorker, type WorkerOptions } from "./worker.js";
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
 const log = (text: string) => console.log(`${new Date().toISOString()} ${text}`);
 
 /** Does the work Qualnexa sends to this computer, until it is stopped. */
-export async function start(): Promise<void> {
+export async function start(options: Pick<WorkerOptions, "pickFolder"> = {}): Promise<void> {
   const { server, token } = readConfig();
   if (!server || !token) throw new Error("This computer is not connected yet. Use `setup` first.");
 
@@ -28,8 +33,12 @@ export async function start(): Promise<void> {
   const logFile = join(directory, "runner.log");
   if ((statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) truncateSync(logFile);
 
-  await openDatabase({ directory: join(directory, "data", "postgres") });
-  await recoverInterruptedExecutions();
+  // Only one works with these folders. The name is the one that earlier versions look at.
+  mkdirSync(dataDirectory(), { recursive: true, mode: 0o700 });
+  const release = await lockDirectory(join(dataDirectory(), "postgres.lock"));
+  recoverWork(log);
+  // Only while it works: what is known of a run is what Qualnexa has.
+  await openDatabase({ memory: true });
   writeFileSync(pidFile(), String(process.pid));
 
   const stop = new AbortController();
@@ -39,7 +48,7 @@ export async function start(): Promise<void> {
   log(`Working for ${server}.`);
 
   try {
-    await new RunnerWorker({ client: new RunnerClient(server, token), inspection: createInspectionService(), execution: createExecutionService(), log, signal: stop.signal }).run();
+    await new RunnerWorker({ client: new RunnerClient(server, token), inspection: createInspectionService(), execution: createExecutionService(new GuardedExecutor(new NodeProcessExecutor())), log, signal: stop.signal, ...options }).run();
   } catch (error) {
     if (!(error instanceof RefusedError)) throw error;
     // Ending well: starting again would be refused again.
@@ -49,5 +58,6 @@ export async function start(): Promise<void> {
     await pendingExecutionWrites();
     await closeDatabase();
     rmSync(pidFile(), { force: true });
+    release();
   }
 }

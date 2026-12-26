@@ -72,7 +72,7 @@ async function qualnexa(tasksOf) {
     for await (const chunk of request) chunks.push(chunk);
     const body = Buffer.concat(chunks);
     const path = request.url.replace("/api/runner/v1", "");
-    let answer = { ok: true };
+    let answer = { ok: true, accepted: true };
     seen.tokens.add(request.headers.authorization);
 
     if (path === "/projects") {
@@ -171,7 +171,58 @@ async function use(program) {
   const pidFile = join(work, "slow", "pid");
   const left = existsSync(pidFile) && isAlive(Number(readFileSync(pidFile, "utf8")));
   console.log(`\n${program}: ${cloud.seen.runs.length} runs in ${Math.round((Date.now() - started) / 1000)} s, exit ${code}`);
-  return { ...cloud.seen, output, code, left };
+  return { ...cloud.seen, output, code, left, state: stateOf(data) };
+}
+
+const list = (...parts) => existsSync(join(...parts)) ? readdirSync(join(...parts)) : [];
+/** What an engine leaves of its runs in this computer. */
+const stateOf = (data) => ({ database: list(data, "data").filter((name) => name.startsWith("postgres")), ...Object.fromEntries(["work", "artifacts", "reports"].map((name) => [name, list(data, "data", name)])) });
+
+async function waitFor(condition, seconds) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await new Promise((resolve) => { setTimeout(resolve, 100); })) if (condition()) return true;
+  return false;
+}
+
+/** The engine dies in the middle of a run, without time for anything, and starts again. */
+async function crash() {
+  const data = join(base, "data-packaged");
+  const work = join(base, "work");
+  const pidFile = join(work, "slow", "pid");
+  const config = JSON.parse(readFileSync(join(data, "config.json"), "utf8"));
+  const slow = { title: "killed", projectId: "slow", selection: { type: "ALL" } };
+  const begin = async (tasks) => {
+    const cloud = await qualnexa(tasks);
+    writeFileSync(join(data, "config.json"), JSON.stringify({ ...config, server: cloud.address }));
+    const child = PROGRAMS.packaged({ ...clean, QUALNEXA_RUNNER_DIR: data }, work);
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
+    return { cloud, output: () => output, exit: new Promise((resolve) => { child.once("exit", resolve); }) };
+  };
+
+  rmSync(pidFile, { force: true });
+  const first = await begin(() => [slow]);
+  const started = await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8"), 120);
+  check("it is running when it is killed", started, first.output());
+  if (!started) return;
+  const pid = readFileSync(pidFile, "utf8");
+  process.kill(Number(readFileSync(join(data, "runner.pid"), "utf8")), "SIGKILL");
+  await first.exit;
+  check("its tests stop with it", await waitFor(() => !isAlive(Number(pid)), 15));
+  check("it told no result", !first.cloud.seen.runs[0].report);
+  check("no database stays in the disk", !existsSync(join(data, "data", "postgres")));
+  first.cloud.close();
+
+  // Qualnexa may not know that it had begun, and give it again.
+  const second = await begin((projects) => [slow, { title: "the next one", projectId: "pytest-demo", selection: { type: "TESTS", testIds: [projects.find(({ id }) => id === "pytest-demo").testCatalog.containers[0].tests[0].id] } }]);
+  await Promise.race([second.cloud.finished, second.exit, new Promise((resolve) => { setTimeout(resolve, 120_000).unref(); })]);
+  writeFileSync(join(data, "stop"), "");
+  const code = await Promise.race([second.exit, new Promise((resolve) => { setTimeout(() => resolve("it did not stop"), 20_000).unref(); })]);
+  second.cloud.close();
+  const [again, next] = second.cloud.seen.runs;
+  check("the same run is not repeated: it ends as an error", again?.report?.status === "ERROR" && /Run it again/.test(again.report.error) && readFileSync(pidFile, "utf8") === pid, JSON.stringify(again?.report) + second.output());
+  check("the next one works", next?.report?.status === "PASSED" && code === 0, JSON.stringify(next?.report) + second.output());
+  const state = stateOf(data);
+  check("only the interrupted run stays, for diagnosis", isDeepStrictEqual(state, { database: [], work: ["run-0"], artifacts: [], reports: [] }), JSON.stringify(state));
 }
 
 // ---- What has to be equal -------------------------------------------------------------
@@ -244,6 +295,10 @@ for (const [index, mine] of own.runs.entries()) {
     check(`${mine.title}: the project does not use the Node.js of Qualnexa`, !mine.lines.some(({ text }) => text.includes(packaged)) && !mine.command.includes(packaged));
   }
 }
+
+console.log("\nTemporary state");
+check("nothing of the finished runs stays in the computer", Object.values(own.state).every((names) => names.length === 0), JSON.stringify(own.state));
+if (names.includes("slow")) await crash();
 
 console.log("\nSafety");
 check("the token never appears in what it writes", ![own.output, ...own.runs.map(({ lines, report }) => JSON.stringify([lines, report]))].some((text) => text.includes(TOKEN)));

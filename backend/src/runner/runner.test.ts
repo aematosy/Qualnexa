@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,9 +23,11 @@ import type { ProjectManifest } from "../core/project/model.js";
 import { LOST_MS, CODE_TTL_MS, RunnerService } from "../core/runners/runner-service.js";
 import { NodeBuildCommandAdapter } from "../adapters/execution/node/node-build-command-adapter.js";
 import { NodeExecutionRecipeProvider } from "../adapters/execution/node/node-execution-recipe-provider.js";
+import { all } from "../infrastructure/persistence/database.js";
 import { useTempDatabase } from "../test-support/temp-database.js";
 import { RefusedError, RunnerClient } from "./client.js";
 import { readConfig, serverAddress, withFolder, writeConfig } from "./config.js";
+import { beginWork } from "./work.js";
 import { RunnerWorker, type WorkerOptions } from "./worker.js";
 
 /** Runs the process as the test says; ends as cancelled when it is killed. */
@@ -215,6 +217,45 @@ test("a run chosen in the page happens in the computer and its result comes back
   assert.deepEqual(lines, Array.from({ length: 50 }, (_, index) => `line ${index + 1}`), "every line, once and in order");
 });
 
+test("the files of a run leave the computer only when Qualnexa confirms them", async () => {
+  const { client, project, messages } = await working();
+  const work = join(base, "data", "work");
+  const send = client.result.bind(client);
+  const during: string[][] = [];
+
+  client.result = async (...values) => {
+    during.push(readdirSync(work));
+    // The first time the answer is lost on the way.
+    if (during.length === 1) throw new Error("socket closed");
+    return send(...values);
+  };
+  const confirmed = await start(project);
+  assert.equal((await ended(confirmed)).status, "NO_RESULTS");
+  await until(() => readdirSync(work).length === 0, "its folder to be deleted");
+  assert.deepEqual(during, [[confirmed], [confirmed]]);
+  assert.equal((await all("SELECT id FROM executions")).length, 1, "nothing of it stays in the database of the engine");
+
+  client.result = async () => false;
+  const refused = await start(project);
+  await until(() => messages.some((text) => text.includes("does not have all the files")), "the message");
+  assert.deepEqual(readdirSync(work), [refused]);
+  assert.ok(existsSync(join(work, refused, "reports")));
+});
+
+test("an execution that had already begun here is not run again", async () => {
+  const executor = new FakeExecutor();
+  const { project, worker } = await working(executor);
+  const execute = worker.execute.bind(worker);
+  worker.execute = (task) => {
+    beginWork(task.executionId);
+    return execute(task);
+  };
+  const job = await ended(await start(project));
+  assert.equal(job.status, "ERROR");
+  assert.match(job.error ?? "", /Run it again/);
+  assert.equal(executor.specifications.length, 0);
+});
+
 test("the computer refuses what is not in its own code", async () => {
   const { client, executor, project } = await working();
   assert.ok(client);
@@ -238,6 +279,8 @@ test("cancelling stops the process of the computer", async () => {
   const { project } = await working(executor);
   const id = await start(project);
   await status(id, "RUNNING");
+  // It says so a moment before: cancelled then, no process would start.
+  await until(() => executor.specifications.length > 0, "the process");
   assert.equal((await post(`/api/executions/jobs/${id}/cancel`)).statusCode, 202);
   assert.equal((await ended(id)).status, "CANCELLED");
   assert.equal(executor.killed > 0, true);

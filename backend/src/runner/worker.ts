@@ -1,10 +1,8 @@
-import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { selectionSchema } from "../api/execution-routes.js";
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
-import { reportsDirectoryFor } from "../config/reports-dir.js";
 import { getExecutionJob, isActiveStatus } from "../core/execution/execution-store.js";
 import { readLogEntries } from "../core/execution/execution-log-store.js";
 import type { ExecutionService } from "../core/execution/execution-service.js";
@@ -17,8 +15,8 @@ import { MAX_RESULT_BYTES, type FolderAnswer, type RunnerEvents, type RunnerResu
 import { RefusedError, type RunnerClient } from "./client.js";
 import { configVersion, readConfig, withFolder, writeConfig, type SharedFolder } from "./config.js";
 import { ProjectFinder, type FoundProject } from "./find-projects.js";
-import { NoPickerError, pickFolder } from "./folder-picker.js";
-import { shareFolder } from "./share-folder.js";
+import { NoPickerError, shareFolder, type PickFolder } from "./share-folder.js";
+import { beginWork, clearWork, forgetOldWork, keepWork, KEEP_DAYS, noteWork } from "./work.js";
 
 /** How often the folders are read again, to notice new or changed tests. */
 const RESCAN_MS = 10 * 60_000;
@@ -36,7 +34,8 @@ export interface WorkerOptions {
   log: (text: string) => void;
   signal: AbortSignal;
   reportEveryMs?: number | undefined;
-  pickFolder?: typeof pickFolder | undefined;
+  /** Without it this program opens no window. */
+  pickFolder?: PickFolder | undefined;
 }
 
 /** A name of environment, never something the command line could read as an option. */
@@ -127,8 +126,10 @@ export class RunnerWorker {
     const { client, inspection, log, signal } = this.options;
     let answer: FolderAnswer;
     try {
+      const { pickFolder } = this.options;
+      if (!pickFolder) throw new Error("This version of the engine cannot open a window to choose a folder.");
       const last = readConfig().folders.at(-1);
-      const path = await (this.options.pickFolder ?? pickFolder)(signal, last && dirname(last.path));
+      const path = await pickFolder(signal, last && dirname(last.path));
       if (path === undefined) {
         answer = { id, status: "CANCELLED" };
       } else {
@@ -185,22 +186,41 @@ export class RunnerWorker {
     }
   }
 
-  /** The end of an execution, or at least that it ended. */
-  private async report(executionId: string, report: RunnerResult, files: { name: string; path: string }[]): Promise<void> {
+  /** The end of an execution, or at least that it ended. Whether Qualnexa confirmed that it has all of it. */
+  private async report(executionId: string, report: RunnerResult, files: { name: string; path: string }[]): Promise<boolean> {
     try {
-      await this.deliver(() => this.options.client.result(executionId, report, files));
+      return await this.deliver(() => this.options.client.result(executionId, report, files));
     } catch (error) {
       this.options.log(`Qualnexa did not accept the result: ${messageOf(error)}`);
       const { startedAt, finishedAt, durationMs } = report;
       await this.deliver(() => this.options.client.result(executionId, { status: "ERROR", startedAt, finishedAt, durationMs, error: `The result could not be sent: ${messageOf(error)}` }, []))
         .catch(() => undefined);
+      return false;
     }
+  }
+
+  /** One that did not run here: nothing of it is worth keeping. */
+  private async refuse(task: RunnerTask, error: string): Promise<void> {
+    const now = new Date().toISOString();
+    this.options.log(`Could not start: ${error}`);
+    await this.report(task.executionId, { status: "ERROR", startedAt: now, finishedAt: now, durationMs: 0, error }, []);
   }
 
   async execute(task: RunnerTask): Promise<void> {
     const { execution, log } = this.options;
     const folder = readConfig().folders.find((item) => item.id === task.projectId);
     let job: ExecutionJob;
+
+    try {
+      forgetOldWork();
+      if (!beginWork(task.executionId)) {
+        await this.refuse(task, "The engine stopped while this run was starting. Run it again.");
+        return;
+      }
+    } catch (error) {
+      await this.refuse(task, messageOf(error));
+      return;
+    }
 
     try {
       if (!folder) throw new Error("This computer no longer shares the project.");
@@ -214,10 +234,10 @@ export class RunnerWorker {
       const plan = await prepareExecutionPlan(execution, project, { projectId: project.id, selection, environment: task.environment });
       if (plan.status !== "READY") throw new Error(plan.readiness.filter((check) => check.status === "BLOCKED").map((check) => check.message).join(" "));
       job = (await execution.start(project, plan, "MANUAL")).job;
+      noteWork(task.executionId, job.id, folder.name);
     } catch (error) {
-      const now = new Date().toISOString();
-      log(`Could not start: ${messageOf(error)}`);
-      await this.report(task.executionId, { status: "ERROR", startedAt: now, finishedAt: now, durationMs: 0, error: messageOf(error) }, []);
+      await this.refuse(task, messageOf(error));
+      clearWork(task.executionId);
       return;
     }
 
@@ -227,11 +247,15 @@ export class RunnerWorker {
     if (left.length > 0) log(`Too large to send: ${left.join(", ")}.`);
     const { status, startedAt, finishedAt, durationMs, exitCode, command, result } = finished;
     const error = status === "CANCELLED" && this.options.signal.aborted ? "The runner was stopped on its computer." : finished.error;
-    await this.report(task.executionId, { status, startedAt, finishedAt, durationMs, exitCode, command, result, error }, files);
+    const confirmed = await this.report(task.executionId, { status, startedAt, finishedAt, durationMs, exitCode, command, result, error }, files);
     log(`Finished ${folder?.name}: ${finished.status}.`);
 
-    // Everything of it is in Qualnexa now.
-    await Promise.all([artifactsDirectoryFor(job.id), reportsDirectoryFor(job.id)].map((directory) => rm(directory, { recursive: true, force: true }).catch(() => undefined)));
+    if (confirmed && left.length === 0) {
+      clearWork(task.executionId, job.id);
+    } else {
+      const path = keepWork(task.executionId, confirmed ? "Some files were too large to send." : "Qualnexa did not confirm the result.");
+      log(`Qualnexa does not have all the files of this run. They stay ${KEEP_DAYS} days in ${path}.`);
+    }
     await run("DELETE FROM execution_logs WHERE execution_id = ?", job.id);
     await run("DELETE FROM executions WHERE id = ?", job.id);
   }

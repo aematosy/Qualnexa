@@ -57,10 +57,12 @@ export class RunnerClient {
     return this.post(`/executions/${encodeURIComponent(executionId)}/events`, events);
   }
 
-  async result(executionId: string, report: RunnerResult, files: { name: string; path: string }[]): Promise<void> {
+  /** Whether Qualnexa says that it kept it. */
+  async result(executionId: string, report: RunnerResult, files: { name: string; path: string }[]): Promise<boolean> {
     const form = new FormData();
     form.set("report", JSON.stringify(report));
     for (const file of files) form.append("file", await openAsBlob(file.path), file.name);
-    await this.post(`/executions/${encodeURIComponent(executionId)}/result`, form, UPLOAD_MS);
+    const { accepted } = await this.post<{ accepted?: boolean }>(`/executions/${encodeURIComponent(executionId)}/result`, form, UPLOAD_MS);
+    return accepted === true;
   }
 }

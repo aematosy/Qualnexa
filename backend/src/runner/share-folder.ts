@@ -5,6 +5,12 @@ import type { ProjectInspectionService } from "../core/inspection/project-inspec
 import { readConfig, withFolder, withRoot, writeConfig } from "./config.js";
 import { ProjectFinder } from "./find-projects.js";
 
+/** Opens the window of this system to choose a folder; undefined when the person closes it. */
+export type PickFolder = (signal: AbortSignal, startIn?: string) => Promise<string | undefined>;
+
+/** This system cannot open a window to choose a folder, or it failed: not that the person closed it. */
+export class NoPickerError extends Error {}
+
 /** One project, or a folder with several to choose from Qualnexa. */
 export type Shared = { type: "ONE"; id: string; name: string; summary: string } | { type: "SEVERAL"; found: { shownPath: string; frameworks: string[] }[] };
 

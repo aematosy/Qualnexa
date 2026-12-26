@@ -199,6 +199,8 @@ export type ProcessOutputListener = (
 ) => void;
 
 export interface ProcessHandle {
+  pid?: number | undefined;
+
   kill(
     signal?: "SIGTERM" | "SIGKILL",
   ): void;

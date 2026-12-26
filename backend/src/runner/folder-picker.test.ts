@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { NoPickerError, outcomeOf, pickersFor } from "./folder-picker.js";
+import { outcomeOf, pickersFor } from "./folder-picker.js";
+import { NoPickerError } from "./share-folder.js";
 
 test("the chosen folder, without what the window adds", () => {
   assert.equal(outcomeOf("darwin", 0, "/Users/ana/mis pruebas ñ/\n", ""), "/Users/ana/mis pruebas ñ");

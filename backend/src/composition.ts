@@ -142,6 +142,10 @@ import {
   toolsAreInstalled,
 } from "./config/tools-dir.js";
 
+import type {
+  ProcessExecutor,
+} from "./core/execution/contracts.js";
+
 import {
   NodeProcessExecutor,
 } from "./infrastructure/process/node-process-executor.js";
@@ -186,7 +190,7 @@ export function createInspectionService(): ProjectInspectionService {
 }
 
 /** Runs a project on this machine, whatever its framework. */
-export function createExecutionService(): ExecutionService {
+export function createExecutionService(executor: ProcessExecutor = new NodeProcessExecutor()): ExecutionService {
   return new ExecutionService(
     [
       new MavenExecutionRecipeProvider(
@@ -216,7 +220,7 @@ export function createExecutionService(): ExecutionService {
       new PythonBuildCommandAdapter(),
     ],
 
-    new NodeProcessExecutor(),
+    executor,
 
     [
       new PytestResultLinker(),

@@ -111,6 +111,7 @@ implements ProcessExecutor {
           "spawn",
           () => {
             onSpawn?.({
+              pid: processHandle.pid,
               kill: (
                 signal = "SIGTERM",
               ) => {

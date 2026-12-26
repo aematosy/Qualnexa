@@ -18,8 +18,11 @@ qualnexa-engine/
   version.json        versions and SHA-256 of each file
 ```
 
-- `qualnexa-engine start` works like `npm run runner -- start`, with the same settings (`~/.qualnexa-runner`, or `QUALNEXA_RUNNER_DIR`). Do not use both at once with the same settings.
+- `qualnexa-engine start` works like `npm run runner -- start`, with the same settings (`~/.qualnexa-runner`, or `QUALNEXA_RUNNER_DIR`). Only one of the two works at once with the same settings.
 - `qualnexa-engine version` says what it is.
+- It keeps no state of its own: its embedded database is only in memory. The files of a run are deleted when Qualnexa confirms them. If it does not, they stay 7 days in `data/work/<executionId>/`, inside the folder of the settings.
+- If the engine dies, its tests stop with it, and the run ends as `ERROR`. Nothing is resumed nor repeated.
+- It has no window to choose a folder: the Agent will bring its own.
 - `engine.json` has the version of the engine and the one of Node.js, with the hash of each download. To update Node.js, change both from `https://nodejs.org/dist/v<version>/SHASUMS256.txt`.
 
 **The Node.js inside is only for Qualnexa.** It is not in the PATH. A Playwright project uses its own Node.js, Pytest its Python, and Karate or Serenity their Java and Maven or Gradle: the ones of the computer, or the ones Qualnexa prepares.

@@ -1,11 +1,10 @@
 import { spawn } from "node:child_process";
 
+import { NoPickerError } from "./share-folder.js";
+
 const TITLE = "Choose the folder of your tests for Qualnexa";
 /** Nobody is in front of the computer. */
 export const PICK_MS = 5 * 60_000;
-
-/** This system cannot open one, or it failed: not that the person closed it. */
-export class NoPickerError extends Error {}
 
 interface Picker {
   command: string;
