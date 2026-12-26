@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 
 import type { ProcessExecutor } from "../core/execution/contracts.js";
 
@@ -49,8 +50,9 @@ export class GuardedExecutor implements ProcessExecutor {
 
   execute: ProcessExecutor["execute"] = async (specification, onOutput, onSpawn) => {
     // The options of Node.js are for the projects. Detached: what stops the engine must not stop it.
+    // In no folder of anyone: Windows does not let delete the one where a process is.
     const { NODE_OPTIONS: _options, ...env } = process.env;
-    const guard = spawn(process.execPath, ["-e", GUARD, String(Date.now())], { stdio: ["pipe", "ignore", "ignore"], detached: true, windowsHide: true, env });
+    const guard = spawn(process.execPath, ["-e", GUARD, String(Date.now())], { stdio: ["pipe", "ignore", "ignore"], detached: true, windowsHide: true, cwd: tmpdir(), env });
     // Without it the tests run just the same.
     guard.on("error", () => undefined);
     guard.stdin.on("error", () => undefined);

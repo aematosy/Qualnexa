@@ -313,6 +313,15 @@ const gradle = join(clean.QUALNEXA_TOOLS_DIR, entry, "bin", windows ? "gradle.ba
   spawnSync(windows ? `"${gradle}"` : gradle, ["--stop"], { env: { ...clean, ...(home ? { JAVA_HOME: home } : {}) }, shell: windows });
 }
 
+/** Commands of this check that are still running, whoever started them. */
+function stillRunning() {
+  const { stdout } = windows
+    ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { $_.CommandLine }"], { encoding: "utf8" })
+    : spawnSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" });
+  return stdout.split("\n").filter((line) => line.includes(basename(dirname(base))));
+}
+check("no process of it stays", await waitFor(() => stillRunning().length === 0, 20), stillRunning().join("\n"));
+
 console.log(failures.length === 0 ? "\nTESTED: all good" : `\n${failures.length} failed: ${failures.join("; ")}\n\n${own.output.slice(-3000)}`);
-if (failures.length === 0) rmSync(dirname(base), { recursive: true, force: true, maxRetries: 5 });
+if (failures.length === 0) rmSync(dirname(base), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 process.exit(failures.length === 0 ? 0 : 1);
