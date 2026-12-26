@@ -94,9 +94,12 @@ jobs:
         with:
           repository: aematosy/serenity-screenplay
           path: serenity-screenplay
-      - name: Remove Node.js from the folders of the system
+      # As a computer that has nothing yet: Qualnexa prepares what each project needs.
+      - name: Remove the tools of this machine
         if: runner.os == 'Linux'
-        run: for tool in node npm npx; do sudo rm -f "/usr/bin/$tool"; done
+        run: |
+          sudo rm -rf /usr/lib/jvm /usr/share/maven* /usr/share/gradle*
+          for tool in java javac mvn gradle node npm npx yarn pytest; do sudo rm -f "/usr/bin/$tool"; done
       - name: Compare it with the runner of today
         shell: bash
         run: node agent/test/engine_e2e.mjs unpacked/qualnexa-engine ${{ matrix.projects }}
