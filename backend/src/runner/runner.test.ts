@@ -26,7 +26,7 @@ import { NodeExecutionRecipeProvider } from "../adapters/execution/node/node-exe
 import { useTempDatabase } from "../test-support/temp-database.js";
 import { RefusedError, RunnerClient } from "./client.js";
 import { readConfig, serverAddress, withFolder, writeConfig } from "./config.js";
-import { RunnerWorker } from "./worker.js";
+import { RunnerWorker, type WorkerOptions } from "./worker.js";
 
 /** Runs the process as the test says; ends as cancelled when it is killed. */
 class FakeExecutor implements ProcessExecutor {
@@ -109,13 +109,13 @@ async function connected(name = "Laptop"): Promise<RunnerClient> {
 }
 
 /** A computer that shares `shop`, working until the test ends. */
-async function working(executor = new FakeExecutor()) {
+async function working(executor = new FakeExecutor(), pickFolder?: WorkerOptions["pickFolder"]) {
   const client = await connected();
   writeConfig(withFolder(readConfig(), folder("shop"), "shop"));
   const stop = new AbortController();
   const messages: string[] = [];
   const worker = new RunnerWorker({
-    client, inspection: createInspectionService(), log: (text) => messages.push(text), signal: stop.signal, reportEveryMs: 10,
+    client, inspection: createInspectionService(), log: (text) => messages.push(text), signal: stop.signal, reportEveryMs: 10, pickFolder,
     execution: new ExecutionService([new NodeExecutionRecipeProvider()], [new NodeBuildCommandAdapter()], executor),
   });
   const running = worker.run();
@@ -181,7 +181,7 @@ test("only administrators connect, change and disconnect computers", async () =>
 });
 
 test("without its token nothing of a computer answers", async () => {
-  for (const url of ["projects", "next", "executions/x/events", "executions/x/result"]) {
+  for (const url of ["projects", "next", "folder", "executions/x/events", "executions/x/result"]) {
     const response = await app.inject({ method: "POST", url: `/api/runner/v1/${url}`, payload: {}, headers: { authorization: `Bearer qnr_${"0".repeat(12)}_${"0".repeat(64)}` } });
     assert.equal(response.statusCode, 401, url);
   }
@@ -445,5 +445,57 @@ test("after a restart the server asks for the offer again, and an older runner i
   const row = await again.authenticate(token);
   assert.ok(row);
   assert.deepEqual(await again.next(row, 0), { change: { type: "SEND_AGAIN" } });
-  assert.deepEqual(await again.next(row, 0, undefined, false), { task: undefined });
+  assert.deepEqual(await again.next(row, 0, undefined, 1), { task: undefined });
+});
+
+test("a folder is chosen in a window of the computer, and its project is added", async () => {
+  const paths: (string | undefined | Error)[] = [];
+  const startedIn: (string | undefined)[] = [];
+  await working(new FakeExecutor(), async (_signal, startIn) => {
+    startedIn.push(startIn);
+    const path = paths.shift();
+    if (path instanceof Error) throw path;
+    return path;
+  });
+  const [runner] = await until(async () => { const list = await runners.list(); return list[0]?.choosesFolders && list; }, "it to say what it understands");
+  const url = `/api/runners/${runner?.id}/folder`;
+  const choose = async (path: string | undefined | Error) => {
+    paths.push(path);
+    const asked = await post(url);
+    assert.equal(asked.statusCode, 202, asked.body);
+    return until(async () => {
+      const [item] = await runners.list();
+      const choice = item?.choosing;
+      return choice?.id === asked.json<{ id: string }>().id && choice.status !== "OPEN" && (choice.status !== "ADDED" || choice.projectId !== undefined) && { ...choice, found: item?.found };
+    }, "the answer");
+  };
+
+  role = "MEMBER";
+  assert.equal((await post(url)).statusCode, 403);
+  role = "ADMIN";
+
+  const added = await choose(folder("orders"));
+  assert.equal((await listProjects()).find((item) => item.id === added.projectId)?.name, "orders");
+  assert.equal(startedIn[0], base, "it opens where the last project was");
+  assert.equal((await choose(join(base, "orders"))).projectId, added.projectId, "a folder already shared opens its project");
+
+  assert.equal((await choose(undefined)).status, "CANCELLED");
+  mkdirSync(join(base, "notes"));
+  const without = await choose(join(base, "notes"));
+  assert.equal(without.status, "FAILED");
+  assert.match(without.message ?? "", /No known test framework was found in notes/);
+  assert.match((await choose(Object.assign(new Error("EPERM"), { code: "EPERM" }))).message ?? "", /outside Desktop/);
+
+  mkdirSync(join(base, "all"));
+  folder("all/claims");
+  assert.equal((await choose(join(base, "all"))).status, "SEVERAL");
+  await until(async () => (await runners.list())[0]?.found.some((item) => item.path === "all/claims"), "the projects to choose from");
+});
+
+test("a window is not asked of a computer that cannot open it", async () => {
+  await connected();
+  const [runner] = await runners.list();
+  const response = await post(`/api/runners/${runner?.id}/folder`);
+  assert.equal(response.statusCode, 409);
+  assert.equal((await post("/api/runners/unknown/folder")).statusCode, 409);
 });

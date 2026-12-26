@@ -1,11 +1,52 @@
 import { useEffect, useRef, useState } from "react";
 
+import { FolderOpen, Loader2 } from "lucide-react";
+
 import type { Computer } from "../types/computer";
 import { api } from "../lib/session";
+import { ConnectComputer } from "./settings/ConnectComputer";
 import { FoundProjects } from "./settings/FoundProjects";
 import { Alert, RowsSkeleton } from "./ui";
 
-const REFRESH_MS = 2_000;
+const REFRESH_MS = 1_500;
+const EXPLORER: Record<string, string> = { darwin: "Finder", win32: "the File Explorer" };
+
+/** Opens the file explorer of a computer. `asked` is the window this dialog opened, not an earlier one. */
+function ChooseFolder({ computer, asked, onAsked }: { computer: Computer; asked: string | undefined; onAsked: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const choice = asked !== undefined && computer.choosing?.id === asked ? computer.choosing : undefined;
+  const open = asked !== undefined && (!choice || choice.status === "OPEN");
+  const reading = choice?.status === "ADDED";
+  const explorer = EXPLORER[computer.platform] ?? "the file explorer";
+
+  async function choose() {
+    setBusy(true);
+    setError(null);
+    try {
+      onAsked((await api<{ id: string }>(`/api/runners/${encodeURIComponent(computer.id)}/folder`, { method: "POST" })).id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The window could not be opened.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const problem = error ?? (choice?.status === "FAILED" ? choice.message ?? "The folder could not be added." : null);
+  return (
+    <div>
+      {problem && <Alert className="mb-2">{problem}</Alert>}
+      <button type="button" disabled={busy || open || reading || !computer.choosesFolders} onClick={() => void choose()}
+        className="flex w-full items-center gap-3 rounded-control border border-dashed border-[var(--hairline-heavy)] px-4 py-5 text-left transition-colors enabled:hover:border-[var(--accent-fill)] enabled:hover:bg-[var(--accent-soft-surface)]">
+        {busy || open || reading ? <Loader2 size={20} className="shrink-0 animate-spin text-[var(--accent-strong)]" /> : <FolderOpen size={20} className="shrink-0 text-[var(--text-tertiary)]" />}
+        <span className="min-w-0 flex-1" role="status">
+          <span className="block text-[13px] font-medium">{open ? `Choose the folder in the window that opened on ${computer.name}` : reading ? "Reading the project" : `Choose a folder on ${computer.name}`}</span>
+          <span className="block text-[12px] text-[var(--text-tertiary)]">{!computer.choosesFolders ? "Connecting, or it needs the latest Qualnexa" : open ? "If you do not see it, look behind this window" : choice?.status === "CANCELLED" ? "No folder was chosen. Try again when you want" : choice?.status === "SEVERAL" ? "It has several projects: add the ones you want below, or choose another folder" : `Opens ${explorer}. One project, or the folder with all of them`}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
 
 /** Add project → On my computer: what the connected ones offer. `onAdded` when the chosen one arrives. */
 export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => void }) {
@@ -13,6 +54,9 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
   const [error, setError] = useState<string | null>(null);
   /** The projects there were when one was added; the new one is the one that is not here. */
   const before = useRef<Set<string> | null>(null);
+  const [asked, setAsked] = useState<Record<string, string>>({});
+  const askedNow = useRef(asked);
+  useEffect(() => { askedNow.current = asked; }, [asked]);
   const added = useRef(onAdded);
   useEffect(() => { added.current = onAdded; }, [onAdded]);
 
@@ -26,7 +70,10 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
         setComputers(items);
         setError(null);
         const arrived = before.current && items.flatMap((item) => item.projects).find((project) => !before.current?.has(project.id));
-        if (arrived) return added.current(arrived.id);
+        // The chosen folder may be of a project that was already here.
+        const chosen = items.find((item) => item.choosing?.id === askedNow.current[item.id])?.choosing?.projectId;
+        const project = arrived?.id ?? chosen;
+        if (project) return added.current(project);
       } catch (cause) {
         if (stopped) return;
         setError(cause instanceof Error ? cause.message : "The computers could not be loaded.");
@@ -40,23 +87,23 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
   if (error) return <Alert className="">{error}</Alert>;
   if (!computers) return <RowsSkeleton rows={2} />;
 
+  const online = computers.filter((computer) => computer.online);
   const offering = computers.filter((computer) => computer.found.length > 0);
   return (
     <div className="space-y-4 text-[13px] leading-5">
+      {online.map((computer) => <ChooseFolder key={computer.id} computer={computer} asked={asked[computer.id]} onAsked={(id) => setAsked((current) => ({ ...current, [computer.id]: id }))} />)}
       {offering.map((computer) => (
         <div key={computer.id}>
           <h3 className="mb-2 font-medium">Found on {computer.name}</h3>
           <FoundProjects computer={computer} onAdding={() => { before.current ??= new Set(computers.flatMap((item) => item.projects.map((project) => project.id))); }} />
         </div>
       ))}
-      <div className="space-y-2 text-[var(--text-tertiary)]">
-        {computers.length === 0 ? <p>Connect the computer once, from Settings → Computers. Then you choose here which of its projects to add.</p> : !computers.some((computer) => computer.online) ? <p>No computer is on now. Turn on the one that has the tests to add more.</p> : (
-          <>
-            <p>{offering.length > 0 ? "Is another one missing? Share its folder with this line, in the Qualnexa folder of that computer:" : "To choose projects from here, share the folder where you keep them with this line, in the Qualnexa folder of that computer:"}</p>
-            <code className="block overflow-x-auto rounded-control bg-[var(--fill-quinary)] px-3 py-2 font-mono text-[12px] text-[var(--text-primary)]">npm run runner -- add "/path/to/your/projects"</code>
-          </>
-        )}
-      </div>
+      {online.length === 0 && (
+        <div className="space-y-3">
+          <p className="text-[var(--text-tertiary)]">{computers.length === 0 ? "Connect the computer that has your tests, only the first time. Then a button here opens its file explorer to choose the folder." : `${computers.map((computer) => computer.name).join(", ")} ${computers.length === 1 ? "is" : "are"} off or asleep. Turn it on, or connect another one.`}</p>
+          <ConnectComputer label={computers.length === 0 ? "Connect this computer" : "Connect another computer"} />
+        </div>
+      )}
     </div>
   );
 }

@@ -61,3 +61,25 @@ jobs:
           sudo loginctl enable-linger "$USER"
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
       - run: node e2e/platform_e2e.mjs
+
+  picker:
+    name: Window to choose a folder · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - run: npx tsx ../e2e/folder_picker_e2e.mts
+        working-directory: backend
+      - if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-on-the-mac
+          path: ${{ runner.temp }}/window-*.png

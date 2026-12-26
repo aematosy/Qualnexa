@@ -7,7 +7,6 @@ export function onlyResults(sourceType: string, hosted: boolean): boolean {
 }
 
 /** The line that connects a computer, ready to paste in its terminal. */
-export function setupCommand(address: string, code: string, folder: string): string {
-  const path = folder.trim().replace(/^["']|["']$/g, "");
-  return `npm run runner -- setup ${address} ${code}${path ? ` "${path}"` : ""}`;
+export function setupCommand(address: string, code: string): string {
+  return `npm run runner -- setup ${address} ${code}`;
 }

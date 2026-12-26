@@ -14,12 +14,17 @@ import type { RemoteExecutor } from "../execution/remote-executor.js";
 import type { ProjectManifest } from "../project/model.js";
 import { getProject, listProjects, saveProject } from "../project/project-store.js";
 import { storeExecutionFiles } from "../storage/storage-keeper.js";
-import type { ConnectAnswer, EventsAnswer, FoundSummary, NextAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
+import { RUNNER_PROTOCOL } from "./protocol.js";
+import type { ConnectAnswer, EventsAnswer, FolderAnswer, FoundSummary, NextAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
 import { allowMembers, findRunnerByToken, getRunner, listRunners, registerRunner, revokeRunner, type Runner } from "./runner-store.js";
 
 export const CODE_TTL_MS = 10 * 60_000;
 /** A computer asks at least this often, with or without work. */
 const ONLINE_MS = 60_000;
+const UNDERSTANDS_CHANGES = 2;
+const CHOOSES_FOLDERS = 3;
+/** More than the computer keeps its window open. */
+const CHOICE_MS = 6 * 60_000;
 /** Without news for this long, a run in progress is given up. */
 export const LOST_MS = 15 * 60_000;
 
@@ -31,6 +36,17 @@ export interface RunnerInfo extends Runner {
   projects: { id: string; name: string }[];
   /** Projects of its authorised folders that can be added. */
   found: FoundSummary[];
+  /** It can open a window to choose a folder. */
+  choosesFolders: boolean;
+  choosing?: FolderChoice | undefined;
+}
+
+/** A window to choose a folder that was asked for: `projectId`, of the project that came of it. */
+export interface FolderChoice {
+  id: string;
+  status: "OPEN" | FolderAnswer["status"];
+  projectId?: string | undefined;
+  message?: string | undefined;
 }
 
 const locationPrefix = (runnerId: string) => `runner:${runnerId}/`;
@@ -58,6 +74,8 @@ export class RunnerService implements RemoteExecutor {
   /** What each computer offers. After a restart it is asked again. */
   private readonly found = new Map<string, FoundSummary[]>();
   private readonly changes = new Map<string, ShareChange[]>();
+  private readonly protocols = new Map<string, number>();
+  private readonly choices = new Map<string, Omit<FolderAnswer, "status"> & { status: FolderChoice["status"]; at: number }>();
   /** Log entries received of each execution. */
   private readonly received = new Map<string, number>();
   private readonly startedPlans = new Map<string, Promise<ExecutionJob>>();
@@ -124,6 +142,8 @@ export class RunnerService implements RemoteExecutor {
         .filter((project) => runnerIdOf(project) === runner.id && project.available !== false)
         .map((project) => ({ id: project.id, name: project.name })),
       found: this.found.get(runner.id) ?? [],
+      choosesFolders: (this.protocols.get(runner.id) ?? 0) >= CHOOSES_FOLDERS,
+      choosing: this.choiceOf(runner.id, projects),
     }));
   }
 
@@ -145,6 +165,38 @@ export class RunnerService implements RemoteExecutor {
     return true;
   }
 
+  private choiceOf(id: string, projects: ProjectManifest[]): FolderChoice | undefined {
+    const choice = this.choices.get(id);
+    if (!choice) return undefined;
+    const lost = choice.status === "OPEN" && this.now() - choice.at >= CHOICE_MS;
+    const location = `${locationPrefix(id)}${choice.projectId}`;
+    return {
+      id: choice.id, status: lost ? "CANCELLED" : choice.status, message: choice.message,
+      projectId: choice.projectId && projects.find((project) => project.source.location === location && project.available !== false)?.id,
+    };
+  }
+
+  /** Opens, on the computer, its window to choose a folder. Says why when it cannot. */
+  chooseFolder(id: string): { id: string } | { problem: string } {
+    if (!this.isOnline(id)) return { problem: "That computer is off or asleep. Turn it on and try again." };
+    if ((this.protocols.get(id) ?? 0) < CHOOSES_FOLDERS) return { problem: "Update Qualnexa on that computer and connect it again to choose folders from here." };
+    if (this.activeOf(id).some((job) => job.status === "RUNNING")) return { problem: "That computer is running tests. Choose the folder when it finishes." };
+
+    const open = this.choices.get(id);
+    if (open?.status === "OPEN" && this.now() - open.at < CHOICE_MS) return { id: open.id };
+    const choice = { id: randomUUID(), status: "OPEN" as const, at: this.now() };
+    this.choices.set(id, choice);
+    this.askFor(id, { type: "CHOOSE_FOLDER", id: choice.id });
+    return { id: choice.id };
+  }
+
+  folderChosen(runner: Runner, answer: FolderAnswer): void {
+    const choice = this.choices.get(runner.id);
+    if (choice?.id !== answer.id) return;
+    this.choices.set(runner.id, { ...answer, at: choice.at });
+    if (answer.status === "ADDED" || answer.status === "SEVERAL") this.askFor(runner.id, { type: "SEND_AGAIN" });
+  }
+
   private askFor(id: string, change: ShareChange): void {
     this.changes.set(id, [...this.changes.get(id) ?? [], change]);
     this.waiting.get(id)?.();
@@ -157,6 +209,8 @@ export class RunnerService implements RemoteExecutor {
     this.contact.delete(id);
     this.found.delete(id);
     this.changes.delete(id);
+    this.choices.delete(id);
+    this.protocols.delete(id);
 
     for (const job of this.activeOf(id)) await this.close(job, "CANCELLED", "The computer was disconnected.");
     for (const project of await listProjects()) {
@@ -290,9 +344,11 @@ export class RunnerService implements RemoteExecutor {
 
   /**
    * What the computer has to do now; waits for it up to `waitMs`. One that
-   * was not updated (`understandsChanges` false) only receives executions.
+   * was not updated (an earlier `protocol`) only receives what it understands.
    */
-  async next(runner: Runner, waitMs: number, closed?: AbortSignal, understandsChanges = true): Promise<NextAnswer> {
+  async next(runner: Runner, waitMs: number, closed?: AbortSignal, protocol: number = RUNNER_PROTOCOL): Promise<NextAnswer> {
+    this.protocols.set(runner.id, protocol);
+    const understandsChanges = protocol >= UNDERSTANDS_CHANGES;
     // It does one thing at a time and reports it before asking again.
     for (const job of this.activeOf(runner.id)) {
       if (job.status === "RUNNING") await this.close(job, "ERROR", `${runner.name} stopped while this execution was running.`);

@@ -4,7 +4,8 @@ import type { ProjectManifest } from "../project/model.js";
 /**
  * What a published Qualnexa and a connected computer tell each other. The
  * computer always calls. It never receives a command, a path or a file: only
- * which tests of a project it chose to share, and it builds the command.
+ * which tests of a project it chose to share, and it builds the command. A
+ * folder is chosen in a window of the computer, by whoever is in front of it.
  */
 export const RUNNER_API = "/api/runner/v1";
 
@@ -32,11 +33,21 @@ export interface FoundSummary {
   frameworks: string[];
 }
 
-/** Says that this runner understands the changes of `NextAnswer`. */
-export const RUNNER_PROTOCOL = 2;
+/** What a runner understands: 1, only executions; 2, also the changes of `NextAnswer`; 3, also to choose a folder. */
+export const RUNNER_PROTOCOL = 3;
 
 /** `id` is one the computer gave: of a project it found, or of one it shares. */
-export type ShareChange = { type: "SHARE" | "STOP_SHARING"; id: string } | { type: "SEND_AGAIN" };
+export type ShareChange = { type: "SHARE" | "STOP_SHARING"; id: string } | { type: "SEND_AGAIN" }
+  /** Open the window to choose a folder. `id` is of the request. */
+  | { type: "CHOOSE_FOLDER"; id: string };
+
+/** What came of a CHOOSE_FOLDER. `projectId` is the computer's own, of the project it now shares. */
+export interface FolderAnswer {
+  id: string;
+  status: "ADDED" | "SEVERAL" | "CANCELLED" | "FAILED";
+  projectId?: string | undefined;
+  message?: string | undefined;
+}
 
 export interface NextAnswer {
   task?: RunnerTask | undefined;

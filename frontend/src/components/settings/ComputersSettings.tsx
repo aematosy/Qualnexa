@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Monitor, Plus, X } from "lucide-react";
+import { Monitor, X } from "lucide-react";
 
 import type { Computer } from "../../types/computer";
 import { formatRoute } from "../../lib/app-route";
-import { setupCommand } from "../../lib/project-source";
 import { api } from "../../lib/session";
 import { Alert, EmptyState, RowsSkeleton } from "../ui";
+import { ConnectComputer } from "./ConnectComputer";
 import { FoundProjects } from "./FoundProjects";
-import { Button, CopyField, Panel, StatusChip } from "./settings-ui";
-
-interface Code { code: string; expiresAt: string }
+import { Button, Panel, StatusChip } from "./settings-ui";
 
 const SYSTEMS: Record<string, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
 const REFRESH_MS = 5_000;
@@ -18,8 +16,6 @@ const REFRESH_MS = 5_000;
 export function ComputersSettings() {
   const [computers, setComputers] = useState<Computer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [code, setCode] = useState<Code | null>(null);
-  const [folder, setFolder] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -51,15 +47,13 @@ export function ComputersSettings() {
     }
   }
 
-  const newCode = () => act(async () => setCode(await api<Code>("/api/runners/codes", { method: "POST" })));
   const url = (computer: Computer) => `/api/runners/${encodeURIComponent(computer.id)}`;
 
   return (
     <div className="space-y-5">
       {error && <Alert className="" onRetry={() => void load()}>{error}</Alert>}
 
-      <Panel title="Computers" description="They run your tests with the code they have. Tools that are missing are prepared on their own, without installing them. Each one only runs the projects shared on it."
-        actions={<Button tone="primary" disabled={busy} onClick={() => void newCode()}>{busy && !code ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}Connect a computer</Button>}>
+      <Panel title="Computers" description="They run your tests with the code they have. Tools that are missing are prepared on their own, without installing them. Each one only runs the projects shared on it.">
         {!computers ? <RowsSkeleton rows={2} /> : computers.length === 0 ? (
           <EmptyState icon={<Monitor size={24} />} title="No computer yet">Connect the one where your tests already run, and run them from here.</EmptyState>
         ) : (
@@ -91,23 +85,9 @@ export function ComputersSettings() {
         )}
       </Panel>
 
-      {code && (
-        <Panel title="Connect a computer" description="It needs Node.js and the Qualnexa folder, already installed with npm. It works on macOS, Windows and Linux."
-          actions={<Button onClick={() => setCode(null)}>Close</Button>}>
-          <ol className="space-y-4 text-[13px]">
-            <li>
-              <label className="block"><span className="mb-1.5 block font-medium">1. Folder of your tests on that computer, or the one with all your projects</span>
-                <input value={folder} onChange={(event) => setFolder(event.target.value)} placeholder="/Users/me/projects" className="qn-input w-full font-mono" /></label>
-            </li>
-            <li>
-              <span className="mb-1.5 block font-medium">2. Open a terminal in the Qualnexa folder and paste this</span>
-              <CopyField label="Command" value={setupCommand(window.location.origin, code.code, folder)} />
-              <p className="mt-1.5 text-[12px] text-[var(--text-quaternary)]">At {new Date(code.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} the code expires, and it works only once. The computer keeps working for Qualnexa and starts by itself when it is turned on.</p>
-            </li>
-            <li><span className="font-medium">3. It appears above as connected</span>, and its projects in <a href="#/projects" className="font-medium text-[var(--accent-strong)]">Projects</a>.</li>
-          </ol>
-        </Panel>
-      )}
+      <Panel title="Connect a computer" description="It works on macOS, Windows and Linux. Then choose its folders in Projects → Add project.">
+        <ConnectComputer key={computers?.length ?? 0} label="Connect a computer" />
+      </Panel>
     </div>
   );
 }

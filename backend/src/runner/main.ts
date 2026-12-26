@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import { acceptAnyRoot } from "../config/allowed-roots.js";
 import { createExecutionService, createInspectionService } from "../composition.js";
@@ -9,14 +9,14 @@ import { pendingExecutionWrites, recoverInterruptedExecutions } from "../core/ex
 import { closeDatabase, openDatabase } from "../infrastructure/persistence/database.js";
 import { install, isInstalled, uninstall } from "./autostart.js";
 import { RefusedError, RunnerClient } from "./client.js";
-import { readConfig, runnerDirectory, serverAddress, withFolder, withRoot, writeConfig } from "./config.js";
-import { ProjectFinder } from "./find-projects.js";
+import { readConfig, runnerDirectory, serverAddress, writeConfig } from "./config.js";
+import { shareFolder } from "./share-folder.js";
 import { messageOf, RunnerWorker } from "./worker.js";
 
 const HELP = `Runs the tests of this computer from a published Qualnexa.
 
-  npm run runner -- setup <address> <code> <folder>   Connect, share a folder and start with the computer
-  npm run runner -- connect <address> <code> <folder> The same without starting: for \`start\`
+  npm run runner -- setup <address> <code> [folder]   Connect and start with the computer; folders are chosen in Qualnexa
+  npm run runner -- connect <address> <code> [folder] The same without starting: for \`start\`
   npm run runner -- add <folder>                      Share a project, or a folder with several to choose in Qualnexa
   npm run runner -- remove <folder>                   Stop sharing a folder
   npm run runner -- status                            See how it is
@@ -37,20 +37,10 @@ const folderOf = (value: string) => resolve(process.env.INIT_CWD ?? process.cwd(
 async function addFolder(value: string | undefined): Promise<string> {
   if (!value) throw new Error("Write the folder of the project.");
   const path = folderOf(value);
-  if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`That folder does not exist: ${path}`);
-
-  const inspection = createInspectionService();
-  const manifest = await inspection.inspect(basename(path), { type: "LOCAL_PATH", location: path });
-  if (manifest.testCatalog.testCount === 0) {
-    const found = await new ProjectFinder(inspection).find([path]);
-    if (found.length > 0) {
-      writeConfig(withRoot(readConfig(), path));
-      return `${path}: ${found.length} project(s) to choose in Qualnexa, in Projects → Add project.\n${found.map((item) => `  ${item.shownPath} (${item.frameworks.join(", ")})`).join("\n")}`;
-    }
-  }
-  if (manifest.frameworks.length === 0) throw new Error(`No known test framework was found in ${path}.`);
-  writeConfig(withFolder(readConfig(), path, basename(path)));
-  return `${basename(path)}: ${manifest.frameworks.map((framework) => framework.displayName).join(", ")}, ${manifest.testCatalog.testCount} tests.`;
+  const shared = await shareFolder(path, createInspectionService());
+  return shared.type === "ONE"
+    ? `${shared.name}: ${shared.summary}.`
+    : `${path}: ${shared.found.length} project(s) to choose in Qualnexa, in Projects → Add project.\n${shared.found.map((item) => `  ${item.shownPath} (${item.frameworks.join(", ")})`).join("\n")}`;
 }
 
 async function connect(address: string | undefined, code: string | undefined, folder: string | undefined): Promise<void> {

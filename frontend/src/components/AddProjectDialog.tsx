@@ -16,7 +16,7 @@ type Source = "PATH" | "FOLDER" | "ZIP" | "CI" | "COMPUTER" | "GITHUB";
 const CI = { id: "CI" as const, title: "Only results from CI", text: "Tests run in your pipelines", icon: <Webhook size={17} /> };
 
 const SOURCES: { id: Source; title: string; text: string; icon: ReactNode }[] = HOSTED ? [
-  { id: "COMPUTER", title: "On my computer", text: "Run them from here, with its own tools", icon: <Monitor size={17} /> },
+  { id: "COMPUTER", title: "On my computer", text: "Choose the folder and run them from here", icon: <Monitor size={17} /> },
   { id: "GITHUB", title: "In GitHub Actions", text: "Run them from here, with your computer off", icon: <Workflow size={17} /> },
   CI,
 ] : [
@@ -82,7 +82,7 @@ export function AddProjectDialog({ onClose, onSubmit, onAdded }: { onClose: () =
         footer={(
           <>
             <button type="button" onClick={onClose} disabled={saving} className="qn-btn qn-btn-secondary">Cancel</button>
-            {source === "COMPUTER" ? <a href={formatRoute({ view: "SETTINGS", tab: "COMPUTERS" })} className="qn-btn qn-btn-secondary">Open Computers</a> : <button type="submit" form="add-project" disabled={!ready || saving} className="qn-btn qn-btn-primary">{saving && <Loader2 size={14} className="animate-spin" />}{saving ? "Reading the project" : source === "CI" ? "Create project" : "Add project"}</button>}
+            {source === "COMPUTER" ? <a href={formatRoute({ view: "SETTINGS", tab: "COMPUTERS" })} className="qn-btn qn-btn-secondary">Manage computers</a> : <button type="submit" form="add-project" disabled={!ready || saving} className="qn-btn qn-btn-primary">{saving && <Loader2 size={14} className="animate-spin" />}{saving ? "Reading the project" : source === "CI" ? "Create project" : "Add project"}</button>}
           </>
         )}>
         <form id="add-project" className="space-y-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>

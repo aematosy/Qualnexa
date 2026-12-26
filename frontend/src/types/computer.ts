@@ -10,4 +10,7 @@ export interface Computer {
   projects: { id: string; name: string }[];
   /** In its authorized folders, not shared yet. */
   found: FoundProject[];
+  /** It can open its file explorer to choose a folder. */
+  choosesFolders: boolean;
+  choosing?: { id: string; status: "OPEN" | "ADDED" | "SEVERAL" | "CANCELLED" | "FAILED"; projectId?: string; message?: string };
 }

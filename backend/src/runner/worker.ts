@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { selectionSchema } from "../api/execution-routes.js";
@@ -13,10 +13,12 @@ import { prepareExecutionPlan } from "../core/execution/prepare-plan.js";
 import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 import type { ProjectManifest } from "../core/project/model.js";
 import { run } from "../infrastructure/persistence/database.js";
-import { MAX_RESULT_BYTES, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
+import { MAX_RESULT_BYTES, type FolderAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
 import { RefusedError, type RunnerClient } from "./client.js";
 import { configVersion, readConfig, withFolder, writeConfig, type SharedFolder } from "./config.js";
 import { ProjectFinder, type FoundProject } from "./find-projects.js";
+import { NoPickerError, pickFolder } from "./folder-picker.js";
+import { shareFolder } from "./share-folder.js";
 
 /** How often the folders are read again, to notice new or changed tests. */
 const RESCAN_MS = 10 * 60_000;
@@ -34,6 +36,7 @@ export interface WorkerOptions {
   log: (text: string) => void;
   signal: AbortSignal;
   reportEveryMs?: number | undefined;
+  pickFolder?: typeof pickFolder | undefined;
 }
 
 /** A name of environment, never something the command line could read as an option. */
@@ -63,6 +66,7 @@ export class RunnerWorker {
 
   private readonly finder: ProjectFinder;
   private found: FoundProject[] = [];
+  private choosing = false;
 
   constructor(private readonly options: WorkerOptions) {
     this.finder = new ProjectFinder(options.inspection);
@@ -101,6 +105,11 @@ export class RunnerWorker {
 
   /** An administrator chose, in Qualnexa, among the projects that this computer offered. */
   private change(change: ShareChange): void {
+    if (change.type === "CHOOSE_FOLDER") {
+      // Someone may take minutes: meanwhile it keeps answering.
+      void this.chooseFolder(change.id);
+      return;
+    }
     if (change.type === "SEND_AGAIN") {
       this.shared = "";
     } else {
@@ -110,6 +119,28 @@ export class RunnerWorker {
       else if (project) writeConfig(withFolder(config, project.path, project.name));
     }
     this.version = -1;
+  }
+
+  private async chooseFolder(id: string): Promise<void> {
+    if (this.choosing) return;
+    this.choosing = true;
+    const { client, inspection, log, signal } = this.options;
+    let answer: FolderAnswer;
+    try {
+      const last = readConfig().folders.at(-1);
+      const path = await (this.options.pickFolder ?? pickFolder)(signal, last && dirname(last.path));
+      if (path === undefined) {
+        answer = { id, status: "CANCELLED" };
+      } else {
+        const shared = await shareFolder(path, inspection);
+        answer = shared.type === "ONE" ? { id, status: "ADDED", projectId: shared.id } : { id, status: "SEVERAL" };
+      }
+    } catch (error) {
+      log(`The folder could not be added: ${messageOf(error)}`);
+      answer = { id, status: "FAILED", message: whyNot(error) };
+    }
+    this.choosing = false;
+    await this.deliver(() => client.folder(answer)).catch(() => undefined);
   }
 
   /** Tells Qualnexa what can be run here, only when it has changed. */
@@ -238,6 +269,13 @@ export class RunnerWorker {
       await sleep(this.options.reportEveryMs ?? REPORT_EVERY_MS);
     }
   }
+}
+
+function whyNot(error: unknown): string {
+  const { code } = error as NodeJS.ErrnoException;
+  if (code === "EPERM" || code === "EACCES") return "The computer does not let Qualnexa read that folder. On a Mac, use one outside Desktop, Documents and Downloads.";
+  if (error instanceof NoPickerError) return `${error.message} Share the folder from its terminal: npm run runner -- add <folder>`;
+  return messageOf(error);
 }
 
 function batch(entries: { seq: number; stream: "stdout" | "stderr" | "system"; text: string }[], after: number): { events: RunnerEvents; last: number } {

@@ -14,6 +14,5 @@ test("only the projects of a connected computer run in a published Qualnexa", ()
 });
 
 test("the command quotes the folder, also when it was pasted with quotes", () => {
-  assert.equal(setupCommand("https://q.test", "ABCD-2345", " '/Users/me/my tests' "), 'npm run runner -- setup https://q.test ABCD-2345 "/Users/me/my tests"');
-  assert.equal(setupCommand("https://q.test", "ABCD-2345", ""), "npm run runner -- setup https://q.test ABCD-2345");
+  assert.equal(setupCommand("https://q.test", "ABCD-2345"), "npm run runner -- setup https://q.test ABCD-2345");
 });

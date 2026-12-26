@@ -53,10 +53,12 @@ const HOSTED_ROUTES = new Set([
   "PATCH /api/runners/:id",
   "DELETE /api/runners/:id",
   "POST /api/runners/:id/projects",
+  "POST /api/runners/:id/folder",
   "DELETE /api/runners/:id/projects/:projectId",
   "POST /api/runner/v1/connect",
   "POST /api/runner/v1/projects",
   "POST /api/runner/v1/next",
+  "POST /api/runner/v1/folder",
   "POST /api/runner/v1/executions/:id/events",
   "POST /api/runner/v1/executions/:id/result",
 

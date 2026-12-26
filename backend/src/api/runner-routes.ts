@@ -51,6 +51,8 @@ const projectSchema = z.object({
 
 const foundSchema = z.array(z.object({ id: z.string().regex(/^[\w-]{1,80}$/), name: text(300), path: text(2_000), frameworks: z.array(text(120)).max(20) })).max(MAX_FOUND);
 
+const folderSchema = z.object({ id: text(80), status: z.enum(["ADDED", "SEVERAL", "CANCELLED", "FAILED"]), projectId: text(80).optional(), message: text(1_000).optional() });
+
 const eventsSchema = z.object({
   started: z.object({ at: z.iso.datetime(), command: text(20_000) }).optional(),
   from: z.number().int().nonnegative(),
@@ -110,6 +112,11 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     return runners.share(request.params.id, parsed.data.foundId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk);
   });
 
+  app.post<{ Params: { id: string } }>("/api/runners/:id/folder", { preHandler: requireAdmin }, async (request, reply) => {
+    const asked = runners.chooseFolder(request.params.id);
+    return "problem" in asked ? reply.code(409).send({ message: asked.problem }) : reply.code(202).send(asked);
+  });
+
   app.delete<{ Params: { id: string; projectId: string } }>("/api/runners/:id/projects/:projectId", { preHandler: requireAdmin }, async (request, reply) =>
     await runners.stopSharing(request.params.id, request.params.projectId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk));
 
@@ -162,9 +169,18 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     reply.raw.once("close", () => gone.abort());
     // It may have left while it was being identified.
     if (reply.raw.destroyed) gone.abort();
-    const understands = z.object({ protocol: z.literal(RUNNER_PROTOCOL) }).safeParse(request.body).success;
-    const { task, change } = await runners.next(runner, NEXT_WAIT_MS, gone.signal, understands);
+    const { data } = z.object({ protocol: z.number().int().positive() }).safeParse(request.body);
+    const { task, change } = await runners.next(runner, NEXT_WAIT_MS, gone.signal, Math.min(data?.protocol ?? 1, RUNNER_PROTOCOL));
     return { task: task ?? null, change };
+  });
+
+  app.post("/api/runner/v1/folder", async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const parsed = folderSchema.safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    runners.folderChosen(runner, parsed.data);
+    return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>("/api/runner/v1/executions/:id/events", { bodyLimit: 5 * MB }, async (request, reply) => {
