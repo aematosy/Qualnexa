@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Qualnexa Agent",
+  "identifier": "com.qualnexa.agent",
+  "build": {
+    "frontendDist": "../ui",
+    "beforeDevCommand": "node scripts/prepare-engine.mjs",
+    "beforeBuildCommand": "node scripts/prepare-engine.mjs"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost"
+    },
+    "windows": [
+      { "label": "main", "title": "Qualnexa Agent", "width": 560, "height": 520, "minWidth": 420, "minHeight": 420 }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "DeveloperTool",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": { "engine/": "qualnexa-engine/" }
+  }
+}

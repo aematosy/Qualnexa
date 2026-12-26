@@ -53,3 +53,6 @@ examples/**/__pycache__/
 # Packages of the agent
 agent/.cache/
 agent/dist/
+agent/app/src-tauri/engine/
+agent/app/src-tauri/target/
+agent/app/src-tauri/gen/

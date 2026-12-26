@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; --muted: #5b6473; --line: #dfe3ea; --accent: #2b5ce6; --bad: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --muted: #9aa4b5; --line: #323a47; --accent: #3f6df0; --bad: #ff9b8f; } }
+body { margin: 0; padding: 24px; }
+h1 { margin: 0 0 16px; font-size: 18px; }
+dl { margin: 0; }
+dl > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+dt { color: var(--muted); }
+dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+#problem { margin: 12px 0 0; color: var(--bad); overflow-wrap: anywhere; }
+.actions { display: flex; gap: 8px; margin-top: 20px; }
+button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+#select { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; }

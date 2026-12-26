@@ -7,7 +7,8 @@ import {
   resolve,
 } from "node:path";
 
-const ignoredDirectories =
+/** Folders where no test of a project is looked for. */
+export const ignoredDirectories: ReadonlySet<string> =
   new Set([
     ".git",
     ".idea",

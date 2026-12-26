@@ -28,6 +28,11 @@ export function acceptAnyRoot(): void {
   warnedUnrestricted = true;
 }
 
+/** Only these folders from now on, whatever the environment says. */
+export function allowOnly(...roots: string[]): void {
+  cachedRoots = roots.map((root) => resolve(root));
+}
+
 export function getAllowedRoots(): string[] {
 
   if (cachedRoots === null) {

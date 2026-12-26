@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The window reads the state and asks for three things. It gives no path, opens no dialog and reads no file by itself.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "allow-get-state", "allow-select-folder", "allow-retry-engine"]
+}
