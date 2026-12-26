@@ -10,4 +10,4 @@
 
 - [x] 2.1 Pruebas del backend, incluida la muerte del motor contra la API real
 - [x] 2.2 Smoke del paquete con cierre brusco en macOS arm64
-- [ ] 2.3 Smoke en macOS Intel, Windows y Linux (GitHub Actions)
+- [x] 2.3 Smoke en macOS Intel, Windows y Linux (GitHub Actions)

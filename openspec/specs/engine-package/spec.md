@@ -37,3 +37,12 @@ El paquete SHALL contener solo los archivos que declara, con su SHA-256, y nunca
 
 - **WHEN** el Node.js descargado no coincide con el hash guardado
 - **THEN** no se genera el paquete
+
+### Requirement: Paquete sin ventanas
+
+El paquete MUST NOT incluir la ventana para elegir carpeta del ejecutor instalado. Si Qualnexa la pide, el motor SHALL responder que esta versión no puede abrirla.
+
+#### Scenario: Pedir una carpeta al paquete
+
+- **WHEN** un `ADMIN` pide elegir una carpeta en un equipo que usa el paquete
+- **THEN** la página muestra que esa versión no puede abrir la ventana

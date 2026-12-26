@@ -67,7 +67,8 @@ test("an engine killed while it runs leaves no process, no phantom and no second
   writeFileSync(join(project, "pay.spec.ts"), "import { test } from '@playwright/test';\ntest('pays', async () => {});\n");
   writeFileSync(join(bin, "playwright"), PLAYWRIGHT);
   chmodSync(join(bin, "playwright"), 0o755);
-  writeFileSync(join(bin, "playwright.cmd"), '@node "%~dp0playwright" %*\r\n');
+  // Not "%~dp0": called by npx, it is the folder of the project.
+  writeFileSync(join(bin, "playwright.cmd"), '@node "node_modules\\.bin\\playwright" %*\r\n');
 
   const app = Fastify();
   const runners = new RunnerService();
