@@ -382,11 +382,6 @@
 
 .qn-flow { stroke-dasharray: 4 8; animation: qn-flow 1.4s linear infinite; }
 
-/* Landing: sections rise as they enter the viewport, without script. */
-@supports (animation-timeline: view()) {
-  .qn-in-view { animation: qn-rise linear backwards; animation-timeline: view(); animation-range: entry 0% entry 55%; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 0.01ms !important;

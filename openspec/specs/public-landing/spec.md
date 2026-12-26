@@ -81,7 +81,7 @@ Si esa petición falla, la landing SHALL seguir mostrándose con el CTA de inici
 
 ### Requirement: Presentación de la landing
 
-La landing SHALL funcionar en modo claro y oscuro, con un conmutador de tema que use la misma preferencia guardada que la aplicación, y SHALL adaptarse a pantallas de móvil sin desbordamiento horizontal. `index.html` SHALL incluir descripción y metadatos `og:*` de la plataforma.
+La landing SHALL funcionar en modo claro y oscuro, con un conmutador de tema que use la misma preferencia guardada que la aplicación. Sus textos e ilustraciones SHALL crecer con la pantalla, de 320 a 2560 px de ancho, sin desbordamiento horizontal. `index.html` SHALL incluir descripción y metadatos `og:*` de la plataforma.
 
 #### Scenario: Cambio de tema
 
@@ -93,6 +93,11 @@ La landing SHALL funcionar en modo claro y oscuro, con un conmutador de tema que
 - **WHEN** la landing se abre con un ancho de 375 px
 - **THEN** todo el contenido es legible y no hay scroll horizontal
 
+#### Scenario: Pantalla grande
+
+- **WHEN** la landing se abre con un ancho de 2560 px
+- **THEN** los textos y las ilustraciones se muestran más grandes que en un portátil
+
 ### Requirement: Contenido de la landing en modo nube
 
 En modo nube, la landing SHALL explicar que los resultados llegan desde el CI, qué formatos se leen y que el acceso es por invitación. MUST NOT decir que Qualnexa ejecuta los tests ni ofrecer opciones que esa instalación no tiene.
@@ -102,3 +107,12 @@ En modo nube, la landing SHALL explicar que los resultados llegan desde el CI, q
 - **WHEN** alguien sin sesión lee la landing de una instancia en modo nube
 - **THEN** ve cómo conectar un pipeline
 - **AND** ningún texto ofrece ejecutar tests desde Qualnexa
+
+### Requirement: Movimiento de la landing
+
+La landing SHALL mostrar con ilustraciones animadas cómo llegan los resultados y qué se obtiene de ellos. Las animaciones que se repiten SHALL detenerse fuera de pantalla. Si la persona pide reducir el movimiento, MUST NOT haber animaciones y las ilustraciones SHALL verse terminadas.
+
+#### Scenario: Movimiento reducido
+
+- **WHEN** el sistema de quien visita pide reducir el movimiento
+- **THEN** la landing se ve completa y quieta

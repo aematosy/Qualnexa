@@ -235,6 +235,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.18.0 — 2026-12-26
+- **Landing rehecha** (el usuario la veía estática y pequeña): portada oscura animada, cinta de frameworks, una ilustración animada por sección y tamaños fluidos de 320 a 2560 px. Solo CSS, sin dependencias. Change archivado `2026-12-26-landing-motion`.
+- Verificado en Chrome: 60 fps (también con la CPU 4 veces más lenta en móvil), sin desbordamiento, claro, oscuro y movimiento reducido.
+
 ### 1.17.0 — 2026-12-26
 - **La página de presentación vuelve a la versión publicada** (pedido del usuario; sustituye la decisión de abrir directamente el acceso). Tiene textos propios: los resultados llegan desde el CI y no se ofrece ejecutar tests. Change archivado `2026-12-26-hosted-landing`.
 - Verificado: servida con las cabeceras de seguridad de la nube, en escritorio, móvil y modo oscuro.

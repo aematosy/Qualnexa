@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { ArrowRight, Moon, Sun } from "lucide-react";
 
 import type { AuthProviders } from "../../types/auth";
@@ -6,7 +6,9 @@ import { HOSTED } from "../../lib/platform";
 import { landingCtas, type LandingCtas } from "../../lib/public-route";
 import { useTheme } from "../../theme";
 import { Logo } from "../shell/Logo";
-import { PipelineIllustration } from "./PipelineIllustration";
+import { AlertVisual, ConnectVisual, TimelineVisual } from "./ChapterVisuals";
+import { HeroBoard } from "./HeroBoard";
+import "./landing.css";
 
 /** Frameworks with their own adapter (discovery, command, results). */
 const ADAPTERS = ["Playwright", "Pytest", "Karate", "Serenity BDD", "Cucumber"];
@@ -100,11 +102,18 @@ const COPY = HOSTED
       closing: "Bring the first project and see its tests in a minute.",
     };
 
-function Cta({ ctas, dark = false }: { ctas: LandingCtas; dark?: boolean }) {
+const BELT = [...ADAPTERS, "Cypress", "Selenium", "JUnit", "TestNG", "Maven", "Gradle"];
+
+/** What accompanies each chapter, in the same order. */
+const VISUALS = [<ConnectVisual key="connect" hosted={HOSTED} />, <TimelineVisual key="timeline" />, <AlertVisual key="alert" />];
+
+const wait = (milliseconds: number) => ({ "--wait": `${milliseconds}ms` }) as CSSProperties;
+
+function Cta({ ctas }: { ctas: LandingCtas }) {
   return (
-    <div className="flex flex-wrap items-center gap-2.5">
-      <a href={ctas.primary.href} className={`group inline-flex h-11 items-center gap-2 rounded-control px-5 text-[14px] font-semibold transition-colors ${dark ? "bg-white text-[#101824] hover:bg-[#dfe6f0]" : "bg-[var(--accent-fill)] text-white hover:bg-[var(--accent-fill-hover)]"}`}>{ctas.primary.label}<ArrowRight size={15} className="transition-transform duration-200 group-hover:translate-x-0.5" /></a>
-      {ctas.secondary && <a href={ctas.secondary.href} className={`inline-flex h-11 items-center rounded-control border px-5 text-[14px] font-semibold transition-colors ${dark ? "border-white/25 text-white hover:bg-white/10" : "border-[var(--hairline-strong)] bg-[var(--surface)] hover:bg-[var(--fill-tertiary)]"}`}>{ctas.secondary.label}</a>}
+    <div className="flex flex-wrap items-center gap-3">
+      <a href={ctas.primary.href} className="ql-cta ql-cta-main">{ctas.primary.label}<ArrowRight size={18} /></a>
+      {ctas.secondary && <a href={ctas.secondary.href} className="ql-cta ql-cta-quiet">{ctas.secondary.label}</a>}
     </div>
   );
 }
@@ -116,7 +125,38 @@ function JumpLink({ id, children }: { id: string; children: ReactNode }) {
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById(id)?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   }
-  return <a href={`#${id}`} onClick={jump} className="transition-colors hover:text-[var(--text-primary)]">{children}</a>;
+  return <a href={`#${id}`} onClick={jump} className="transition-colors hover:text-white">{children}</a>;
+}
+
+/**
+ * Tells its content when it is on screen: `data-seen` stays from the first
+ * time (texts appear once) and `data-live` follows it (loops rest outside).
+ */
+function OnScreen({ children, id, className }: { children: ReactNode; id?: string; className: string }) {
+  const element = useRef<HTMLElement>(null);
+  const [seen, setSeen] = useState(false);
+  const [live, setLive] = useState(true);
+
+  useEffect(() => {
+    if (!element.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      const visible = entry?.isIntersecting ?? false;
+      setLive(visible);
+      if (visible) setSeen(true);
+    }, { rootMargin: "0px 0px -12% 0px" });
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return <section ref={element} id={id} data-seen={seen} data-live={live} className={className}>{children}</section>;
+}
+
+function Title({ text }: { text: string }) {
+  return (
+    <h1 className="ql-display">
+      {text.split(" ").map((word, index) => <span key={index}><span className="ql-word"><span style={{ animationDelay: `${80 + index * 70}ms` }}>{word}</span></span>{" "}</span>)}
+    </h1>
+  );
 }
 
 /**
@@ -138,54 +178,64 @@ export function LandingPage() {
   const ctas = landingCtas(providers);
 
   return (
-    <div className="min-h-screen overflow-x-clip">
-      <header className="sticky top-0 z-30 border-b border-[var(--hairline)] bg-[var(--surface)]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-5">
-          <a href="#/" className="flex items-center gap-2.5 text-[15px] font-semibold"><Logo />Qualnexa</a>
-          <nav aria-label="Sections" className="hidden gap-5 text-[13px] text-[var(--text-tertiary)] md:flex">{CHAPTERS.map((chapter) => <JumpLink key={chapter.id} id={chapter.id}>{chapter.title}</JumpLink>)}</nav>
+    <div className="ql min-h-screen">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a1120] text-white">
+        <div className="ql-wrap ql-bar">
+          <a href="#/" className="flex items-center gap-2.5 text-[1.12em]"><Logo size={30} />Qualnexa</a>
+          <nav aria-label="Sections" className="hidden gap-[1.8em] text-[#a9b8d3] md:flex">{CHAPTERS.map((chapter) => <JumpLink key={chapter.id} id={chapter.id}>{chapter.title}</JumpLink>)}</nav>
           <div className="ml-auto flex items-center gap-2">
-            <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className="qn-btn qn-btn-ghost qn-btn-icon">{theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}</button>
-            <a href="#/login" className="qn-btn qn-btn-secondary">Sign in</a>
+            <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className="grid size-11 place-items-center rounded-control text-[#a9b8d3] transition-colors hover:bg-white/10 hover:text-white">{theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}</button>
+            <a href="#/login" className="inline-flex min-h-11 items-center rounded-control border border-white/25 px-[1.1em] py-[0.5em] transition-colors hover:bg-white/10">Sign in</a>
           </div>
         </div>
       </header>
 
       <main>
-        <section className="mx-auto max-w-6xl px-5 pb-16 pt-14 sm:pt-20">
-          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
-          <div className="qn-page">
-            <h1 className="text-[38px] font-semibold leading-[1.06] tracking-[-0.03em] sm:text-[50px]">{COPY.title}</h1>
-            <p className="mt-5 max-w-xl text-[16px] leading-7 text-[var(--text-tertiary)]">{COPY.intro}</p>
-            <div className="mt-8"><Cta ctas={ctas} />{ctas.note && <p className="mt-3 text-[13px] text-[var(--text-quaternary)]">{ctas.note}</p>}</div>
-          </div>
-          <div className="animate-fade-in"><PipelineIllustration /></div>
-          </div>
-          <div className="mt-14 grid border-t border-[var(--hairline-strong)] pt-6 gap-5 text-[14px] leading-6 md:grid-cols-2 md:gap-12">
-            <p className="text-[var(--text-tertiary)]"><b className="font-semibold text-[var(--text-primary)]">{COPY.first.lead}</b> {COPY.first.rest}</p>
-            <p className="text-[var(--text-tertiary)]"><b className="font-semibold text-[var(--text-primary)]">{COPY.second.lead}</b> {COPY.second.rest}</p>
-          </div>
-        </section>
-
-        {CHAPTERS.map((chapter) => (
-          <section key={chapter.id} id={chapter.id} className="scroll-mt-14 border-t border-[var(--hairline)] even:bg-[var(--surface)]">
-            <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:gap-16 lg:py-24">
-              <div className="qn-in-view self-start lg:sticky lg:top-24">
-                <h2 className="text-[30px] font-semibold leading-tight tracking-[-0.025em] sm:text-[36px]">{chapter.title}</h2>
-                <p className="mt-3 max-w-sm text-[15px] leading-7 text-[var(--text-tertiary)]">{chapter.text}</p>
+        <OnScreen className="ql-night">
+          <div className="ql-wrap ql-hero">
+            <div>
+              <Title text={COPY.title} />
+              <p className="ql-lead ql-late mt-[1.3em] max-w-[36em] text-[#b9c8e0]" style={{ animationDelay: "620ms" }}>{COPY.intro}</p>
+              <div className="ql-late mt-[clamp(26px,3vw,52px)]" style={{ animationDelay: "760ms" }}>
+                <Cta ctas={ctas} />
+                {ctas.note && <p className="ql-small mt-4 text-[#93a5c4]">{ctas.note}</p>}
               </div>
-              <dl className="divide-y divide-[var(--hairline-strong)] border-y border-[var(--hairline-strong)]">
-                {chapter.items.map((item) => <div key={item.title} className="qn-in-view py-6"><dt className="text-[18px] font-semibold tracking-[-0.01em]">{item.title}</dt><dd className="mt-1.5 max-w-lg text-[14.5px] leading-6 text-[var(--text-tertiary)]">{item.text}</dd></div>)}
-              </dl>
             </div>
-          </section>
+            <HeroBoard />
+          </div>
+        </OnScreen>
+
+        <div className="ql-belt">
+          {[false, true].map((copy) => <ul key={String(copy)} aria-hidden={copy || undefined} aria-label={copy ? undefined : "Frameworks"}>{BELT.map((name) => <li key={name}>{name}</li>)}</ul>)}
+        </div>
+
+        <OnScreen className="ql-wrap py-[clamp(36px,4vw,80px)]">
+          <div className="grid gap-x-[clamp(32px,6vw,140px)] gap-y-6 md:grid-cols-2">
+            {[COPY.first, COPY.second].map((fact, index) => <p key={fact.lead} className="ql-body ql-reveal text-[var(--text-tertiary)]" style={wait(index * 110)}><b className="font-semibold text-[var(--text-primary)]">{fact.lead}</b> {fact.rest}</p>)}
+          </div>
+        </OnScreen>
+
+        {CHAPTERS.map((chapter, index) => (
+          <OnScreen key={chapter.id} id={chapter.id} className={`ql-chapter ${index % 2 === 0 ? "bg-[var(--surface)]" : ""}`}>
+            <div className="ql-wrap ql-split" data-flip={index % 2 === 1}>
+              <div>
+                <h2 className="ql-heading ql-reveal">{chapter.title}</h2>
+                <p className="ql-lead ql-reveal mt-[0.9em] max-w-[34em] text-[var(--text-tertiary)]" style={wait(90)}>{chapter.text}</p>
+                <dl className="ql-list mt-[clamp(28px,3vw,56px)]">
+                  {chapter.items.map((item, position) => <div key={item.title} className="ql-reveal" style={wait(170 + position * 100)}><dt className="ql-item">{item.title}</dt><dd className="ql-body mt-1.5 max-w-[42em] text-[var(--text-tertiary)]">{item.text}</dd></div>)}
+                </dl>
+              </div>
+              <div className="ql-reveal" style={wait(200)}>{VISUALS[index]}</div>
+            </div>
+          </OnScreen>
         ))}
 
-        <section className="bg-[#101824] text-white">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-8 px-5 py-16">
-            <h2 className="max-w-lg text-[28px] font-semibold leading-tight tracking-[-0.025em] sm:text-[34px]">{COPY.closing}</h2>
-            <Cta ctas={ctas} dark />
+        <OnScreen className="ql-night">
+          <div className="ql-wrap flex flex-col items-start gap-[clamp(28px,3.4vw,64px)] py-[clamp(80px,11vw,220px)]">
+            <h2 className="ql-display ql-reveal max-w-[13em]">{COPY.closing}</h2>
+            <div className="ql-reveal" style={wait(140)}><Cta ctas={ctas} /></div>
           </div>
-        </section>
+        </OnScreen>
       </main>
     </div>
   );
