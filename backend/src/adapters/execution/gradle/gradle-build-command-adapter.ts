@@ -1,6 +1,15 @@
 import {
+  mkdirSync,
+  writeFileSync,
+} from "node:fs";
+
+import {
   join,
 } from "node:path";
+
+import {
+  dataDirectory,
+} from "../../../config/data-dir.js";
 
 import type {
   ProjectManifest,
@@ -14,6 +23,31 @@ import type {
   BuildInvocation,
   ProcessSpecification,
 } from "../../../core/execution/model.js";
+
+/**
+ * Gradle runs the tests in another process, which does not see the -D of the
+ * command unless the build says so: without this, choosing one scenario would
+ * run them all. It also skips tests that passed before with the same files.
+ */
+const INIT_SCRIPT = `def chosen = gradle.startParameter.systemPropertiesArgs
+allprojects {
+    afterEvaluate { project ->
+        project.tasks.withType(Test).configureEach { task ->
+            chosen.each { name, value -> task.systemProperty(name, value) }
+            task.outputs.upToDateWhen { false }
+            task.outputs.cacheIf { false }
+        }
+    }
+}
+`;
+
+function initScript(): string {
+  const directory = join(dataDirectory(), "gradle");
+  const file = join(directory, "qualnexa.init.gradle");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(file, INIT_SCRIPT);
+  return file;
+}
 
 export class GradleBuildCommandAdapter
 implements BuildCommandAdapter {
@@ -81,6 +115,8 @@ implements BuildCommandAdapter {
       executable,
 
       arguments: [
+        "--init-script",
+        initScript(),
         ...invocation.tasks,
         ...propertyArguments,
         ...testClassArguments,

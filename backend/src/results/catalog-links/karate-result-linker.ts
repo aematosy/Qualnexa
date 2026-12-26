@@ -52,6 +52,10 @@ const SCENARIO = /^\[[\d.]+:(\d+)\]\s*(.*)$/s;
  * `.feature`) and the scenario's line. Falls back to the scenario title when
  * the line is not the one the catalog recorded, and maps outline examples
  * (`[1.2:14]`, the Examples row) to the scenario declared above them.
+ *
+ * Karate 1 with Surefire writes only the path (`demo/create-booking`), and
+ * Gradle only the Java class: then line and title together must point to a
+ * single planned scenario.
  */
 export class KarateResultLinker implements TestResultLinker {
   readonly frameworkIds = ["karate"];
@@ -60,7 +64,7 @@ export class KarateResultLinker implements TestResultLinker {
     ...[result, candidates]: Parameters<TestResultLinker["link"]>
   ): ReturnType<TestResultLinker["link"]> {
 
-    const featurePath = FEATURE.exec(result.suite)?.[1]?.trim();
+    const featurePath = FEATURE.exec(result.suite)?.[1]?.trim() ?? result.suite.trim();
     const scenario = SCENARIO.exec(result.name);
 
     if (!featurePath) {
@@ -75,6 +79,11 @@ export class KarateResultLinker implements TestResultLinker {
 
     const line = scenario ? Number(scenario[1]) : undefined;
     const scenarioTitle = (scenario?.[2] ?? result.name).trim();
+
+    if (inFeature.length === 0 && !FEATURE.test(result.suite)) {
+      return sameTest(candidates.filter((candidate) => candidate.line === line && title(candidate) === scenarioTitle));
+    }
+
     const isExample = /^\[\d+\.\d+:/.test(result.name);
 
     return (

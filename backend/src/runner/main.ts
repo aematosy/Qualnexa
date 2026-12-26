@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -27,6 +27,9 @@ The address and the code are in Qualnexa, in Settings → Computers.`;
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const pidFile = () => join(runnerDirectory(), "runner.pid");
+/** Asks the runner to end: Windows has no signal for a program without a window. */
+const stopFile = () => join(runnerDirectory(), "stop");
+const STOP_WAIT_MS = 20_000;
 
 /** npm runs this from the backend folder: a relative path is of where the person typed it. */
 const folderOf = (value: string) => resolve(process.env.INIT_CWD ?? process.cwd(), value);
@@ -74,6 +77,13 @@ function isRunning(): boolean {
   }
 }
 
+async function stopRunning(): Promise<void> {
+  if (!isRunning()) return;
+  writeFileSync(stopFile(), "");
+  for (const end = Date.now() + STOP_WAIT_MS; isRunning() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 200));
+  rmSync(stopFile(), { force: true });
+}
+
 function status(): void {
   const config = readConfig();
   console.log(config.token ? `Connected to: ${config.server}` : "Not connected yet.");
@@ -105,6 +115,8 @@ async function start(): Promise<void> {
 
   const stop = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, () => stop.abort());
+  rmSync(stopFile(), { force: true });
+  setInterval(() => { if (existsSync(stopFile())) stop.abort(); }, 1_000).unref();
   log(`Working for ${server}.`);
 
   try {
@@ -128,6 +140,8 @@ async function main(): Promise<void> {
     case "connect": return connect(values[0], values[1], values[2]);
     case "setup":
       await connect(values[0], values[1], values[2]);
+      // The other systems replace the one that runs; Windows would leave two.
+      if (process.platform === "win32") await stopRunning();
       install();
       console.log("The runner is working and starts by itself with this computer. You can close this window.");
       return;
@@ -149,6 +163,7 @@ async function main(): Promise<void> {
     case "start": return start();
     case "uninstall":
       uninstall();
+      if (process.platform === "win32") await stopRunning();
       console.log(isRunning() && process.platform === "win32" ? "It will not start again. It stops when you sign out of Windows." : "The runner is stopped and will not start again.");
       return;
     default:

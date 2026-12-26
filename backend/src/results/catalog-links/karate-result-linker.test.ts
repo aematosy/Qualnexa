@@ -38,7 +38,14 @@ test("feature path and line identify the scenario", () => {
 test("outline examples fall back to the title; other features never match", () => {
   assert.equal(linker.link(reported("[features/api/create-booking] X", "[2.1:24] Crear reservas por lote"), candidates)?.id, `${feature}:20`);
   assert.equal(linker.link(reported("[features/api/other] X", "[1:9] Crear una reserva aislada"), candidates), undefined);
-  assert.equal(linker.link(reported("demo.Runner", "[1:9] Crear una reserva aislada"), candidates), undefined);
+});
+
+test("the path alone, or line and title together, identify the scenario", () => {
+  assert.equal(linker.link(reported("features/api/create-booking", "[1:9] Crear una reserva aislada"), candidates)?.id, `${feature}:9`);
+  // Gradle names only the Java class.
+  assert.equal(linker.link(reported("demo.Runner", "[1:9] Crear una reserva aislada"), candidates)?.id, `${feature}:9`);
+  assert.equal(linker.link(reported("demo.Runner", "[1:9] Otra cosa"), candidates), undefined);
+  assert.equal(linker.link(reported("demo.Runner", "[1:9] Crear una reserva aislada"), [...candidates, planned("copy.feature", 9, "Crear una reserva aislada")]), undefined);
 });
 
 test("outline examples link to the scenario above their Examples row", () => {
