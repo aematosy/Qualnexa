@@ -25,6 +25,10 @@ import {
   runnerRoutes,
 } from "./api/runner-routes.js";
 
+import {
+  thisComputerRoutes,
+} from "./api/this-computer-routes.js";
+
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
@@ -435,6 +439,8 @@ await executionRoutes(
 if (hosted) {
   await runnerRoutes(app, runnerService);
   await gitHubRoutes(app, gitHubRunService);
+} else {
+  await thisComputerRoutes(app);
 }
 
 await reportRoutes(app);

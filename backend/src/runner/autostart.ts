@@ -137,7 +137,7 @@ export function isInstalled(): boolean {
 }
 
 /** Starts the runner now and every time the session of this user opens. */
-export function install(): void {
+export async function install(): Promise<void> {
   const file = autostartFile();
   if (!file) throw new Error("This system has no automatic start here. Use `npm run runner -- start` and leave it open.");
   mkdirSync(dirname(file), { recursive: true });
@@ -147,7 +147,16 @@ export function install(): void {
     writeFileSync(file, launchAgent(launch(), join(runnerDirectory(), "runner.log")));
     const session = `gui/${userInfo().uid}`;
     quiet("launchctl", ["bootout", `${session}/${LABEL}`]);
-    execFileSync("launchctl", ["bootstrap", session, file], { stdio: "pipe" });
+    // The one that was working takes a moment to leave, and until then the new one is refused.
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        execFileSync("launchctl", ["bootstrap", session, file], { stdio: "pipe" });
+        break;
+      } catch (error) {
+        if (attempt === 20) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
+    }
   } else if (process.platform === "linux") {
     writeFileSync(file, systemdUnit(launch()));
     execFileSync("systemctl", ["--user", "daemon-reload"], { stdio: "pipe" });

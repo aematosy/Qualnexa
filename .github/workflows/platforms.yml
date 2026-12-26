@@ -83,3 +83,20 @@ jobs:
         with:
           name: windows-on-the-mac
           path: ${{ runner.temp }}/window-*.png
+
+  mac:
+    name: Connected computer · macos-latest
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # the one of render.yaml
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - run: npm ci --no-audit --no-fund --prefix frontend
+      - run: npm run build
+      - run: brew install --quiet postgresql@17 && echo "PGBIN=$(brew --prefix postgresql@17)/bin" >> "$GITHUB_ENV"
+      - run: node e2e/platform_e2e.mjs
+        env:
+          CONNECT_ONLY: "true"

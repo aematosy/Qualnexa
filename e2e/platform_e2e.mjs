@@ -22,6 +22,8 @@ import { startPostgres } from "./postgres.mjs";
 if (!process.env.CI) throw new Error("This installs a runner: it only works in a CI machine.");
 
 const windows = process.platform === "win32";
+/** Without the projects: only this computer connected to a published copy. */
+const connectOnly = process.env.CONNECT_ONLY === "true";
 const repository = dirname(dirname(fileURLToPath(import.meta.url)));
 const backend = join(repository, "backend");
 // With a space and an accent, as many real folders.
@@ -87,7 +89,7 @@ const env = {
   // Gradle does not find its own test launcher under a folder with an accent on Windows.
   QUALNEXA_TOOLS_DIR: join(windows ? dirname(base) : base, "tools"), QUALNEXA_DATA_DIR: join(base, "data"), QUALNEXA_RUNNER_DIR: join(base, "runner"),
 };
-for (const tool of ["java", "mvn", "gradle", "node", "npm", "pytest"]) {
+if (!connectOnly) for (const tool of ["java", "mvn", "gradle", "node", "npm", "pytest"]) {
   check(`${tool} is not in the PATH`, spawnSync(windows ? "where.exe" : "which", [tool], { env }).status !== 0);
 }
 
@@ -149,7 +151,7 @@ async function run(projectId, name, expected, selection = { type: "ALL" }) {
 let stopPostgres;
 const PYTEST = { status: "FAILED", passed: 5, total: 7 };
 
-try {
+async function projectsOfThisComputer() {
   await startServer({});
   await signIn(async () => JSON.stringify(await call("GET", "/api/auth/dev-mailbox")));
 
@@ -179,6 +181,10 @@ try {
   const [cart] = projects["pytest-demo"].testCatalog.containers;
   await run(projects["pytest-demo"].id, `pytest-demo, only ${cart.name}`, PYTEST, { type: "CONTAINER", containerId: cart.id });
   await stopServer();
+}
+
+try {
+  if (!connectOnly) await projectsOfThisComputer();
 
   console.log("\nThis computer, connected to a published Qualnexa and started with the session");
   const mail = join(base, "mail.txt");
@@ -201,6 +207,26 @@ globalThis.fetch = async (url, options) => {
     console.log(`  runner ${args[0]}: ${(done.stdout + done.stderr).trim().replaceAll("\n", "\n    ")}`);
     return done;
   };
+  // As a person does it: Allow, in the Qualnexa open on this computer, which is closed afterwards.
+  const localUrl = `http://127.0.0.1:${PORT + 1}`;
+  const local = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], { cwd: backend, env: { ...env, PORT: String(PORT + 1), QUALNEXA_DATA_DIR: join(base, "local") }, stdio: "ignore" });
+  try {
+    await until("the local Qualnexa", 90, () => fetch(`${localUrl}/connect-computer`).then((answer) => answer.ok, () => false));
+    const allowed = await fetch(`${localUrl}/connect-computer`, {
+      method: "POST", headers: { "content-type": "application/json", origin: localUrl },
+      body: JSON.stringify({ server: URL_BASE, code: (await call("POST", "/api/runners/codes")).code }),
+    });
+    check("Allow connects this computer", allowed.ok, await allowed.text());
+  } finally {
+    const closed = new Promise((resolve) => { local.once("exit", resolve); });
+    local.kill();
+    await closed;
+  }
+  const seenOnline = async () => (await call("GET", "/api/runners")).find((item) => item.online && item.choosesFolders);
+  await until("the runner that Allow left", 90, seenOnline);
+  await new Promise((resolve) => { setTimeout(resolve, 5_000); });
+  check("it keeps working with the local Qualnexa closed", Boolean(await seenOnline()));
+
   const { code } = await call("POST", "/api/runners/codes");
   check("setup ends well", runner("setup", URL_BASE, code, join(base, "shared-pytest")).status === 0);
   try {

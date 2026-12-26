@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { existsSync, mkdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { acceptAnyRoot } from "../config/allowed-roots.js";
@@ -7,9 +6,10 @@ import { createExecutionService, createInspectionService } from "../composition.
 import { flushAllLogs } from "../core/execution/execution-log-store.js";
 import { pendingExecutionWrites, recoverInterruptedExecutions } from "../core/execution/execution-store.js";
 import { closeDatabase, openDatabase } from "../infrastructure/persistence/database.js";
-import { install, isInstalled, uninstall } from "./autostart.js";
+import { isInstalled, uninstall } from "./autostart.js";
 import { RefusedError, RunnerClient } from "./client.js";
 import { readConfig, runnerDirectory, serverAddress, writeConfig } from "./config.js";
+import { connectTo, isRunning, keepRunning, pidFile, stopFile, stopRunning } from "./setup.js";
 import { shareFolder } from "./share-folder.js";
 import { messageOf, RunnerWorker } from "./worker.js";
 
@@ -26,10 +26,6 @@ const HELP = `Runs the tests of this computer from a published Qualnexa.
 The address and the code are in Qualnexa, in Settings → Computers.`;
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
-const pidFile = () => join(runnerDirectory(), "runner.pid");
-/** Asks the runner to end: Windows has no signal for a program without a window. */
-const stopFile = () => join(runnerDirectory(), "stop");
-const STOP_WAIT_MS = 20_000;
 
 /** npm runs this from the backend folder: a relative path is of where the person typed it. */
 const folderOf = (value: string) => resolve(process.env.INIT_CWD ?? process.cwd(), value);
@@ -45,33 +41,11 @@ async function addFolder(value: string | undefined): Promise<string> {
 
 async function connect(address: string | undefined, code: string | undefined, folder: string | undefined): Promise<void> {
   if (!address || !code) throw new Error("Write the address of Qualnexa and the code shown in Settings → Computers.");
-  const server = serverAddress(address);
   // First what can fail here: the code works only once.
+  serverAddress(address);
   if (folder) console.log(await addFolder(folder));
-
-  const config = readConfig();
-  const answer = await new RunnerClient(server).connect({
-    code, name: hostname().replace(/\.local$/, "").slice(0, 80) || "Computer", platform: process.platform,
-    earlierToken: config.server === server ? config.token : undefined,
-  });
-  writeConfig({ ...config, server, token: answer.token });
-  console.log(`Connected to ${server} as ${answer.name}.`);
-}
-
-function isRunning(): boolean {
-  try {
-    process.kill(Number.parseInt(readFileSync(pidFile(), "utf8"), 10), 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-async function stopRunning(): Promise<void> {
-  if (!isRunning()) return;
-  writeFileSync(stopFile(), "");
-  for (const end = Date.now() + STOP_WAIT_MS; isRunning() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 200));
-  rmSync(stopFile(), { force: true });
+  const { server, name } = await connectTo(address, code);
+  console.log(`Connected to ${server} as ${name}.`);
 }
 
 function status(): void {
@@ -130,9 +104,7 @@ async function main(): Promise<void> {
     case "connect": return connect(values[0], values[1], values[2]);
     case "setup":
       await connect(values[0], values[1], values[2]);
-      // The other systems replace the one that runs; Windows would leave two.
-      if (process.platform === "win32") await stopRunning();
-      install();
+      await keepRunning();
       console.log("The runner is working and starts by itself with this computer. You can close this window.");
       return;
     case "add":
