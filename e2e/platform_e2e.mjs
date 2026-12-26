@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { startPostgres } from "./postgres.mjs";
+
 if (!process.env.CI) throw new Error("This installs a runner: it only works in a CI machine.");
 
 const windows = process.platform === "win32";
@@ -52,7 +54,7 @@ function write(project, files) {
 }
 const KARATE = {
   "src/test/java/demo/DemoTest.java": "package demo;\nimport com.intuit.karate.junit5.Karate;\nclass DemoTest { @Karate.Test Karate all() { return Karate.run().relativeTo(getClass()); } }\n",
-  "src/test/java/demo/sums.feature": "Feature: sums\n\n  @smoke\n  Scenario: adds\n    * def a = 1 + 1\n    * match a == 2\n    * print 'JAVA', java.lang.System.getProperty('java.version')\n\n  Scenario: subtracts\n    * match 3 - 1 == 2\n",
+  "src/test/java/demo/sums.feature": "Feature: sums\n\n  @smoke\n  Scenario: adds\n    * def a = 1 + 1\n    * match a == 2\n    * print 'JAVA', java.lang.System.getProperty('java.version')\n\n  Scenario: subtracts\n    * def b = 3 - 1\n    * match b == 2\n",
 };
 mkdirSync(base, { recursive: true });
 for (const name of ["pytest-demo", "playwright-demo"]) {
@@ -64,7 +66,9 @@ write("karate-maven", { ...KARATE, "pom.xml": `<project xmlns="http://maven.apac
 <dependencies><dependency><groupId>io.karatelabs</groupId><artifactId>karate-junit5</artifactId><version>1.5.1</version><scope>test</scope></dependency></dependencies>
 <build><testResources><testResource><directory>src/test/java</directory><excludes><exclude>**/*.java</exclude></excludes></testResource></testResources><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin></plugins></build></project>
 ` });
-write("karate-gradle", { ...KARATE, "settings.gradle": "rootProject.name = 'demo'\n", "build.gradle": `plugins { id 'java' }
+// Gradle on Windows cannot run the tests of any folder with an accent, with or without Qualnexa.
+const gradleProject = windows ? "../karate-gradle" : "karate-gradle";
+write(gradleProject, { ...KARATE, "settings.gradle": "rootProject.name = 'demo'\n", "build.gradle": `plugins { id 'java' }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 repositories { mavenCentral() }
 dependencies { testImplementation 'io.karatelabs:karate-junit5:1.5.1' }
@@ -103,18 +107,6 @@ async function stopServer() {
   await ended;
 }
 
-/** A database of its own with the PostgreSQL of the machine. */
-function startPostgres() {
-  const bin = process.env.PGBIN ?? readdirSync("/usr/lib/postgresql").sort().map((version) => join("/usr/lib/postgresql", version, "bin")).at(-1);
-  const data = join(dirname(base), "postgres");
-  const at = (name, ...args) => {
-    const { status, error } = spawnSync(join(bin, name), args, { stdio: "ignore" });
-    if (status !== 0) throw new Error(`${name} failed: ${status} ${error ?? ""}`);
-  };
-  at("initdb", "-D", data, "-U", "qnx", "-A", "trust", "-E", "UTF8", "--no-locale");
-  at("pg_ctl", "-D", data, "-l", join(dirname(base), "postgres.log"), "-w", "-o", `-p 55439 -h 127.0.0.1${windows ? "" : ` -k ${dirname(base)}`}`, "start");
-  return () => at("pg_ctl", "-D", data, "-m", "fast", "stop");
-}
 async function call(method, path, body) {
   const response = await fetch(URL_BASE + path, { method, headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const set = response.headers.getSetCookie().find((value) => value.startsWith("qnx_session="));
@@ -170,7 +162,7 @@ try {
   };
   const projects = {};
   for (const name of Object.keys(expected)) {
-    projects[name] = await call("POST", "/api/projects/inspect", { name, sourceType: "LOCAL_PATH", location: join(base, name) });
+    projects[name] = await call("POST", "/api/projects/inspect", { name, sourceType: "LOCAL_PATH", location: join(base, name === "karate-gradle" ? gradleProject : name) });
   }
   const first = await Promise.all(Object.entries(expected).map(([name, result]) => run(projects[name].id, name, result)));
   check("the page is told that the tools are being prepared", first.some((item) => item.preparing));
@@ -197,10 +189,11 @@ globalThis.fetch = async (url, options) => {
   appendFileSync(${JSON.stringify(mail)}, options.body);
   return new Response("{}");
 };`);
-  stopPostgres = startPostgres();
+  const database = startPostgres(dirname(base), 55439);
+  stopPostgres = database.stop;
   await startServer({
     QUALNEXA_HOSTED: "true", NODE_ENV: "production", FRONTEND_URL: "https://qualnexa.test", QUALNEXA_DATA_DIR: join(base, "published"),
-    DATABASE_URL: "postgresql://qnx@127.0.0.1:55439/postgres", QUALNEXA_SECRET_KEY: randomBytes(32).toString("hex"), QUALNEXA_ADMIN_EMAILS: email, RESEND_API_KEY: "not-a-key", EMAIL_FROM: "Qualnexa <qualnexa@qualnexa.test>",
+    DATABASE_URL: database.url, QUALNEXA_SECRET_KEY: randomBytes(32).toString("hex"), QUALNEXA_ADMIN_EMAILS: email, RESEND_API_KEY: "not-a-key", EMAIL_FROM: "Qualnexa <qualnexa@qualnexa.test>",
   }, "--import", pathToFileURL(join(base, "mail.mjs")).href);
   await signIn(() => until("the email", 20, () => existsSync(mail) && readFileSync(mail, "utf8")));
   const runner = (...args) => {

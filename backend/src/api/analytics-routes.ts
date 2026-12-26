@@ -1,3 +1,7 @@
+import {
+  sharedAnalytics,
+} from "../core/analytics/analytics-cache.js";
+
 import type {
   FastifyInstance,
 } from "fastify";
@@ -98,6 +102,8 @@ const reportsQuerySchema =
         .pipe(z.array(z.enum(STATUSES))),
   });
 
+const JSON_TYPE = "application/json; charset=utf-8";
+
 export async function analyticsRoutes(
   app: FastifyInstance,
 ): Promise<void> {
@@ -155,14 +161,15 @@ export async function analyticsRoutes(
         now: Date.now(),
       };
 
-      return buildReports(
+      const json = await sharedAnalytics(`reports ${JSON.stringify(parsed.data)}`, async () => buildReports(
         await listExecutionsCreatedSince(
           new Date(periodBounds(options).start).toISOString(),
         ),
         (await listProjects()).map((project) => ({ id: project.id, name: project.name })),
         { projectId: parsed.data.projectId, statuses: parsed.data.status },
         options,
-      );
+      ));
+      return reply.type(JSON_TYPE).send(json);
     },
   );
 
@@ -191,7 +198,7 @@ export async function analyticsRoutes(
       const bounds =
         periodBounds(options);
 
-      return buildDashboard(
+      const json = await sharedAnalytics(`dashboard ${JSON.stringify(parsed.data)}`, async () => buildDashboard(
         {
           executions:
             await listExecutionsCreatedSince(
@@ -205,7 +212,8 @@ export async function analyticsRoutes(
             await listProjects(),
         },
         options,
-      );
+      ));
+      return reply.type(JSON_TYPE).send(json);
     },
   );
 }

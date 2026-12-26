@@ -203,4 +203,8 @@ export const MIGRATIONS: readonly string[] = [
     revoked_at ${T}
   );
   `,
+  // The execution without its tests, for lists. Older ones get it when they are first listed.
+  `
+  ALTER TABLE executions ADD COLUMN summary TEXT;
+  `,
 ];

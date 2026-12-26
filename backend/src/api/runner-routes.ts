@@ -160,6 +160,8 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     if (!runner) return reply;
     const gone = new AbortController();
     reply.raw.once("close", () => gone.abort());
+    // It may have left while it was being identified.
+    if (reply.raw.destroyed) gone.abort();
     const understands = z.object({ protocol: z.literal(RUNNER_PROTOCOL) }).safeParse(request.body).success;
     const { task, change } = await runners.next(runner, NEXT_WAIT_MS, gone.signal, understands);
     return { task: task ?? null, change };

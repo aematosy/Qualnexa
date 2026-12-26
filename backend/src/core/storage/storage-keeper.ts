@@ -84,7 +84,7 @@ async function expireFiles(executionId: string, now: Date): Promise<void> {
     if (!row) return;
     const job = JSON.parse(row.data) as ExecutionJob;
     const data = job.artifacts.length > 0 ? { ...job, artifacts: [], filesExpiredAt: now.toISOString() } : job;
-    await run("UPDATE executions SET data = ?, files_expired_at = ? WHERE id = ?", JSON.stringify(data), now.toISOString(), executionId);
+    await run("UPDATE executions SET data = ?, summary = NULL, files_expired_at = ? WHERE id = ?", JSON.stringify(data), now.toISOString(), executionId);
   });
 }
 

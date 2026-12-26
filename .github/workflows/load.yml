@@ -1,0 +1,35 @@
+# Load with k6, Gatling and Locust on a disposable copy of Qualnexa, on Windows.
+name: Load
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/**"]
+    paths: ["perf/**", "backend/src/**", ".github/workflows/load.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load:
+    name: ${{ matrix.tool }} · windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [k6, gatling, locust]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - run: npm ci --no-audit --no-fund --prefix frontend
+      - run: npm run build
+      - run: npx tsx ../perf/run.mts 300,500,1000 45 ${{ matrix.tool }}
+        working-directory: backend

@@ -71,6 +71,18 @@ export function isActiveStatus(
   return ACTIVE_STATUSES.has(status);
 }
 
+let version = 0;
+
+/** Changes whenever an execution does. */
+export function executionsVersion(): number {
+  return version;
+}
+
+/** What lists need: the tests of an execution may be megabytes. */
+function withoutTests(job: ExecutionJob): string {
+  return JSON.stringify(job.result ? { ...job, result: { ...job.result, tests: [], failures: [] } } : job);
+}
+
 /** Writes in progress: the ones of an execution run in order. */
 const writes =
   new Map<string, Promise<void>>();
@@ -83,8 +95,8 @@ async function writeExecution(
   // A final state never goes back to an earlier one, whoever writes last.
   await run(
     `INSERT INTO executions
-       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id, summary)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET
        status = excluded.status,
        trigger = excluded.trigger,
@@ -94,7 +106,8 @@ async function writeExecution(
        branch = excluded.branch,
        commit_sha = excluded.commit_sha,
        environment = excluded.environment,
-       external_id = excluded.external_id
+       external_id = excluded.external_id,
+       summary = excluded.summary
      WHERE executions.status IN ('QUEUED', 'RUNNING')
        OR excluded.status NOT IN ('QUEUED', 'RUNNING')`,
     job.id,
@@ -109,6 +122,7 @@ async function writeExecution(
     job.ci?.commit ?? null,
     job.environment ?? null,
     job.ci?.externalId ?? null,
+    withoutTests(job),
   );
 
   if (isActiveStatus(job.status)) {
@@ -145,6 +159,7 @@ export async function saveExecutionJob(
     job.id,
     job,
   );
+  version += 1;
 
   const writing =
     (writes.get(job.id) ?? Promise.resolve())
@@ -168,6 +183,7 @@ export async function saveExecutionJob(
   } finally {
     if (writes.get(job.id) === writing) writes.delete(job.id);
     if (!isActiveStatus(job.status) && liveJobs.get(job.id) === job) liveJobs.delete(job.id);
+    version += 1;
   }
 }
 
@@ -405,24 +421,26 @@ export async function listExecutions(
   }
 
   const rows =
-    await all(`SELECT id, created_at, data FROM executions
+    await all(`SELECT id, created_at, summary, CASE WHEN summary IS NULL THEN data END AS data FROM executions
          ${conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""}
          ORDER BY created_at DESC, id DESC
-         LIMIT ?`, ...parameters, limit + 1) as { id: string; created_at: string; data: string }[];
+         LIMIT ?`, ...parameters, limit + 1) as { id: string; created_at: string; summary: string | null; data: string | null }[];
 
   const page =
     rows.slice(0, limit);
 
   const items =
     page.map(
-      (row) =>
-        toSummary(
-          // Running executions are served from memory, like getExecutionJob.
-          liveJobs.get(row.id) ??
-            withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
-          row.created_at,
-        ),
+      (row) => {
+        // Running executions are served from memory, like getExecutionJob.
+        const job = liveJobs.get(row.id) ?? withDerivedStatus(JSON.parse(row.summary ?? row.data ?? "") as ExecutionJob);
+        return toSummary(job, row.created_at);
+      },
     );
+
+  for (const row of page) {
+    if (row.data !== null) await run("UPDATE executions SET summary = ? WHERE id = ? AND summary IS NULL AND data = ?", withoutTests(withDerivedStatus(JSON.parse(row.data) as ExecutionJob)), row.id, row.data);
+  }
 
   const last =
     page.at(-1);
