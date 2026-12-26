@@ -235,6 +235,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.16.2 — 2026-12-26
+- **Paquetes con avisos de seguridad actualizados:** `npm audit` pasa de 8 a 0. Vite 8.4.6 y semver 7.8.6. `overrides` en `backend/package.json`: `exceljs` usa `unzipper` 0.12 y `uuid` 11, y `archiver` usa `readdir-glob` 4, porque sus versiones publicadas piden las antiguas. Quitar cada uno cuando el paquete se actualice.
+- En Render: arranque desde `main`, base y escritura en el almacén de Neon comprobados; una `cf-connecting-ip` falsa la rechaza Cloudflare con 403.
+- Verificado: instalación limpia, 264 tests de backend (incluye leer y escribir Excel) y 36 de frontend, zip de reportes y web en el navegador.
+
 ### 1.16.1 — 2026-12-25
 - **Archivos en Neon Object Storage** en vez de Cloudflare R2, que pide tarjeta (decisión del usuario). El listado de archivos avanza con `continuation-token`, porque Neon no documenta `start-after`. `render.yaml` fija `QUALNEXA_S3_REGION=us-east-1`. R2 sigue sirviendo.
 - El usuario ya creó el proyecto de Neon (N. Virginia) y guardó la dirección de conexión, que lleva `-pooler`: quitarlo al ponerla en Render. Datos y copias quedan en la misma cuenta: descargar una copia de vez en cuando.
