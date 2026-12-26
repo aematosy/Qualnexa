@@ -7,6 +7,7 @@ import { displayTestName, formatPercent } from "../../lib/analytics-format";
 import { describeRun, formatBytes, formatDateTime, formatDuration } from "../../lib/execution-format";
 import { isActive } from "../../lib/executions-api";
 import { testKeyOf } from "../../lib/test-key";
+import { GherkinSteps } from "../GherkinSteps";
 import { JobStatusPill, TestStatusPill } from "../JobStatusPill";
 import { Alert, CopyButton, EmptyState, PageSkeleton, Section } from "../ui";
 
@@ -123,18 +124,7 @@ function TestRow({ job, test, onOpenTestHistory }: { job: ExecutionJob; test: Ex
           )}
 
           {test.steps && test.steps.length > 0 ? (
-            <ol className="overflow-hidden rounded-control border border-[var(--hairline)] bg-[var(--surface)]">
-              {test.steps.map((step, index) => (
-                <li key={index} className="border-b border-[var(--hairline)] px-3 py-2 last:border-0">
-                  <div className="flex items-start gap-3 text-[13px]">
-                    <span className="min-w-0 flex-1 break-words"><span className="font-semibold">{[step.prefix, step.keyword].filter(Boolean).join(" ") || "*"}</span> {step.text}</span>
-                    <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-quaternary)]">{formatDuration(step.durationMs)}</span>
-                    {step.status && <TestStatusPill status={step.status} />}
-                  </div>
-                  {step.logSegments?.map((segment, segmentIndex) => <pre key={segmentIndex} className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-control bg-[var(--code-surface)] p-3 font-mono text-[11.5px] leading-5 text-[#c9d3e0]">{segment.code ?? segment.text}</pre>)}
-                </li>
-              ))}
-            </ol>
+            <GherkinSteps test={test} />
           ) : !message && <p className="text-[12.5px] text-[var(--text-quaternary)]">The report has no further detail for this test.</p>}
         </div>
       )}

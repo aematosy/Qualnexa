@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { highlight } from "./syntax-highlight.ts";
+import { highlight, highlightStep } from "./syntax-highlight.ts";
 
 const kinds = (code: string, language: Parameters<typeof highlight>[1]) =>
   highlight(code, language).map((line) => line.filter((token) => token.kind !== "plain").map((token) => `${token.kind}:${token.text}`));
@@ -25,4 +25,11 @@ test("TypeScript and Python lines keep their text and mark the basics", () => {
     ["keyword:def"],
     ["keyword:assert", "number:1", "number:1", "comment:# ok"],
   ]);
+});
+
+test("a step of a report keeps its words and marks the Gherkin one", () => {
+  const karate = highlightStep({ prefix: "Then", keyword: "status", text: "201" });
+  assert.deepEqual(karate.filter((token) => token.text !== " ").map((token) => [token.kind, token.text]), [["keyword", "Then"], ["action", "status"], ["number", "201"]]);
+  assert.equal(highlightStep({ keyword: "Dado", text: "un usuario 'ana'" }).map((token) => token.text).join(""), "Dado un usuario 'ana'");
+  assert.deepEqual(highlightStep({ text: "print x" })[0], { kind: "keyword", text: "*" });
 });

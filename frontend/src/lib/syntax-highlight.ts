@@ -1,4 +1,4 @@
-export type TokenKind = "keyword" | "string" | "comment" | "tag" | "param" | "table" | "number" | "decorator" | "plain";
+export type TokenKind = "keyword" | "string" | "comment" | "tag" | "param" | "action" | "table" | "number" | "decorator" | "plain";
 
 export interface Token {
   kind: TokenKind;
@@ -54,9 +54,22 @@ function gherkinLine(line: string): Token[] {
     : [];
   const rest = keyword ? line.slice(keyword[0].length) : line;
 
+  return [...head, ...gherkinText(rest)];
+}
+
+function gherkinText(text: string): Token[] {
+  return tokenize(text, /(?<tag>@[\w:=.-]+)|(?<param><[^<>\s]+>)|(?<string>'[^']*'|"[^"]*"|"""|```)|(?<number>\b\d+(?:\.\d+)?\b)/g);
+}
+
+/** A step as reports give it: `prefix` is the Gherkin word when the framework adds its own (`Given` + `url`). */
+export function highlightStep(step: { prefix?: string; keyword?: string; text?: string }): Token[] {
+  const word = step.prefix || step.keyword || "*";
+  const action = step.prefix ? step.keyword : undefined;
+
   return [
-    ...head,
-    ...tokenize(rest, /(?<tag>@[\w:=.-]+)|(?<param><[^<>\s]+>)|(?<string>'[^']*'|"[^"]*"|"""|```)|(?<number>\b\d+(?:\.\d+)?\b)/g),
+    { kind: "keyword", text: word },
+    ...(action ? [{ kind: "plain", text: " " }, { kind: "action", text: action }] satisfies Token[] : []),
+    ...(step.text ? [{ kind: "plain", text: " " } satisfies Token, ...gherkinText(step.text)] : []),
   ];
 }
 

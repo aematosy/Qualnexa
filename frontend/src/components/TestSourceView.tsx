@@ -27,8 +27,11 @@ import type {
 import {
   highlight,
   type HighlightLanguage,
-  type TokenKind,
 } from "../lib/syntax-highlight";
+
+import {
+  CodeTokens,
+} from "./CodeTokens";
 
 /** GET /api/projects/:id/tests/source */
 interface ExamplesRow {
@@ -59,18 +62,6 @@ interface TestSource {
   examples: ExamplesTable[];
 }
 
-const TOKEN_CLASS: Record<TokenKind, string> = {
-  keyword: "text-[var(--accent-strong)] dark:text-[#5ac8fa] font-semibold",
-  string: "text-[#248a3d] dark:text-[#7ee787]",
-  comment: "text-[var(--text-quaternary)] italic",
-  tag: "text-[var(--accent-strong)] dark:text-[#d2a8ff]",
-  param: "text-[#c2410c] dark:text-[#ffb86c]",
-  table: "text-[var(--text-quinary)]",
-  number: "text-[#b45309] dark:text-[#f2cc60]",
-  decorator: "text-[var(--accent-strong)] dark:text-[#d2a8ff]",
-  plain: "",
-};
-
 const LANGUAGE_LABEL: Record<HighlightLanguage, string> = {
   gherkin: "Gherkin",
   typescript: "TypeScript",
@@ -88,9 +79,7 @@ function CodeBlock({ code, language, startLine, muted = false }: { code: string;
         <div key={index} className="flex">
           <span className="w-12 shrink-0 select-none pr-3 text-right tabular-nums text-[var(--text-quinary)]">{startLine + index}</span>
           <code className="whitespace-pre pr-4">
-            {tokens.map((token, tokenIndex) => (
-              <span key={tokenIndex} className={TOKEN_CLASS[token.kind]}>{token.text}</span>
-            ))}
+            <CodeTokens tokens={tokens} />
             {tokens.length === 0 && " "}
           </code>
         </div>

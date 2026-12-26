@@ -244,6 +244,9 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.23.1 — 2026-12-26
+- Los pasos Gherkin de una ejecución se muestran como en su archivo `.feature` (`GherkinSteps.tsx`): letra de código, colores por palabra, tags y `Scenario:`, con el resultado al margen y la duración a la derecha. Usa el mismo coloreado que la vista del código del test (`CodeTokens.tsx`).
+
 ### 1.23.0 — 2026-12-26
 - **Probado en Windows y Linux reales** (`.github/workflows/platforms.yml`, en cada subida a una rama `feat/`): tests, build, Pytest, Playwright y Karate con Maven y Gradle sin herramientas instaladas, un solo test, y un equipo conectado a una copia publicada. Change archivado `2026-12-26-platform-and-load`.
 - Corregido: rutas con `\` en Windows, un solo test con Gradle (se ejecutaban todos o ninguno), resultados de Karate 1 sin enlazar, `uninstall` que no detenía el ejecutor en Windows.
