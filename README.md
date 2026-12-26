@@ -24,7 +24,8 @@ Architecture:
 
 - Frontend: React + TypeScript + Vite (`frontend/`)
 - Backend: Fastify + TypeScript (`backend/`)
-- Persistence: SQLite (`node:sqlite`) in `QUALNEXA_DATA_DIR` (default `backend/.data/`); users, sessions and plans still in memory
+- Persistence: PostgreSQL. The server of `DATABASE_URL` or, without it, one embedded in `QUALNEXA_DATA_DIR` (default `backend/.data/`) that comes with `npm install` on macOS, Linux and Windows. Only execution plans stay in memory
+- Files: reports, evidence and the logs of finished runs in `QUALNEXA_DATA_DIR` or, with the `QUALNEXA_S3_*` variables, in Neon Object Storage, Cloudflare R2 or another S3-compatible service
 - Email delivery: Resend in production, local mailbox fallback in development
 - Execution: local process execution (no container isolation yet)
 
@@ -59,6 +60,20 @@ For email verification:
 - `RESEND_API_KEY` and `EMAIL_FROM` enable real delivery through Resend.
 - If either value is missing, the backend falls back to the local dev mailbox.
 - The dev mailbox endpoint is only available outside production.
+
+To keep the data in a PostgreSQL server (Neon, for example), set `DATABASE_URL`
+and `QUALNEXA_SECRET_KEY` in `backend/.env`; see `backend/.env.example`.
+
+To keep reports, evidence and logs in Neon Object Storage or Cloudflare R2, set the `QUALNEXA_S3_*`
+variables in the same file and restart the backend: the files it already has
+are moved there. How long they are kept is set in Settings → Storage.
+
+To publish Qualnexa on the internet for your team (results from CI, no local
+execution), follow `docs/PUBLICAR.md`. It uses `render.yaml` and
+`QUALNEXA_HOSTED=true`.
+
+Coming from Qualnexa 1.13 or earlier: stop the backend and run
+`npm --prefix backend run import:sqlite` once to bring `qualnexa.db`.
 
 Run both apps together from the repo root:
 

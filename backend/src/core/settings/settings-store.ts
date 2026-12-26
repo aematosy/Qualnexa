@@ -1,5 +1,7 @@
 import {
-  getDatabase,
+  all,
+  run,
+  transaction,
 } from "../../infrastructure/persistence/database.js";
 
 import {
@@ -42,8 +44,27 @@ export interface SettingView extends Omit<SettingDefinition, "min" | "max"> {
   updatedBy?: string | undefined;
 }
 
-function rows(): SettingRow[] {
-  return getDatabase().prepare("SELECT * FROM settings").all() as unknown as SettingRow[];
+async function rows(): Promise<SettingRow[]> {
+  return await all("SELECT * FROM settings") as unknown as SettingRow[];
+}
+
+/** Every request reads the configuration: a remote database is not asked each time. */
+const CACHE_MS = 5_000;
+let cached: { at: number; rows: Promise<SettingRow[]> } | undefined;
+
+export function forgetSettings(): void {
+  cached = undefined;
+}
+
+function recentRows(): Promise<SettingRow[]> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.rows;
+
+  const reading = rows();
+  cached = { at: Date.now(), rows: reading };
+  reading.catch(() => {
+    if (cached?.rows === reading) forgetSettings();
+  });
+  return reading;
 }
 
 function plain(row: SettingRow): string | undefined {
@@ -56,12 +77,13 @@ function fromEnvironment(key: string, env: NodeJS.ProcessEnv): string | undefine
 
 /**
  * The configuration every service reads: values saved from the UI,
- * overridden by any non-empty environment variable of the same name.
+ * overridden by any non-empty environment variable of the same name. A change
+ * made by another backend process may take a few seconds to be seen.
  */
-export function effectiveEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export async function effectiveEnv(env: NodeJS.ProcessEnv = process.env): Promise<NodeJS.ProcessEnv> {
   const merged: NodeJS.ProcessEnv = { ...env };
 
-  for (const row of rows()) {
+  for (const row of await recentRows()) {
     if (!SETTING_BY_KEY.has(row.key) || fromEnvironment(row.key, env)) continue;
     const value = plain(row);
     if (value !== undefined) merged[row.key] = value;
@@ -74,8 +96,8 @@ function hintOf(secret: string): string {
   return secret.length > 8 ? `…${secret.slice(-4)}` : "…";
 }
 
-export function describeSettings(env: NodeJS.ProcessEnv = process.env): SettingView[] {
-  const stored = new Map(rows().map((row) => [row.key, row]));
+export async function describeSettings(env: NodeJS.ProcessEnv = process.env): Promise<SettingView[]> {
+  const stored = new Map((await rows()).map((row) => [row.key, row]));
 
   return SETTINGS.map((definition) => {
     const environmentValue = fromEnvironment(definition.key, env);
@@ -103,12 +125,12 @@ export function describeSettings(env: NodeJS.ProcessEnv = process.env): SettingV
  * validated before anything is written; environment-locked keys and
  * unknown keys are rejected.
  */
-export function updateSettings(
+export async function updateSettings(
   changes: Record<string, unknown>,
   updatedBy: string,
   env: NodeJS.ProcessEnv = process.env,
   now = new Date(),
-): SettingView[] {
+): Promise<SettingView[]> {
   const writes: Array<{ definition: SettingDefinition; value: string | null }> = [];
 
   for (const [key, raw] of Object.entries(changes)) {
@@ -118,28 +140,22 @@ export function updateSettings(
     writes.push({ definition, value: raw === null || raw === undefined ? null : normaliseSetting(definition, raw) });
   }
 
-  const db = getDatabase();
-  db.exec("BEGIN IMMEDIATE");
-
-  try {
+  await transaction(async () => {
     for (const { definition, value } of writes) {
       if (value === null) {
-        db.prepare("DELETE FROM settings WHERE key = ?").run(definition.key);
+        await run("DELETE FROM settings WHERE key = ?", definition.key);
         continue;
       }
 
       const secret = definition.type === "secret";
-      db.prepare(`
+      await run(`
         INSERT INTO settings (key, value, secret, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, secret = excluded.secret, updated_at = excluded.updated_at, updated_by = excluded.updated_by
-      `).run(definition.key, secret ? encryptSecret(value) : value, secret ? 1 : 0, now.toISOString(), updatedBy);
+      `, definition.key, secret ? encryptSecret(value) : value, secret ? 1 : 0, now.toISOString(), updatedBy);
     }
+  }, "settings");
 
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  forgetSettings();
 
   return describeSettings(env);
 }

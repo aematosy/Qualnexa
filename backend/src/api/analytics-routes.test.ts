@@ -24,10 +24,10 @@ import {
   analyticsRoutes,
 } from "./analytics-routes.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
-afterEach(() => {
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
+afterEach(async () => {
   resetExecutionMemory();
-  current?.dispose();
+  await current?.dispose();
   current = undefined;
 });
 
@@ -46,11 +46,11 @@ function job(id: string, environment: string, status: "PASSED" | "FAILED", minut
 }
 
 test("comparison and test history routes", async () => {
-  current = useTempDatabase();
+  current = await useTempDatabase();
   // Saved in the order they happened: the store orders by creation.
-  saveExecutionJob(job("e2", "qa", "PASSED", 10));
+  await saveExecutionJob(job("e2", "qa", "PASSED", 10));
   await new Promise((resolve) => setTimeout(resolve, 5));
-  saveExecutionJob(job("e1", "staging", "FAILED", 5));
+  await saveExecutionJob(job("e1", "staging", "FAILED", 5));
 
   const app = Fastify();
   await analyticsRoutes(app);

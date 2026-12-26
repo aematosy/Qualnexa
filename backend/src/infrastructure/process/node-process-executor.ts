@@ -1,7 +1,9 @@
 import {
   exec,
-  spawn,
 } from "node:child_process";
+
+// On Windows, Node refuses to start .cmd and .bat files (npx, mvn, gradlew) by itself.
+import spawn from "cross-spawn";
 
 import type {
   ProcessExecutor,
@@ -14,10 +16,10 @@ import type {
   ProcessSpecification,
 } from "../../core/execution/model.js";
 
-const DEFAULT_TIMEOUT_MS =
-  30 * 60 * 1000;
-
-const KILL_ESCALATION_MS = 5000;
+import {
+  DEFAULT_TIMEOUT_MS,
+  KILL_ESCALATION_MS,
+} from "../../core/execution/execution-limits.js";
 
 const isWindows =
   process.platform === "win32";
@@ -153,10 +155,10 @@ implements ProcessExecutor {
 
         // Decode per stream so multi-byte characters split across chunks
         // are not corrupted.
-        processHandle.stdout.setEncoding("utf8");
-        processHandle.stderr.setEncoding("utf8");
+        processHandle.stdout?.setEncoding("utf8");
+        processHandle.stderr?.setEncoding("utf8");
 
-        processHandle.stdout.on(
+        processHandle.stdout?.on(
           "data",
           (chunk) => {
             const text =
@@ -169,7 +171,7 @@ implements ProcessExecutor {
           },
         );
 
-        processHandle.stderr.on(
+        processHandle.stderr?.on(
           "data",
           (chunk) => {
             const text =

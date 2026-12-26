@@ -7,7 +7,10 @@ import type {
 } from "./model.js";
 
 import {
-  getDatabase,
+  all,
+  one,
+  run,
+  whenAvailable,
 } from "../../infrastructure/persistence/database.js";
 
 import {
@@ -17,7 +20,9 @@ import {
 import {
   appendLogEntries,
   closeLogs,
+  discardLogs,
   flushLogs,
+  resumeLogs,
 } from "./execution-log-store.js";
 
 const ACTIVE_STATUSES =
@@ -36,9 +41,10 @@ const plans =
     ExecutionPlan
   >();
 
-// Active executions are served from memory; disk is the source of truth
-// for everything else. Logs live in execution-log-store.
-const activeJobs =
+// Active executions, and finished ones until the database confirms them, are
+// served from memory; the database is the source of truth for everything else.
+// Logs live in execution-log-store.
+const liveJobs =
   new Map<
     string,
     ExecutionJob
@@ -65,80 +71,134 @@ export function isActiveStatus(
   return ACTIVE_STATUSES.has(status);
 }
 
+/** Writes in progress: the ones of an execution run in order. */
+const writes =
+  new Map<string, Promise<void>>();
+
+async function writeExecution(
+  job: ExecutionJob,
+  now: number,
+): Promise<void> {
+
+  // A final state never goes back to an earlier one, whoever writes last.
+  await run(
+    `INSERT INTO executions
+       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET
+       status = excluded.status,
+       trigger = excluded.trigger,
+       started_at = excluded.started_at,
+       finished_at = excluded.finished_at,
+       data = excluded.data,
+       branch = excluded.branch,
+       commit_sha = excluded.commit_sha,
+       environment = excluded.environment,
+       external_id = excluded.external_id
+     WHERE executions.status IN ('QUEUED', 'RUNNING')
+       OR excluded.status NOT IN ('QUEUED', 'RUNNING')`,
+    job.id,
+    job.projectId,
+    job.status,
+    job.trigger,
+    new Date(now).toISOString(),
+    job.startedAt ?? null,
+    job.finishedAt ?? null,
+    JSON.stringify(job),
+    job.ci?.branch ?? null,
+    job.ci?.commit ?? null,
+    job.environment ?? null,
+    job.ci?.externalId ?? null,
+  );
+
+  if (isActiveStatus(job.status)) {
+    await flushLogs(job.id);
+  } else {
+    await closeLogs(job.id);
+  }
+}
+
 /**
- * Stores an execution and writes it to disk immediately, together with
- * any pending log entries. Call it on every state change.
+ * Stores an execution together with its pending log entries. Call it on
+ * every state change; the new state can be read at once, and the promise
+ * resolves when the database has it. A new execution fails if the database
+ * does not answer; one already in progress waits until it is back. Returns
+ * the execution as it was stored.
  */
-export function saveExecutionJob(
+export async function saveExecutionJob(
   input: ExecutionJob,
   now: number = Date.now(),
-): void {
+): Promise<ExecutionJob> {
 
   // lifecycleStatus / testResultStatus always follow `status` and `result`.
   const job =
     withDerivedStatus(input);
 
-  getDatabase()
-    .prepare(
-      `INSERT INTO executions
-         (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET
-         status = excluded.status,
-         trigger = excluded.trigger,
-         started_at = excluded.started_at,
-         finished_at = excluded.finished_at,
-         data = excluded.data,
-         branch = excluded.branch,
-         commit_sha = excluded.commit_sha,
-         environment = excluded.environment,
-         external_id = excluded.external_id`,
-    )
-    .run(
-      job.id,
-      job.projectId,
-      job.status,
-      job.trigger,
-      new Date(now).toISOString(),
-      job.startedAt ?? null,
-      job.finishedAt ?? null,
-      JSON.stringify(job),
-      job.ci?.branch ?? null,
-      job.ci?.commit ?? null,
-      job.environment ?? null,
-      job.ci?.externalId ?? null,
-    );
+  const known =
+    liveJobs.get(job.id);
 
-  if (isActiveStatus(job.status)) {
-    activeJobs.set(
-      job.id,
-      job,
-    );
+  if (known && !isActiveStatus(known.status) && isActiveStatus(job.status)) {
+    return known;
+  }
 
-    flushLogs(job.id);
-  } else {
-    activeJobs.delete(job.id);
-    closeLogs(job.id);
+  liveJobs.set(
+    job.id,
+    job,
+  );
+
+  const writing =
+    (writes.get(job.id) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => (known ? whenAvailable(() => writeExecution(job, now)) : writeExecution(job, now)));
+
+  writes.set(
+    job.id,
+    writing,
+  );
+
+  try {
+    await writing;
+    return job;
+  } catch (error) {
+    if (!known) {
+      liveJobs.delete(job.id);
+      discardLogs(job.id);
+    }
+    throw error;
+  } finally {
+    if (writes.get(job.id) === writing) writes.delete(job.id);
+    if (!isActiveStatus(job.status) && liveJobs.get(job.id) === job) liveJobs.delete(job.id);
   }
 }
 
-export function getExecutionJob(
+/** Resolves when everything saved so far has been written. */
+export async function pendingExecutionWrites(): Promise<void> {
+  await Promise.allSettled(writes.values());
+}
+
+/** An execution of this backend process, without asking the database. */
+export function getLiveExecutionJob(
   id: string,
 ): ExecutionJob | undefined {
+  return liveJobs.get(id);
+}
 
-  const active =
-    activeJobs.get(id);
+export async function getExecutionJob(
+  id: string,
+): Promise<ExecutionJob | undefined> {
 
-  if (active) {
-    return active;
+  const live =
+    liveJobs.get(id);
+
+  if (live) {
+    return live;
   }
 
   const row =
-    getDatabase()
-      .prepare(
-        "SELECT data FROM executions WHERE id = ?",
-      )
-      .get(id) as { data: string } | undefined;
+    await one<{ data: string }>(
+      "SELECT data FROM executions WHERE id = ?",
+      id,
+    );
 
   // Executions stored before 0.6.0 lack the derived fields.
   return row
@@ -151,16 +211,12 @@ export function getExecutionJob(
  * backend process, closing its log with a `system` entry. Must run at
  * startup, before any execution starts. Returns how many were recovered.
  */
-export function recoverInterruptedExecutions(
+export async function recoverInterruptedExecutions(
   now: number = Date.now(),
-): number {
+): Promise<number> {
 
   const rows =
-    getDatabase()
-      .prepare(
-        "SELECT data FROM executions WHERE status IN ('QUEUED', 'RUNNING')",
-      )
-      .all() as { data: string }[];
+    await all("SELECT data FROM executions WHERE status IN ('QUEUED', 'RUNNING')") as { data: string }[];
 
   const finishedAt =
     new Date(now).toISOString();
@@ -168,6 +224,8 @@ export function recoverInterruptedExecutions(
   for (const row of rows) {
     const job =
       JSON.parse(row.data) as ExecutionJob;
+
+    await resumeLogs(job.id);
 
     appendLogEntries(
       job.id,
@@ -180,7 +238,7 @@ export function recoverInterruptedExecutions(
       now,
     );
 
-    saveExecutionJob(
+    await saveExecutionJob(
       {
         ...job,
 
@@ -202,25 +260,6 @@ export function recoverInterruptedExecutions(
   }
 
   return rows.length;
-}
-
-/** Most recent executions first (used by the dashboard sections). */
-export function listExecutionJobs(
-  limit = 500,
-): ExecutionJob[] {
-
-  const rows =
-    getDatabase()
-      .prepare(
-        "SELECT id, data FROM executions ORDER BY created_at DESC, id DESC LIMIT ?",
-      )
-      .all(limit) as { id: string; data: string }[];
-
-  return rows.map(
-    (row) =>
-      activeJobs.get(row.id) ??
-        withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
-  );
 }
 
 export interface ExecutionListFilters {
@@ -269,6 +308,17 @@ function decodeCursor(
   );
 }
 
+function countsOf(
+  result: ExecutionJob["result"],
+): ExecutionSummary["result"] {
+  if (!result) {
+    return undefined;
+  }
+
+  const { tests: _tests, failures: _failures, ...counts } = result;
+  return counts;
+}
+
 function toSummary(
   job: ExecutionJob,
   createdAt: string,
@@ -289,7 +339,7 @@ function toSummary(
     finishedAt: job.finishedAt,
     durationMs: job.durationMs,
     exitCode: job.exitCode,
-    result: job.result,
+    result: countsOf(job.result),
     error: job.error,
     artifactCount: job.artifacts.length,
   };
@@ -300,11 +350,11 @@ function toSummary(
  * keeps pages stable while new executions are created. Throws
  * InvalidCursorError for a cursor this function did not produce.
  */
-export function listExecutions(
+export async function listExecutions(
   filters: ExecutionListFilters,
   limit: number,
   cursor?: string | undefined,
-): ExecutionListPage {
+): Promise<ExecutionListPage> {
 
   const conditions: string[] = [];
   const parameters: string[] = [];
@@ -330,8 +380,7 @@ export function listExecutions(
   }
 
   if (filters.environment) {
-    // Executions stored before the column existed keep it only in their JSON.
-    conditions.push("COALESCE(environment, json_extract(data, '$.environment')) = ?");
+    conditions.push("environment = ?");
     parameters.push(filters.environment);
   }
 
@@ -344,14 +393,10 @@ export function listExecutions(
   }
 
   const rows =
-    getDatabase()
-      .prepare(
-        `SELECT id, created_at, data FROM executions
+    await all(`SELECT id, created_at, data FROM executions
          ${conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""}
          ORDER BY created_at DESC, id DESC
-         LIMIT ?`,
-      )
-      .all(...parameters, limit + 1) as { id: string; created_at: string; data: string }[];
+         LIMIT ?`, ...parameters, limit + 1) as { id: string; created_at: string; data: string }[];
 
   const page =
     rows.slice(0, limit);
@@ -361,7 +406,7 @@ export function listExecutions(
       (row) =>
         toSummary(
           // Running executions are served from memory, like getExecutionJob.
-          activeJobs.get(row.id) ??
+          liveJobs.get(row.id) ??
             withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
           row.created_at,
         ),
@@ -394,94 +439,84 @@ function toStoredExecution(
   return {
     // Running executions are served from memory, like getExecutionJob.
     job:
-      activeJobs.get(row.id) ??
+      liveJobs.get(row.id) ??
         withDerivedStatus(JSON.parse(row.data) as ExecutionJob),
     createdAt: row.created_at,
   };
 }
 
 /** Executions created at or after `sinceIso`, newest first. */
-export function listExecutionsCreatedSince(
+export async function listExecutionsCreatedSince(
   sinceIso: string,
-): StoredExecution[] {
+): Promise<StoredExecution[]> {
 
   const rows =
-    getDatabase()
-      .prepare(
-        `SELECT id, created_at, data FROM executions
+    await all(`SELECT id, created_at, data FROM executions
          WHERE created_at >= ?
-         ORDER BY created_at DESC, id DESC`,
-      )
-      .all(sinceIso) as { id: string; created_at: string; data: string }[];
+         ORDER BY created_at DESC, id DESC`, sinceIso) as { id: string; created_at: string; data: string }[];
 
   return rows.map(toStoredExecution);
 }
 
 /** Executions of one project (or all) created at or after `sinceIso`, newest first. */
-export function listProjectExecutionsSince(
+export async function listProjectExecutionsSince(
   projectId: string | undefined,
   sinceIso: string,
-): StoredExecution[] {
+): Promise<StoredExecution[]> {
   const rows = (projectId
-    ? getDatabase().prepare(`SELECT id, created_at, data FROM executions WHERE project_id = ? AND created_at >= ? ORDER BY created_at DESC, id DESC`).all(projectId, sinceIso)
-    : getDatabase().prepare(`SELECT id, created_at, data FROM executions WHERE created_at >= ? ORDER BY created_at DESC, id DESC`).all(sinceIso)) as { id: string; created_at: string; data: string }[];
+    ? await all(`SELECT id, created_at, data FROM executions WHERE project_id = ? AND created_at >= ? ORDER BY created_at DESC, id DESC`, projectId, sinceIso)
+    : await all(`SELECT id, created_at, data FROM executions WHERE created_at >= ? ORDER BY created_at DESC, id DESC`, sinceIso)) as { id: string; created_at: string; data: string }[];
   return rows.map(toStoredExecution);
 }
 
 /** The most recent execution of each project, whenever it happened. */
-export function listLatestExecutionPerProject(): StoredExecution[] {
+export async function listLatestExecutionPerProject(): Promise<StoredExecution[]> {
 
   const rows =
-    getDatabase()
-      .prepare(
-        `SELECT e.id, e.created_at, e.data FROM executions e
+    await all(`SELECT e.id, e.created_at, e.data FROM executions e
          WHERE e.id = (
            SELECT i.id FROM executions i
            WHERE i.project_id = e.project_id
            ORDER BY i.created_at DESC, i.id DESC
            LIMIT 1
-         )`,
-      )
-      .all() as { id: string; created_at: string; data: string }[];
+         )`) as { id: string; created_at: string; data: string }[];
 
   return rows.map(toStoredExecution);
 }
 
 /** Executions QUEUED or RUNNING in this backend process. */
 export function listActiveExecutionJobs(): ExecutionJob[] {
-  return [...activeJobs.values()];
+  return [...liveJobs.values()].filter((job) => isActiveStatus(job.status));
 }
 
 /** The execution a CI publication already created, by its external id. */
-export function findExecutionByExternalId(
+export async function findExecutionByExternalId(
   projectId: string,
   externalId: string,
-): ExecutionJob | undefined {
-  const row = getDatabase()
-    .prepare("SELECT data FROM executions WHERE project_id = ? AND external_id = ?")
-    .get(projectId, externalId) as { data: string } | undefined;
+): Promise<ExecutionJob | undefined> {
+  const row = await one("SELECT data FROM executions WHERE project_id = ? AND external_id = ?", projectId, externalId) as { data: string } | undefined;
 
   return row ? withDerivedStatus(JSON.parse(row.data) as ExecutionJob) : undefined;
 }
 
 /** Distinct branches and environments seen in the history (for filters). */
-export function listExecutionFacets(
+export async function listExecutionFacets(
   projectId?: string | undefined,
-): { branches: string[]; environments: string[] } {
+): Promise<{ branches: string[]; environments: string[] }> {
   const where = projectId ? "WHERE project_id = ?" : "";
   const parameters = projectId ? [projectId] : [];
-  const db = getDatabase();
-  const branches = db.prepare(`SELECT DISTINCT branch AS value FROM executions ${where} ${where ? "AND" : "WHERE"} branch IS NOT NULL ORDER BY branch`).all(...parameters) as { value: string }[];
-  const environments = db.prepare(`SELECT DISTINCT COALESCE(environment, json_extract(data, '$.environment')) AS value FROM executions ${where} ORDER BY value`).all(...parameters) as { value: string | null }[];
+  const branches = await all(`SELECT DISTINCT branch AS value FROM executions ${where} ${where ? "AND" : "WHERE"} branch IS NOT NULL ORDER BY branch`, ...parameters) as { value: string }[];
+  const environments = await all(`SELECT DISTINCT environment AS value FROM executions ${where} ${where ? "AND" : "WHERE"} environment IS NOT NULL ORDER BY environment`, ...parameters) as { value: string }[];
 
   return {
     branches: branches.map((row) => row.value),
-    environments: environments.flatMap((row) => (row.value ? [row.value] : [])),
+    environments: environments.map((row) => row.value),
   };
 }
 
 /** Test helper: forget in-memory state, as a backend restart would. */
 export function resetExecutionMemory(): void {
-  activeJobs.clear();
+  liveJobs.clear();
+  writes.clear();
   plans.clear();
 }

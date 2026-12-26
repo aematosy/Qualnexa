@@ -1,3 +1,7 @@
+import {
+  outboundFetch,
+} from "../../core/net/outbound-fetch.js";
+
 import type {
   StructuredSupport,
 } from "../../core/ai/provider-catalog.js";
@@ -136,7 +140,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 
   private async send(request: AiCompletionRequest, format: Format): Promise<AiCompletion> {
-    const doFetch = this.options.fetch ?? fetch;
+    const doFetch = this.options.fetch ?? outboundFetch;
     const schema = request.responseSchema;
     const system = schema && format !== "json_schema" ? `${request.system}${schemaInstructions(schema)}` : request.system;
     const hasTools = Boolean(request.tools && request.tools.length > 0);

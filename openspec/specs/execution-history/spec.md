@@ -8,7 +8,7 @@ Definir cómo se consulta el histórico de ejecuciones de Qualnexa (por proyecto
 
 ### Requirement: Listado de ejecuciones
 
-El sistema SHALL exponer `GET /api/executions` con las ejecuciones guardadas, de la más reciente a la más antigua (por momento de creación), filtrables por `projectId` y por uno o varios `status`. Cada entrada MUST incluir: `id`, proyecto (`projectId`, `projectName`), `status`, `trigger`, frameworks, entorno, selección, tests planificados, `createdAt`, `startedAt`, `finishedAt`, `durationMs`, `exitCode`, resultado normalizado, `error` y número de artifacts. Las entradas MUST NOT incluir logs.
+El sistema SHALL exponer `GET /api/executions` con las ejecuciones guardadas, de la más reciente a la más antigua, filtrables por `projectId` y por uno o varios `status`. Cada entrada MUST incluir: `id`, proyecto, `status`, `trigger`, frameworks, entorno, selección, tests planificados, `createdAt`, `startedAt`, `finishedAt`, `durationMs`, `exitCode`, totales del resultado, `error` y número de artifacts. Las entradas MUST NOT incluir logs ni el detalle por test.
 
 #### Scenario: Histórico de un proyecto
 
@@ -29,6 +29,11 @@ El sistema SHALL exponer `GET /api/executions` con las ejecuciones guardadas, de
 
 - **WHEN** `status` no es un estado válido o `limit` no es un entero entre 1 y 200
 - **THEN** el sistema responde `400`
+
+#### Scenario: Listado corto
+
+- **WHEN** el cliente pide `GET /api/executions/jobs`
+- **THEN** recibe las 50 más recientes, o las que indique `limit` (200 como máximo), con las mismas entradas que el histórico
 
 ### Requirement: Paginación del histórico
 
@@ -74,7 +79,7 @@ La interfaz SHALL mostrar el histórico en la sección "History" del sidebar, co
 
 ### Requirement: Ejecuciones en el detalle de proyecto
 
-El panel de ejecuciones del detalle de un proyecto SHALL mostrar en cada fila qué se seleccionó, y su filtro de estado MUST ofrecer y aplicar los estados canónicos de ejecución (`QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `ERROR`, `CANCELLED`, `TIMEOUT`).
+El panel de ejecuciones del detalle de un proyecto SHALL mostrar en cada fila qué se seleccionó, y su filtro de estado MUST ofrecer y aplicar los estados canónicos de ejecución (`QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `NO_RESULTS`, `ERROR`, `CANCELLED`, `TIMEOUT`).
 
 #### Scenario: Filtrar ejecuciones fallidas del proyecto
 

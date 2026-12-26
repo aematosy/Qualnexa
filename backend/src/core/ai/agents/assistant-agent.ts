@@ -7,6 +7,7 @@ import type {
 } from "../agent-loop.js";
 
 import {
+  getExecutionJob,
   listExecutions,
 } from "../../execution/execution-store.js";
 
@@ -48,7 +49,7 @@ import {
   prepareText,
 } from "../redact.js";
 
-const STATUSES = ["QUEUED", "RUNNING", "PASSED", "FAILED", "ERROR", "CANCELLED", "TIMEOUT"] as const;
+const STATUSES = ["QUEUED", "RUNNING", "PASSED", "FAILED", "NO_RESULTS", "ERROR", "CANCELLED", "TIMEOUT"] as const;
 
 function periodOptions(days: number) {
   const allowed = days <= 7 ? 7 : days <= 14 ? 14 : 30;
@@ -68,7 +69,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({}),
     },
     input: z.object({}),
-    run: async () => listProjects().map((project) => ({
+    run: async () => (await listProjects()).map((project) => ({
       id: project.id,
       name: project.name,
       frameworks: project.frameworks.map((framework) => framework.displayName),
@@ -87,10 +88,10 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     run: async ({ days }: { days: number }) => {
       const options = periodOptions(days);
       const dashboard = buildDashboard({
-        executions: listExecutionsCreatedSince(new Date(periodBounds(options).previousStart).toISOString()),
-        latestPerProject: listLatestExecutionPerProject(),
+        executions: await listExecutionsCreatedSince(new Date(periodBounds(options).previousStart).toISOString()),
+        latestPerProject: await listLatestExecutionPerProject(),
         active: listActiveExecutionJobs(),
-        projects: listProjects(),
+        projects: await listProjects(),
       }, options);
 
       return {
@@ -117,7 +118,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     },
     input: z.object({ projectId: z.string().optional(), statuses: z.array(z.enum(STATUSES)).optional(), limit: z.number().int().min(1).max(30).default(10) }),
     run: async ({ projectId, statuses, limit }: { projectId?: string; statuses?: ExecutionJobStatus[]; limit: number }) =>
-      listExecutions({ projectId, statuses }, limit).items.map((execution) => ({
+      (await listExecutions({ projectId, statuses }, limit)).items.map((execution) => ({
         id: execution.id,
         project: execution.projectName,
         projectId: execution.projectId,
@@ -138,7 +139,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     },
     input: z.object({ executionId: z.string().min(1) }),
     run: async ({ executionId }: { executionId: string }) => {
-      const job = requireExecution(executionId);
+      const job = await requireExecution(executionId);
       return {
         id: job.id,
         project: job.projectName,
@@ -176,9 +177,9 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
 
       // By name: find the first stored result whose name contains it.
       const needle = (name ?? "").toLowerCase();
-      for (const execution of listExecutions({ projectId }, 60).items) {
-        const match = execution.result?.tests.find((test) => test.name.toLowerCase().includes(needle));
-        if (match) return { test: match.name, history: testHistory(projectId, match, 20) };
+      for (const execution of (await listExecutions({ projectId }, 60)).items) {
+        const match = (await getExecutionJob(execution.id))?.result?.tests.find((test) => test.name.toLowerCase().includes(needle));
+        if (match) return { test: match.name, history: await testHistory(projectId, match, 20) };
       }
       return { test: name, history: [] };
     },
@@ -200,8 +201,8 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     },
     input: z.object({ executionId: z.string().min(1), lines: z.number().int().min(10).max(200).default(80) }),
     run: async ({ executionId, lines }: { executionId: string; lines: number }) => {
-      requireExecution(executionId);
-      return logTail(executionId, lines).join("\n");
+      await requireExecution(executionId);
+      return (await logTail(executionId, lines)).join("\n");
     },
   },
   {
@@ -214,7 +215,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     run: async ({ days, query }: { days: number; query?: string }) => {
       const options = periodOptions(days);
       const reports = buildReports(
-        listExecutionsCreatedSince(new Date(periodBounds(options).start).toISOString()),
+        await listExecutionsCreatedSince(new Date(periodBounds(options).start).toISOString()),
         [],
         {},
         options,
@@ -233,7 +234,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     },
     input: z.object({ executionId: z.string().min(1) }),
     run: async ({ executionId }: { executionId: string }) => {
-      const [analysis] = latestAnalyses("execution", [executionId]);
+      const [analysis] = await latestAnalyses("execution", [executionId]);
       return analysis?.status === "COMPLETED" ? analysis.result : { message: "No completed AI triage for this execution." };
     },
   },

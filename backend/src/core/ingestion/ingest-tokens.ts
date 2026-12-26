@@ -6,7 +6,9 @@ import {
 } from "node:crypto";
 
 import {
-  getDatabase,
+  all,
+  one,
+  run,
 } from "../../infrastructure/persistence/database.js";
 
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -62,7 +64,7 @@ function toInfo(row: TokenRow): IngestTokenInfo {
 }
 
 /** Creates a token for a project. The returned value is the only time it is visible. */
-export function createIngestToken(projectId: string, name: string, now = Date.now()): { token: string; info: IngestTokenInfo } {
+export async function createIngestToken(projectId: string, name: string, now = Date.now()): Promise<{ token: string; info: IngestTokenInfo }> {
   const prefix = base62(8);
   const token = `qnx_${prefix}_${base62(32)}`;
   const row: TokenRow = {
@@ -70,23 +72,21 @@ export function createIngestToken(projectId: string, name: string, now = Date.no
     hash: hashOf(token).toString("hex"), created_at: new Date(now).toISOString(), last_used_at: null, revoked_at: null,
   };
 
-  getDatabase()
-    .prepare("INSERT INTO ingest_tokens (id, project_id, name, prefix, hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(row.id, row.project_id, row.name, row.prefix, row.hash, row.created_at);
+  await run("INSERT INTO ingest_tokens (id, project_id, name, prefix, hash, created_at) VALUES (?, ?, ?, ?, ?, ?)", row.id, row.project_id, row.name, row.prefix, row.hash, row.created_at);
 
   return { token, info: toInfo(row) };
 }
 
-export function listIngestTokens(projectId?: string): IngestTokenInfo[] {
+export async function listIngestTokens(projectId?: string): Promise<IngestTokenInfo[]> {
   const rows = projectId
-    ? getDatabase().prepare("SELECT * FROM ingest_tokens WHERE project_id = ? ORDER BY created_at DESC").all(projectId)
-    : getDatabase().prepare("SELECT * FROM ingest_tokens ORDER BY created_at DESC").all();
+    ? await all("SELECT * FROM ingest_tokens WHERE project_id = ? ORDER BY created_at DESC", projectId)
+    : await all("SELECT * FROM ingest_tokens ORDER BY created_at DESC");
   return (rows as unknown as TokenRow[]).map(toInfo);
 }
 
-export function revokeIngestToken(id: string, now = Date.now()): IngestTokenInfo | undefined {
-  getDatabase().prepare("UPDATE ingest_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?").run(new Date(now).toISOString(), id);
-  const row = getDatabase().prepare("SELECT * FROM ingest_tokens WHERE id = ?").get(id) as TokenRow | undefined;
+export async function revokeIngestToken(id: string, now = Date.now()): Promise<IngestTokenInfo | undefined> {
+  await run("UPDATE ingest_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?", new Date(now).toISOString(), id);
+  const row = await one("SELECT * FROM ingest_tokens WHERE id = ?", id) as TokenRow | undefined;
   return row ? toInfo(row) : undefined;
 }
 
@@ -94,14 +94,14 @@ export function revokeIngestToken(id: string, now = Date.now()): IngestTokenInfo
  * The active token matching `value`, or undefined. Looks the token up by
  * its prefix and compares hashes in constant time; records its last use.
  */
-export function verifyIngestToken(value: string, now = Date.now()): IngestTokenInfo | undefined {
+export async function verifyIngestToken(value: string, now = Date.now()): Promise<IngestTokenInfo | undefined> {
   const match = /^qnx_([0-9A-Za-z]{8})_[0-9A-Za-z]{32}$/.exec(value.trim());
 
   if (!match) {
     return undefined;
   }
 
-  const row = getDatabase().prepare("SELECT * FROM ingest_tokens WHERE prefix = ?").get(match[1] as string) as TokenRow | undefined;
+  const row = await one("SELECT * FROM ingest_tokens WHERE prefix = ?", match[1] as string) as TokenRow | undefined;
 
   if (!row || row.revoked_at) {
     return undefined;
@@ -115,6 +115,6 @@ export function verifyIngestToken(value: string, now = Date.now()): IngestTokenI
   }
 
   const usedAt = new Date(now).toISOString();
-  getDatabase().prepare("UPDATE ingest_tokens SET last_used_at = ? WHERE id = ?").run(usedAt, row.id);
+  await run("UPDATE ingest_tokens SET last_used_at = ? WHERE id = ?", usedAt, row.id);
   return toInfo({ ...row, last_used_at: usedAt });
 }

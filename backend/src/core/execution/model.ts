@@ -108,12 +108,14 @@ export interface RuntimeSelection {
  * ERROR: the execution could not complete for a technical reason
  * (command could not be built, process could not start, the build
  * broke outside the tests, no test results could be determined...).
+ * NO_RESULTS: the process ended well but nothing proves that any test ran.
  */
 export type ExecutionJobStatus =
   | "QUEUED"
   | "RUNNING"
   | "PASSED"
   | "FAILED"
+  | "NO_RESULTS"
   | "ERROR"
   | "CANCELLED"
   | "TIMEOUT";
@@ -281,6 +283,7 @@ export interface ExecutionResult {
 
 export interface ExecutionArtifact {
   name: string;
+  /** Separated by `/` on every operating system. */
   relativePath: string;
   sizeBytes: number;
 }
@@ -375,6 +378,9 @@ export interface ExecutionJob {
 
   artifacts: ExecutionArtifact[];
 
+  /** When its files were deleted for their age (see the retention settings). */
+  filesExpiredAt?: string | undefined;
+
   nativeReport?: NativeReportReference | undefined;
 }
 
@@ -409,6 +415,9 @@ export interface ExecutionLogPage {
   hasMore: boolean;
 
   finished: boolean;
+
+  /** The log was deleted for its age. */
+  expired?: boolean | undefined;
 }
 
 /** One row of the execution history: the job without heavy fields. */
@@ -442,7 +451,8 @@ export interface ExecutionSummary {
 
   exitCode?: number | undefined;
 
-  result?: ExecutionResult | undefined;
+  /** Counts only: the tests and failures are in GET /api/executions/jobs/:id. */
+  result?: Omit<ExecutionResult, "tests" | "failures"> | undefined;
 
   error?: string | undefined;
 

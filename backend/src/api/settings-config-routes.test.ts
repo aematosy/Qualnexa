@@ -47,18 +47,18 @@ import {
   settingsConfigRoutes,
 } from "./settings-config-routes.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
-afterEach(() => {
-  current?.dispose();
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
+afterEach(async () => {
+  await current?.dispose();
   current = undefined;
 });
 
 async function setup() {
-  current = useTempDatabase();
+  current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
-  const accounts = new AccountService(() => readAccountConfig({ FRONTEND_URL: "http://app.test", ...effectiveEnv({}) }));
+  const accounts = new AccountService(async () => readAccountConfig({ FRONTEND_URL: "http://app.test", ...await effectiveEnv({}) }));
   const calls: string[] = [];
-  const ai = new AiService(() => readAiConfig(effectiveEnv({})), (config) => ({
+  const ai = new AiService(async () => readAiConfig(await effectiveEnv({})), (config) => ({
     id: config.provider,
     model: config.model ?? "none",
     complete: async () => {

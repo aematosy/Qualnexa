@@ -68,7 +68,7 @@ const CHANNEL_META: Record<ChannelType, { label: string; icon: ReactNode; placeh
 
 const STATUS_TONE: Record<Delivery["status"], "ok" | "warn" | "off" | "info"> = { SENT: "ok", FAILED: "warn", SUPPRESSED: "off", SKIPPED: "info" };
 
-const input = "h-9 w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] outline-none focus:border-[var(--accent-strong)]";
+const input = "h-9 w-full rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] outline-none focus:border-[var(--accent-strong)]";
 
 function Chips({ values, onChange, suggestions, placeholder, format }: { values: string[]; onChange: (values: string[]) => void; suggestions: string[]; placeholder: string; format?: (value: string) => string }) {
   const [draft, setDraft] = useState("");
@@ -79,9 +79,9 @@ function Chips({ values, onChange, suggestions, placeholder, format }: { values:
   };
   const listId = `chips-${placeholder.replace(/\W/g, "")}`;
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-2 py-1">
+    <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-2 py-1">
       {values.map((value) => (
-        <span key={value} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft-surface)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--accent-strong)]">
+        <span key={value} className="inline-flex items-center gap-1 rounded-chip bg-[var(--accent-soft-surface)] px-2 py-0.5 text-[11.5px] font-semibold text-[var(--accent-strong)]">
           {format ? format(value) : value}
           <button type="button" aria-label={`Remove ${value}`} onClick={() => onChange(values.filter((item) => item !== value))}><X size={11} /></button>
         </span>
@@ -126,11 +126,11 @@ function ChannelEditor({ channel, onDone }: { channel?: Channel; onDone: (messag
   }
 
   return (
-    <div className="space-y-3 rounded-[14px] border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/40 p-4">
+    <div className="space-y-3 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/40 p-4">
       {!channel && (
         <div className="flex gap-2">
           {(Object.keys(CHANNEL_META) as ChannelType[]).map((item) => (
-            <button key={item} type="button" onClick={() => setType(item)} className={`inline-flex items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-[12.5px] font-semibold ${type === item ? "border-[var(--accent-strong)] bg-[var(--surface)] text-[var(--accent-strong)]" : "border-[var(--hairline-strong)] text-[var(--text-secondary)]"}`}>{CHANNEL_META[item].icon}{CHANNEL_META[item].label}</button>
+            <button key={item} type="button" onClick={() => setType(item)} className={`inline-flex items-center gap-1.5 rounded-control border px-3 py-1.5 text-[12.5px] font-semibold ${type === item ? "border-[var(--accent-strong)] bg-[var(--surface)] text-[var(--accent-strong)]" : "border-[var(--hairline-strong)] text-[var(--text-secondary)]"}`}>{CHANNEL_META[item].icon}{CHANNEL_META[item].label}</button>
           ))}
         </div>
       )}
@@ -179,20 +179,20 @@ function RuleEditor({ rule, channels, projects, facets, onDone }: { rule?: Rule;
   const label = "mb-1.5 block text-[11.5px] font-semibold text-[var(--text-secondary)]";
 
   return (
-    <div className="space-y-4 rounded-[14px] border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/40 p-4">
+    <div className="space-y-4 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/40 p-4">
       <input className={input} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Rule name (e.g. Release regressions)" maxLength={80} />
 
       <div>
         <span className={label}>When</span>
         <div className="flex flex-wrap gap-1.5">
           {EVENTS.map((event) => (
-            <button key={event.id} type="button" title={event.help} onClick={() => setDraft({ ...draft, events: toggle(draft.events, event.id) })} className={`rounded-full border px-3 py-1 text-[12px] font-semibold transition ${draft.events.includes(event.id) ? "border-[var(--accent-strong)] bg-[var(--accent-strong)] text-white" : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)]"}`}>{event.label}</button>
+            <button key={event.id} type="button" title={event.help} onClick={() => setDraft({ ...draft, events: toggle(draft.events, event.id) })} className={`rounded-control border px-3 py-1 text-[12px] font-semibold transition ${draft.events.includes(event.id) ? "border-[var(--accent-strong)] bg-[var(--accent-fill)] text-white" : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)]"}`}>{event.label}</button>
           ))}
         </div>
         {draft.events.includes("PASS_RATE_DROP") && (
           <label className="mt-2 flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
             Threshold
-            <input type="number" min={1} max={100} value={Math.round((draft.passRateThreshold ?? 0.8) * 100)} onChange={(event) => setDraft({ ...draft, passRateThreshold: Math.min(100, Math.max(1, Number(event.target.value))) / 100 })} className="h-8 w-20 rounded-[9px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-2 text-[12.5px]" />%
+            <input type="number" min={1} max={100} value={Math.round((draft.passRateThreshold ?? 0.8) * 100)} onChange={(event) => setDraft({ ...draft, passRateThreshold: Math.min(100, Math.max(1, Number(event.target.value))) / 100 })} className="h-8 w-20 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-2 text-[12.5px]" />%
           </label>
         )}
       </div>
@@ -206,7 +206,7 @@ function RuleEditor({ rule, channels, projects, facets, onDone }: { rule?: Rule;
           <span className={label}>Origin</span>
           <div className="flex gap-1.5">
             {(["LOCAL", "CI"] as Origin[]).map((origin) => (
-              <button key={origin} type="button" onClick={() => setFilters({ origins: toggle(draft.filters.origins, origin) })} className={`rounded-full border px-3 py-1 text-[12px] font-semibold ${draft.filters.origins.includes(origin) ? "border-[var(--accent-strong)] bg-[var(--accent-strong)] text-white" : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)]"}`}>{origin === "LOCAL" ? "Runs from Qualnexa" : "CI publications"}</button>
+              <button key={origin} type="button" onClick={() => setFilters({ origins: toggle(draft.filters.origins, origin) })} className={`rounded-chip border px-3 py-1 text-[12px] font-semibold ${draft.filters.origins.includes(origin) ? "border-[var(--accent-strong)] bg-[var(--accent-fill)] text-white" : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)]"}`}>{origin === "LOCAL" ? "Runs from Qualnexa" : "CI publications"}</button>
             ))}
             {draft.filters.origins.length === 0 && <span className="self-center text-[11.5px] text-[var(--text-quaternary)]">both</span>}
           </div>
@@ -226,7 +226,7 @@ function RuleEditor({ rule, channels, projects, facets, onDone }: { rule?: Rule;
         {channels.length === 0 ? <p className="text-[12px] text-[var(--text-tertiary)]">Add a channel first.</p> : (
           <div className="flex flex-wrap gap-1.5">
             {channels.map((channel) => (
-              <button key={channel.id} type="button" onClick={() => setDraft({ ...draft, channelIds: toggle(draft.channelIds, channel.id) })} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-semibold ${draft.channelIds.includes(channel.id) ? "border-[var(--accent-strong)] bg-[var(--accent-strong)] text-white" : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)]"}`}>{CHANNEL_META[channel.type].icon}{channel.name}</button>
+              <button key={channel.id} type="button" onClick={() => setDraft({ ...draft, channelIds: toggle(draft.channelIds, channel.id) })} className={`inline-flex items-center gap-1.5 rounded-chip border px-3 py-1 text-[12px] font-semibold ${draft.channelIds.includes(channel.id) ? "border-[var(--accent-strong)] bg-[var(--accent-fill)] text-white" : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)]"}`}>{CHANNEL_META[channel.type].icon}{channel.name}</button>
             ))}
           </div>
         )}
@@ -308,7 +308,7 @@ export function NotificationsSettings({ onOpenReport }: { onOpenReport: (executi
 
   return (
     <div className="space-y-4">
-      {notice && <div className={`flex items-center gap-2 rounded-[12px] px-3 py-2.5 text-[12.5px] ${notice.ok ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{notice.ok ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}{notice.text}</div>}
+      {notice && <div className={`flex items-center gap-2 rounded-control px-3 py-2.5 text-[12.5px] ${notice.ok ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{notice.ok ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}{notice.text}</div>}
 
       <Panel icon={<MessageSquare size={17} />} title="Channels" description="Where alerts go. Webhook URLs are stored encrypted and never shown again." actions={editingChannel ? undefined : <Button tone="primary" onClick={() => setEditingChannel("new")}><Plus size={13} />Add channel</Button>}>
         {editingChannel === "new" && <div className="mb-3"><ChannelEditor onDone={done} /></div>}
@@ -319,8 +319,8 @@ export function NotificationsSettings({ onOpenReport }: { onOpenReport: (executi
                 {channels.map((channel) => editingChannel !== "new" && editingChannel?.id === channel.id
                   ? <div key={channel.id} className="lg:col-span-2"><ChannelEditor channel={channel} onDone={done} /></div>
                   : (
-                    <div key={channel.id} className={`flex items-center gap-3 rounded-[14px] border border-[var(--hairline)] p-3 ${channel.enabled ? "" : "opacity-55"}`}>
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[var(--fill-tertiary)] text-[var(--text-secondary)]">{CHANNEL_META[channel.type].icon}</span>
+                    <div key={channel.id} className={`flex items-center gap-3 rounded-control border border-[var(--hairline)] p-3 ${channel.enabled ? "" : "opacity-55"}`}>
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-[var(--fill-tertiary)] text-[var(--text-secondary)]">{CHANNEL_META[channel.type].icon}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-semibold">{channel.name}</span>
                         <span className="block truncate font-mono text-[11px] text-[var(--text-tertiary)]">{CHANNEL_META[channel.type].label} · {channel.type === "EMAIL" ? channel.recipients?.join(", ") : channel.hint}</span>
@@ -347,11 +347,11 @@ export function NotificationsSettings({ onOpenReport }: { onOpenReport: (executi
             {rules.map((rule) => editingRule !== "new" && editingRule?.id === rule.id
               ? <li key={rule.id}><RuleEditor rule={rule} channels={channels ?? []} projects={projects} facets={facets} onDone={done} /></li>
               : (
-                <li key={rule.id} className={`flex flex-wrap items-center gap-3 rounded-[14px] border border-[var(--hairline)] p-3 ${rule.enabled ? "" : "opacity-55"}`}>
+                <li key={rule.id} className={`flex flex-wrap items-center gap-3 rounded-control border border-[var(--hairline)] p-3 ${rule.enabled ? "" : "opacity-55"}`}>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-[13px] font-semibold">{rule.name}{rule.includeAi && <Sparkles size={12} className="text-[var(--accent-strong)]" />}</span>
                     <span className="mt-1 flex flex-wrap gap-1">
-                      {rule.events.map((event) => <span key={event} className="rounded-full bg-[var(--fill-tertiary)] px-2 py-px text-[10.5px] font-semibold text-[var(--text-secondary)]">{EVENTS.find((item) => item.id === event)?.label}{event === "PASS_RATE_DROP" && rule.passRateThreshold ? ` < ${Math.round(rule.passRateThreshold * 100)}%` : ""}</span>)}
+                      {rule.events.map((event) => <span key={event} className="rounded-chip bg-[var(--fill-tertiary)] px-2 py-px text-[10.5px] font-semibold text-[var(--text-secondary)]">{EVENTS.find((item) => item.id === event)?.label}{event === "PASS_RATE_DROP" && rule.passRateThreshold ? ` < ${Math.round(rule.passRateThreshold * 100)}%` : ""}</span>)}
                     </span>
                     <span className="mt-1 block text-[11.5px] text-[var(--text-tertiary)]">
                       {[
@@ -372,7 +372,7 @@ export function NotificationsSettings({ onOpenReport }: { onOpenReport: (executi
       </Panel>
 
       <Panel icon={<Send size={17} />} title="Recent deliveries" description="Every alert, AI follow-up and test, with the provider's answer when it failed." actions={
-        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as Delivery["status"] | "")} className="h-9 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px]">
+        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as Delivery["status"] | "")} className="h-9 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px]">
           <option value="">All</option><option value="SENT">Sent</option><option value="FAILED">Failed</option><option value="SUPPRESSED">Suppressed</option><option value="SKIPPED">Skipped</option>
         </select>
       }>
@@ -380,14 +380,14 @@ export function NotificationsSettings({ onOpenReport }: { onOpenReport: (executi
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-[12.5px]">
               <thead>
-                <tr className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--text-quaternary)]">
+                <tr className="text-[10.5px] text-[var(--text-quaternary)]">
                   <th className="pb-2 font-semibold">When</th><th className="pb-2 font-semibold">Status</th><th className="pb-2 font-semibold">Alert</th><th className="pb-2 font-semibold">Channel</th><th className="pb-2 font-semibold">Rule</th><th />
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--hairline)]">
                 {deliveries.map((delivery) => (
                   <tr key={delivery.id} className="align-top">
-                    <td className="py-2 pr-3 text-[var(--text-tertiary)]" title={new Date(delivery.createdAt).toLocaleString()}>{relativeTime(delivery.createdAt)}</td>
+                    <td className="py-2 pr-3 text-[var(--text-tertiary)]" title={new Date(delivery.createdAt).toLocaleString("en-US")}>{relativeTime(delivery.createdAt)}</td>
                     <td className="py-2 pr-3"><StatusChip tone={STATUS_TONE[delivery.status]}>{delivery.status.toLowerCase()}{delivery.attempts > 1 ? ` · ${delivery.attempts} tries` : ""}</StatusChip></td>
                     <td className="py-2 pr-3">
                       <span className="block font-semibold">{delivery.kind === "AI_FOLLOW_UP" ? "AI follow-up · " : delivery.kind === "TEST" ? "Test · " : ""}{delivery.summary}</span>

@@ -1,4 +1,8 @@
 import {
+  isHosted,
+} from "../../config/hosted.js";
+
+import {
   readFile,
 } from "node:fs/promises";
 
@@ -193,6 +197,9 @@ export async function readTestSource(
   projectRoot: string,
   test: { path: string; line?: number | undefined },
 ): Promise<TestSource> {
+
+  // Whoever asks (a route, an AI agent): a published Qualnexa reads no projects.
+  if (isHosted()) throw new Error("A published Qualnexa does not read project files.");
 
   const root = resolve(projectRoot);
   const file = resolve(root, test.path);

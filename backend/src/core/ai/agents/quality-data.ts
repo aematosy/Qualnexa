@@ -63,14 +63,14 @@ export interface TestHistoryEntry {
 }
 
 /** Outcomes of one test across the project's recent executions (90 days), newest first. */
-export function testHistory(
+export async function testHistory(
   projectId: string,
   test: Pick<ExecutionTestResult, "catalogTestId" | "suite" | "name">,
   limit = LIMITS.history,
   excludeExecutionId?: string,
-): TestHistoryEntry[] {
+): Promise<TestHistoryEntry[]> {
   const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
-  return buildTestHistory(listProjectExecutionsSince(projectId, since), testKeyOf(test)).entries
+  return buildTestHistory(await listProjectExecutionsSince(projectId, since), testKeyOf(test)).entries
     .filter((entry) => entry.executionId !== excludeExecutionId)
     .slice(0, limit)
     .map((entry) => ({
@@ -85,8 +85,8 @@ export function testHistory(
 }
 
 /** Last log lines of an execution, redacted and shortened. */
-export function logTail(executionId: string, lines = LIMITS.logLines): string[] {
-  return readLastLogEntries(executionId, lines).map((entry) =>
+export async function logTail(executionId: string, lines = LIMITS.logLines): Promise<string[]> {
+  return (await readLastLogEntries(executionId, lines)).map((entry) =>
     `${entry.stream === "system" ? "[qualnexa] " : entry.stream === "stderr" ? "[stderr] " : ""}${prepareText(entry.text, LIMITS.logLineLength)}`,
   );
 }
@@ -139,7 +139,7 @@ export interface ExecutionContext {
 
 /** Everything the triage agent needs about one execution. */
 export async function executionContext(job: ExecutionJob): Promise<ExecutionContext> {
-  const project = getProject(job.projectId);
+  const project = await getProject(job.projectId);
   const projectTests = project?.testCatalog.containers.flatMap((container) => container.tests) ?? [];
   const failures = job.result?.failures ?? [];
 
@@ -183,16 +183,16 @@ export async function executionContext(job: ExecutionJob): Promise<ExecutionCont
         message: prepareText(failure.message, LIMITS.message),
         stacktrace: failure.stacktrace ? prepareText(failure.stacktrace, LIMITS.stacktrace) : undefined,
         source: await sourceOf(project?.source.location, test?.catalogTestId, projectTests),
-        history: testHistory(job.projectId, identity, LIMITS.history, job.id),
+        history: await testHistory(job.projectId, identity, LIMITS.history, job.id),
       };
     })),
     omittedFailures: Math.max(0, groups.size - selected.length),
-    logTail: logTail(job.id),
+    logTail: await logTail(job.id),
   };
 }
 
-export function requireExecution(executionId: string): ExecutionJob {
-  const job = getExecutionJob(executionId);
+export async function requireExecution(executionId: string): Promise<ExecutionJob> {
+  const job = await getExecutionJob(executionId);
 
   if (!job) {
     throw new Error(`Execution not found: ${executionId}`);
@@ -203,7 +203,7 @@ export function requireExecution(executionId: string): ExecutionJob {
 
 /** Source of a catalog test of a project (redacted), for the assistant. */
 export async function catalogTestSource(projectId: string, testId: string): Promise<string> {
-  const project = getProject(projectId);
+  const project = await getProject(projectId);
 
   if (!project) {
     throw new Error(`Project not found: ${projectId}`);

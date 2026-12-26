@@ -8,6 +8,7 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import cookie from "@fastify/cookie";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -23,6 +24,25 @@ import {
   installAuthGuard,
   redactUrl,
 } from "./api/auth-guard.js";
+
+import {
+  clientIp,
+  installHostedGuard,
+} from "./api/hosted-guard.js";
+
+import {
+  webRoutes,
+} from "./api/web-routes.js";
+
+import {
+  applyHostedDefaults,
+  hostedProblems,
+  isHosted,
+} from "./config/hosted.js";
+
+import {
+  dailyBackup,
+} from "./core/storage/backup.js";
 
 import {
   authRoutes,
@@ -237,9 +257,39 @@ import {
   dataDirectory,
 } from "./config/data-dir.js";
 import {
+  databaseTarget,
+} from "./config/database-target.js";
+import {
+  closeDatabase,
+  DatabaseUnavailableError,
   openDatabase,
 } from "./infrastructure/persistence/database.js";
 import {
+  countUsers,
+} from "./core/accounts/account-store.js";
+import {
+  storageTarget,
+} from "./config/storage-target.js";
+import {
+  configureRemoteStore,
+} from "./core/storage/execution-files.js";
+import {
+  storeFinishedExecution,
+  SWEEP_INTERVAL_MS,
+  sweepStorage,
+} from "./core/storage/storage-keeper.js";
+import {
+  StorageRejectedError,
+  StorageUnavailableError,
+} from "./infrastructure/storage/file-store.js";
+import {
+  S3FileStore,
+} from "./infrastructure/storage/s3-file-store.js";
+import {
+  flushAllLogs,
+} from "./core/execution/execution-log-store.js";
+import {
+  pendingExecutionWrites,
   recoverInterruptedExecutions,
 } from "./core/execution/execution-store.js";
 
@@ -250,6 +300,20 @@ import {
 import {
   settingsRoutes,
 } from "./api/settings-routes.js";
+
+// Published on the internet: with something missing it is better not to start.
+const hosted = isHosted();
+
+if (hosted) {
+  applyHostedDefaults();
+
+  const problems = hostedProblems();
+
+  if (problems.length > 0) {
+    console.error(`Qualnexa cannot be published yet:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+    process.exit(1);
+  }
+}
 
 // Server configuration
 const port = Number(process.env.PORT ?? 8080);
@@ -264,7 +328,7 @@ const app =
           method: request.method,
           url: redactUrl(request.url),
           host: request.host,
-          remoteAddress: request.ip,
+          remoteAddress: clientIp(request),
         }),
       },
     },
@@ -272,41 +336,72 @@ const app =
 
 // Persistence must be ready before any route can read or write data, and
 // executions interrupted by a previous stop must not stay RUNNING forever.
-const databasePath =
-  join(
-    dataDirectory(),
-    "qualnexa.db",
-  );
-
 try {
-  openDatabase(
-    databasePath,
+  const target =
+    databaseTarget();
+
+  await openDatabase(
+    target,
   );
 
   const recovered =
-    recoverInterruptedExecutions();
+    await recoverInterruptedExecutions();
 
   const recoveredAiWork =
-    recoverInterruptedAiWork();
+    await recoverInterruptedAiWork();
 
   app.log.info(
     {
-      databasePath,
+      database: "url" in target ? "server" : "embedded",
       recoveredExecutions: recovered,
       recoveredAiWork,
     },
     "persistence ready",
   );
+
+  if (existsSync(join(dataDirectory(), "qualnexa.db")) && await countUsers() === 0) {
+    app.log.warn(
+      "there is a qualnexa.db from an earlier version: stop the backend and run `npm --prefix backend run import:sqlite` to bring its accounts and projects",
+    );
+  }
 } catch (error) {
   app.log.error(
     {
-      databasePath,
-      err: error,
+      err: error instanceof DatabaseUnavailableError ? error.cause : error,
     },
-    "unable to open the Qualnexa database; set QUALNEXA_DATA_DIR to a writable directory",
+    "unable to open the Qualnexa database; check DATABASE_URL, or QUALNEXA_DATA_DIR when it is not set",
   );
 
   process.exit(1);
+}
+
+// Reports, evidence and archived logs: an S3-compatible service when it is
+// configured, the data directory otherwise.
+try {
+  const target =
+    storageTarget();
+
+  if (target) {
+    const store =
+      new S3FileStore(target);
+
+    configureRemoteStore(store);
+    await store.check();
+  }
+
+  app.log.info({ files: target ? "s3" : "data directory" }, "file storage ready");
+} catch (error) {
+  if (error instanceof StorageUnavailableError && !(error instanceof StorageRejectedError)) {
+    // It may come back: files wait on this machine meanwhile.
+    app.log.warn({ reason: error.reason }, "the file storage does not answer; new files wait in the data directory");
+  } else {
+    app.log.error(
+      { reason: error instanceof StorageRejectedError ? error.reason : error instanceof Error ? error.message : "unknown" },
+      "the file storage cannot be used; check the QUALNEXA_S3_* variables",
+    );
+
+    process.exit(1);
+  }
 }
 
 // The master key for secrets saved from Settings (created on first start).
@@ -315,13 +410,15 @@ secretKey();
 const accountService =
   new AccountService();
 
+// First, so that every answer carries its security headers.
+if (hosted) await webRoutes(app);
+
 await app.register(
   cors,
   {
     // Only the Qualnexa frontend may call the API with credentials.
-    origin: (origin, callback) => {
-      callback(null, !origin || allowedOrigins(accountService.config()).includes(origin));
-    },
+    origin: async (origin: string | undefined) =>
+      !origin || allowedOrigins(await accountService.config()).includes(origin),
     credentials: true,
   },
 );
@@ -335,6 +432,10 @@ installAuthGuard(
   app,
   accountService,
 );
+
+if (hosted) {
+  installHostedGuard(app);
+}
 
 await app.register(
   multipart,
@@ -450,13 +551,15 @@ app.get(
     status:
       "UP",
 
-    runtime: {
-      type:
-        "NODE",
+    ...(hosted ? {} : {
+      runtime: {
+        type:
+          "NODE",
 
-      version:
-        process.version,
-    },
+        version:
+          process.version,
+      },
+    }),
   }),
 );
 
@@ -524,6 +627,8 @@ onExecutionFinished(
   (job) => notificationService.handleExecutionFinished(job).then(() => undefined),
 );
 
+onExecutionFinished(storeFinishedExecution);
+
 await notificationRoutes(
   app,
   notificationService,
@@ -551,3 +656,38 @@ try {
   app.log.error(error);
   process.exit(1);
 }
+
+/** Retries what is pending, archives earlier logs and applies the retention. */
+async function sweep(): Promise<void> {
+  const problem = await sweepStorage();
+  if (problem) app.log.warn({ reason: problem.reason }, "some files or logs could not be stored; trying again later");
+
+  if (hosted) {
+    const backup = await dailyBackup();
+    if (backup.problem) app.log.warn({ reason: backup.problem }, "the daily backup could not be stored; trying again later");
+  }
+}
+
+void sweep();
+setInterval(() => void sweep(), SWEEP_INTERVAL_MS).unref();
+
+const STOP_TIMEOUT_MS = 5_000;
+let stopping = false;
+
+/** Stores what is only in memory and closes the database before leaving. */
+async function stop(): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+
+  const limit = new Promise<void>((resolve) => {
+    setTimeout(resolve, STOP_TIMEOUT_MS).unref();
+  });
+
+  await Promise.race([app.close().catch(() => undefined), limit]);
+  await Promise.race([flushAllLogs().then(pendingExecutionWrites), limit]);
+  await Promise.race([closeDatabase().catch(() => undefined), limit]);
+  process.exit(0);
+}
+
+process.once("SIGINT", () => void stop());
+process.once("SIGTERM", () => void stop());

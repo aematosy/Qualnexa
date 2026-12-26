@@ -8,7 +8,7 @@ Comparar la calidad entre entornos y entre ramas para encontrar qué falla solo 
 
 ### Requirement: Vista general por entorno o rama
 
-El sistema SHALL mostrar, para la dimensión elegida (entorno o rama), el proyecto (o todos) y el periodo (7, 14, 30 o 60 días), una fila por cada valor visto en las ejecuciones terminadas del periodo, con ejecuciones, pass rate, duración media, último estado, fecha de la última ejecución y pass rate diario, calculados con las reglas del Dashboard (las canceladas no cuentan).
+El sistema SHALL mostrar, para la dimensión elegida (entorno o rama), el proyecto (o todos) y el periodo (7, 14, 30 o 60 días), una fila por cada valor visto en las ejecuciones terminadas del periodo, con ejecuciones, pass rate, duración media, último estado, fecha de la última ejecución y pass rate diario, calculados con las reglas del Dashboard (las canceladas y las `NO_RESULTS` no cuentan).
 
 #### Scenario: Entornos de un proyecto
 

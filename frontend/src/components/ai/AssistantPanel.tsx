@@ -33,11 +33,11 @@ import {
 } from "./ai-ui";
 
 const SUGGESTIONS = [
-  "¿Qué falló hoy y por qué?",
-  "¿Qué proyecto está más inestable esta semana?",
-  "Resume la calidad de los últimos 7 días",
-  "¿Qué tests fallan más y desde cuándo?",
-  "Compara Karate y Playwright en pass rate",
+  "What failed today, and why?",
+  "Which project was least stable this week?",
+  "Summarize quality over the last 7 days",
+  "Which tests fail most, and since when?",
+  "Compare the pass rate of Karate and Playwright",
 ];
 
 const TOOL_LABEL: Record<string, string> = {
@@ -60,13 +60,13 @@ function StepTrace({ steps, live }: { steps: AgentStep[]; live: boolean }) {
   }
 
   return (
-    <div className="rounded-[12px] border border-[var(--hairline)] bg-[var(--fill-quinary)]">
+    <div className="rounded-control border border-[var(--hairline)] bg-[var(--fill-quinary)]">
       <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11.5px] text-[var(--text-tertiary)]">
         <Wrench size={12} />
         {live ? "Using tools" : "Used"} {steps.length} tool{steps.length === 1 ? "" : "s"}
         <span className="flex min-w-0 flex-1 flex-wrap gap-1">
           {steps.slice(-4).map((step, index) => (
-            <span key={index} className={`rounded-full px-1.5 py-px font-mono text-[10px] ${step.ok ? "bg-[var(--fill-tertiary)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{step.tool}</span>
+            <span key={index} className={`rounded-chip px-1.5 py-px font-mono text-[10px] ${step.ok ? "bg-[var(--fill-tertiary)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{step.tool}</span>
           ))}
         </span>
         <ChevronRight size={13} className={`transition ${open ? "rotate-90" : ""}`} />
@@ -94,7 +94,7 @@ function Turn({ turn }: { turn: AiTurn }) {
   return (
     <div className="space-y-3">
       <div className="flex justify-end gap-2.5">
-        <div className="max-w-[80%] rounded-[18px] rounded-tr-[6px] bg-[var(--accent-strong)] px-4 py-2.5 text-[13px] leading-6 text-white">{turn.question}</div>
+        <div className="max-w-[80%] rounded-panel rounded-tr-chip bg-[var(--accent-fill)] px-4 py-2.5 text-[13px] leading-6 text-white">{turn.question}</div>
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"><User size={15} /></span>
       </div>
 
@@ -106,10 +106,10 @@ function Turn({ turn }: { turn: AiTurn }) {
             <Thinking label={turn.steps.length > 0 ? `${TOOL_LABEL[turn.steps.at(-1)?.tool ?? ""] ?? "Working"}… analyzing` : "Looking up your results…"} since={turn.startedAt} />
           )}
           {turn.status === "FAILED" && (
-            <div className="flex items-center gap-2 rounded-[14px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{turn.error}</div>
+            <div className="flex items-center gap-2 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{turn.error}</div>
           )}
           {turn.status === "COMPLETED" && turn.answer && (
-            <div className="rounded-[18px] rounded-tl-[6px] border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
+            <div className="rounded-panel rounded-tl-chip border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
               <Markdown text={turn.answer} />
               <div className="mt-2 text-[10.5px] text-[var(--text-quaternary)]">{turn.model} · {formatTokens(turn.usage)}</div>
             </div>
@@ -177,15 +177,15 @@ export function AssistantPanel({ status }: { status: AiStatus }) {
 
   return (
     <div className="grid gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="glass-panel max-h-[720px] overflow-y-auto rounded-[20px] border border-[var(--hairline)] p-2">
-        <button type="button" onClick={() => { setConversation(null); setError(null); }} className="mb-2 flex w-full items-center gap-2 rounded-[12px] px-3 py-2 text-[12.5px] font-semibold text-[var(--accent-strong)] transition hover:bg-[var(--accent-soft-surface)]">
+      <aside className="panel max-h-[720px] overflow-y-auto rounded-panel border border-[var(--hairline)] p-2">
+        <button type="button" onClick={() => { setConversation(null); setError(null); }} className="mb-2 flex w-full items-center gap-2 rounded-control px-3 py-2 text-[12.5px] font-semibold text-[var(--accent-strong)] transition hover:bg-[var(--accent-soft-surface)]">
           <MessageSquarePlus size={15} />
           New conversation
         </button>
         <ul className="space-y-0.5">
           {conversations.map((item) => (
             <li key={item.id}>
-              <button type="button" onClick={() => void loadConversation(item.id)} className={`w-full truncate rounded-[12px] px-3 py-2 text-left text-[12px] transition ${conversation?.id === item.id ? "bg-[var(--fill-tertiary)] font-semibold" : "text-[var(--text-secondary)] hover:bg-[var(--fill-quaternary)]"}`} title={item.title}>
+              <button type="button" onClick={() => void loadConversation(item.id)} className={`w-full truncate rounded-control px-3 py-2 text-left text-[12px] transition ${conversation?.id === item.id ? "bg-[var(--fill-tertiary)] font-semibold" : "text-[var(--text-secondary)] hover:bg-[var(--fill-quaternary)]"}`} title={item.title}>
                 {item.title}
               </button>
             </li>
@@ -194,16 +194,16 @@ export function AssistantPanel({ status }: { status: AiStatus }) {
         </ul>
       </aside>
 
-      <section className="glass-panel flex min-h-[620px] min-w-0 flex-col rounded-[22px] border border-[var(--hairline)]">
+      <section className="panel flex min-h-[620px] min-w-0 flex-col rounded-panel border border-[var(--hairline)]">
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
           {!conversation && (
             <div className="mx-auto max-w-xl py-10 text-center">
-              <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[16px] bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]"><Bot size={22} /></span>
-              <h3 className="text-[18px] font-semibold tracking-tight">Ask Qualnexa</h3>
+              <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-control bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]"><Bot size={22} /></span>
+              <h3 className="text-[15px] font-semibold tracking-tight">Ask Qualnexa</h3>
               <p className="mt-1.5 text-[12.5px] leading-6 text-[var(--text-tertiary)]">An agent that looks up your real executions, failures, test history, source code and logs with read-only tools, and explains what it finds.</p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((suggestion) => (
-                  <button key={suggestion} type="button" disabled={!status.ready} onClick={() => void send(suggestion)} className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)] transition hover:border-[var(--accent-soft-border)] hover:text-[var(--accent-strong)] disabled:opacity-40">
+                  <button key={suggestion} type="button" disabled={!status.ready} onClick={() => void send(suggestion)} className="rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)] transition hover:border-[var(--accent-soft-border)] hover:text-[var(--accent-strong)] disabled:opacity-40">
                     {suggestion}
                   </button>
                 ))}
@@ -229,9 +229,9 @@ export function AssistantPanel({ status }: { status: AiStatus }) {
               rows={2}
               disabled={!status.ready}
               placeholder={status.ready ? "Ask about failures, flaky tests, projects, trends… (Enter to send)" : "Configure an AI provider to ask questions"}
-              className="min-h-[44px] flex-1 resize-none rounded-[14px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] outline-none transition focus:border-[var(--accent-strong)] disabled:opacity-50"
+              className="min-h-[44px] flex-1 resize-none rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3.5 py-2 text-[13px] outline-none transition focus:border-[var(--accent-strong)] disabled:opacity-50"
             />
-            <button type="submit" disabled={!status.ready || running || !draft.trim()} aria-label="Send" className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[var(--accent-strong)] text-white transition hover:bg-[var(--accent-strong-hover)] disabled:opacity-40">
+            <button type="submit" disabled={!status.ready || running || !draft.trim()} aria-label="Send" className="flex h-11 w-11 items-center justify-center rounded-control bg-[var(--accent-fill)] text-white transition hover:bg-[var(--accent-fill-hover)] disabled:opacity-40">
               <Send size={16} />
             </button>
           </form>

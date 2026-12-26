@@ -2,7 +2,7 @@ import {
   PROVIDER_IDS,
 } from "../ai/provider-catalog.js";
 
-export type SettingSection = "ai" | "email" | "auth" | "access";
+export type SettingSection = "ai" | "email" | "auth" | "access" | "storage";
 export type SettingType = "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender";
 
 export interface SettingDefinition {
@@ -51,6 +51,8 @@ export const SETTINGS: SettingDefinition[] = [
   { key: "QUALNEXA_ALLOWED_DOMAINS", section: "access", type: "domains", label: "Allowed email domains", placeholder: "company.com, partner.io", help: "Anyone with a verified email of these domains can join as member." },
   { key: "QUALNEXA_OPEN_SIGNUP", section: "access", type: "bool", label: "Open sign-up", help: "Anyone can create an account. Keep it off for private instances." },
   { key: "QUALNEXA_SESSION_DAYS", section: "access", type: "int", label: "Session length (days)", min: 1, max: 90 },
+  { key: "QUALNEXA_FILES_RETENTION_DAYS", section: "storage", type: "int", label: "Keep reports and evidence (days)", placeholder: "Forever", min: 1, max: 3650, help: "Older files are deleted for good; the run and its results stay." },
+  { key: "QUALNEXA_LOGS_RETENTION_DAYS", section: "storage", type: "int", label: "Keep logs (days)", placeholder: "Forever", min: 1, max: 3650, help: "Older logs are deleted for good; the run and its results stay." },
 ];
 
 export const SETTING_BY_KEY = new Map(SETTINGS.map((definition) => [definition.key, definition]));

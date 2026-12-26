@@ -49,10 +49,25 @@ El sistema SHALL aceptar en `POST /api/ingest/v1/executions`, autenticado con un
 - **WHEN** se publica el reporte del reporter JSON de Playwright con 6 tests: 4 esperados, 1 inesperado y 1 flaky
 - **THEN** la Execution tiene 6 tests, 1 fallido y 1 flaky, y los tests quedan enlazados con el catálogo por archivo y línea cuando el proyecto lo tiene
 
+#### Scenario: Reportes ilegibles
+
+- **WHEN** no se puede leer ningún reporte en los archivos publicados
+- **THEN** la Execution termina en `ERROR` explicando que no se encontraron resultados
+
 #### Scenario: Reportes sin tests
 
-- **WHEN** los archivos publicados no contienen ningún test legible
-- **THEN** la Execution termina en `ERROR` explicando que no se encontraron resultados
+- **WHEN** los archivos publicados son reportes válidos que no listan ningún test
+- **THEN** la Execution termina en `NO_RESULTS` explicando que los reportes no contienen tests
+
+#### Scenario: Todos los tests omitidos
+
+- **WHEN** todos los tests de los reportes publicados están omitidos
+- **THEN** la Execution termina en `NO_RESULTS`
+
+#### Scenario: Un XML dañado entre los publicados
+
+- **WHEN** se publica un JUnit en verde y otro cortado
+- **THEN** la Execution termina en `ERROR` y nombra el archivo dañado en su mensaje y en su log
 
 ### Requirement: Idempotencia de la publicación
 
@@ -89,3 +104,12 @@ Los archivos JSON publicados SHALL reconocerse por su contenido (Allure, Cucumbe
 
 - **WHEN** junto a un JUnit válido se publica un `package.json`
 - **THEN** la Execution usa el JUnit y su log indica que `package.json` se ignoró por no tener un formato reconocido
+
+### Requirement: Publicaciones con límite y reintento
+
+En modo nube, el sistema SHALL limitar las publicaciones de cada proyecto por minuto y responder 429 con `Retry-After` al superarlo. El script de publicación SHALL reintentar cuando el servidor no responde, está despertando o pide esperar, sin crear ejecuciones duplicadas.
+
+#### Scenario: Servidor dormido
+
+- **WHEN** el CI publica mientras el servidor despierta
+- **THEN** el script reintenta y la ejecución aparece una sola vez

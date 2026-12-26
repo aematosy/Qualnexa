@@ -14,7 +14,7 @@ import {
 } from "../../test-support/temp-database.js";
 
 import {
-  getDatabase,
+  all,
 } from "../../infrastructure/persistence/database.js";
 
 import {
@@ -33,20 +33,20 @@ import {
   SettingValidationError,
 } from "./settings-catalog.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
-afterEach(() => {
-  current?.dispose();
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
+afterEach(async () => {
+  await current?.dispose();
   current = undefined;
 });
 
 const SECRET = "sk-test-0123456789abcdefa1b2";
 
-test("secrets are encrypted at rest and only their last 4 characters are visible", () => {
-  current = useTempDatabase();
+test("secrets are encrypted at rest and only their last 4 characters are visible", async () => {
+  current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
 
-  const views = updateSettings({ OPENAI_API_KEY: SECRET, QUALNEXA_AI_PROVIDER: "OpenAI", QUALNEXA_AI_MODEL: "gpt-test" }, "admin@example.com", {});
-  const stored = JSON.stringify(getDatabase().prepare("SELECT * FROM settings").all());
+  const views = await updateSettings({ OPENAI_API_KEY: SECRET, QUALNEXA_AI_PROVIDER: "OpenAI", QUALNEXA_AI_MODEL: "gpt-test" }, "admin@example.com", {});
+  const stored = JSON.stringify(await all("SELECT * FROM settings"));
 
   assert.ok(!stored.includes(SECRET), "the secret is never stored in clear");
   assert.ok(!JSON.stringify(views).includes(SECRET), "the secret is never returned");
@@ -58,31 +58,31 @@ test("secrets are encrypted at rest and only their last 4 characters are visible
   assert.equal(key?.updatedBy, "admin@example.com");
   assert.equal(views.find((view) => view.key === "QUALNEXA_AI_PROVIDER")?.value, "openai", "enums are normalised");
 
-  const env = effectiveEnv({});
+  const env = await effectiveEnv({});
   assert.equal(env.OPENAI_API_KEY, SECRET, "services read the decrypted value");
   assert.equal(env.QUALNEXA_AI_MODEL, "gpt-test");
 
-  updateSettings({ OPENAI_API_KEY: null }, "admin@example.com", {});
-  assert.equal(effectiveEnv({}).OPENAI_API_KEY, undefined, "null clears a setting");
+  await updateSettings({ OPENAI_API_KEY: null }, "admin@example.com", {});
+  assert.equal((await effectiveEnv({})).OPENAI_API_KEY, undefined, "null clears a setting");
 });
 
-test("environment variables win over saved settings and lock them", () => {
-  current = useTempDatabase();
+test("environment variables win over saved settings and lock them", async () => {
+  current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
-  updateSettings({ QUALNEXA_AI_MODEL: "from-ui" }, "admin", {});
+  await updateSettings({ QUALNEXA_AI_MODEL: "from-ui" }, "admin", {});
 
   const env = { QUALNEXA_AI_MODEL: "from-env" };
-  assert.equal(effectiveEnv(env).QUALNEXA_AI_MODEL, "from-env");
+  assert.equal((await effectiveEnv(env)).QUALNEXA_AI_MODEL, "from-env");
 
-  const view = describeSettings(env).find((item) => item.key === "QUALNEXA_AI_MODEL");
+  const view = (await describeSettings(env)).find((item) => item.key === "QUALNEXA_AI_MODEL");
   assert.equal(view?.source, "environment");
   assert.equal(view?.locked, true);
 
-  assert.throws(() => updateSettings({ QUALNEXA_AI_MODEL: "x" }, "admin", env), SettingValidationError);
+  await assert.rejects(() => updateSettings({ QUALNEXA_AI_MODEL: "x" }, "admin", env), SettingValidationError);
 });
 
-test("invalid values and unknown keys are rejected without writing anything", () => {
-  current = useTempDatabase();
+test("invalid values and unknown keys are rejected without writing anything", async () => {
+  current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
 
   for (const changes of [
@@ -94,24 +94,24 @@ test("invalid values and unknown keys are rejected without writing anything", ()
     { QUALNEXA_OPEN_SIGNUP: "yes" },
     { QUALNEXA_PUBLIC_URL: "http://x" },
   ]) {
-    assert.throws(() => updateSettings({ QUALNEXA_AI_MODEL: "ok", ...changes }, "admin", {}), SettingValidationError, JSON.stringify(changes));
+    await assert.rejects(() => updateSettings({ QUALNEXA_AI_MODEL: "ok", ...changes }, "admin", {}), SettingValidationError, JSON.stringify(changes));
   }
 
-  assert.equal(getDatabase().prepare("SELECT COUNT(*) AS total FROM settings").get()?.total, 0);
+  assert.equal((await all("SELECT * FROM settings")).length, 0);
 
-  const views = updateSettings({ QUALNEXA_ALLOWED_DOMAINS: "Company.com, @partner.io", QUALNEXA_OPEN_SIGNUP: true, QUALNEXA_SESSION_DAYS: "30" }, "admin", {});
+  const views = await updateSettings({ QUALNEXA_ALLOWED_DOMAINS: "Company.com, @partner.io", QUALNEXA_OPEN_SIGNUP: true, QUALNEXA_SESSION_DAYS: "30" }, "admin", {});
   assert.equal(views.find((view) => view.key === "QUALNEXA_ALLOWED_DOMAINS")?.value, "company.com,partner.io");
   assert.equal(views.find((view) => view.key === "QUALNEXA_OPEN_SIGNUP")?.value, "true");
 });
 
-test("a secret sealed with another master key is reported as unreadable, not used", () => {
-  current = useTempDatabase();
+test("a secret sealed with another master key is reported as unreadable, not used", async () => {
+  current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
-  updateSettings({ RESEND_API_KEY: "re_0123456789abcdef" }, "admin", {});
+  await updateSettings({ RESEND_API_KEY: "re_0123456789abcdef" }, "admin", {});
 
   configureSecretKey(randomBytes(32));
-  assert.equal(effectiveEnv({}).RESEND_API_KEY, undefined);
-  const view = describeSettings({}).find((item) => item.key === "RESEND_API_KEY");
+  assert.equal((await effectiveEnv({})).RESEND_API_KEY, undefined);
+  const view = (await describeSettings({})).find((item) => item.key === "RESEND_API_KEY");
   assert.equal(view?.unreadable, true);
   assert.equal(view?.set, false);
 });

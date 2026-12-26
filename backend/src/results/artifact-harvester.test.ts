@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -22,6 +23,7 @@ import {
 import {
   harvestArtifacts,
   reportZipName,
+  snapshotArtifacts,
 } from "./artifact-harvester.js";
 
 test("report bundles are named after the project and the start time", () => {
@@ -53,6 +55,37 @@ test("Serenity's report comes from the execution's reports directory, not old pr
     });
 
     assert.deepEqual(artifacts.map((artifact) => artifact.name), ["serenity-screenplay_061226_1429.zip"]);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("a report keeps its unchanged styles, and coverage its unchanged pages", async () => {
+  const base = mkdtempSync(join(tmpdir(), "qualnexa-harvest-"));
+
+  try {
+    for (const [file, content] of [["cucumber-reports/old.html", "old"], ["cucumber-reports/style.css", "css"]] as const) {
+      mkdirSync(join(base, "target", "cucumber-reports"), { recursive: true });
+      writeFileSync(join(base, "target", file), content);
+    }
+    mkdirSync(join(base, "htmlcov"));
+    writeFileSync(join(base, "htmlcov", "index.html"), "old");
+    writeFileSync(join(base, "htmlcov", "module.html"), "unchanged");
+
+    const frameworks = ["cucumber", "pytest"];
+    const baseline = await snapshotArtifacts(base, frameworks, "MAVEN");
+    const collect = async (to: string) =>
+      (await harvestArtifacts(base, join(base, to), frameworks, "MAVEN", { baseline })).map((artifact) => artifact.relativePath).sort();
+
+    assert.deepEqual(await collect("nothing"), []);
+
+    writeFileSync(join(base, "target", "cucumber-reports", "new.html"), "new");
+    assert.deepEqual(await collect("one"), ["target/cucumber-reports/new.html", "target/cucumber-reports/style.css"]);
+
+    rmSync(join(base, "target"), { recursive: true });
+    writeFileSync(join(base, "htmlcov", "index.html"), "new");
+    await harvestArtifacts(base, join(base, "two"), frameworks, "MAVEN", { baseline });
+    assert.ok(existsSync(join(base, "two", "htmlcov", "module.html")));
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

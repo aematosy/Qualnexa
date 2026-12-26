@@ -64,6 +64,8 @@ fi
 branch="${QUALNEXA_BRANCH:-$branch}"
 commit="${QUALNEXA_COMMIT:-$commit}"
 external_id="${QUALNEXA_EXTERNAL_ID:-$external_id}"
+# Identifies this publication, so that trying again never records it twice.
+[[ -z "$external_id" ]] && external_id="run-$(date +%s)-$$-${RANDOM}${RANDOM}"
 
 patterns=("$@")
 [[ ${#patterns[@]} -eq 0 ]] && patterns=("**/TEST-*.xml" "**/junit*.xml" "allure-results/*-result.json" "**/cucumber*.json" "**/playwright-report*.json" "test-results/results.json")
@@ -99,14 +101,30 @@ for file in "${files[@]}"; do args+=(-F "file=@${file}"); done
 
 log "Publishing ${#files[@]} result file(s) from ${provider}${branch:+ (${branch}${commit:+ @ ${commit:0:7}})}..."
 
-# The token goes through a header file descriptor so it never appears in the process list.
-response="$(curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$QUALNEXA_TOKEN") -w $'\n%{http_code}')" || {
+# A server that was asleep needs about a minute to start, so the waits add up to more than that.
+read -r -a waits <<<"${QUALNEXA_RETRY_WAITS:-5 15 30 60 60}"
+attempt=0
+while :; do
+  # The token goes through a header file descriptor so it never appears in the process list.
+  response="$(curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$QUALNEXA_TOKEN") -w $'\n%{http_code}')" || true
+  status="${response##*$'\n'}"
+  body="${response%$'\n'*}"
+
+  case "$status" in
+    000|408|425|429|500|502|503|504) ;;
+    *) break ;;
+  esac
+  [[ $attempt -ge ${#waits[@]} ]] && break
+
+  log "Qualnexa is not answering yet (HTTP ${status}). Trying again in ${waits[$attempt]} s..."
+  sleep "${waits[$attempt]}"
+  attempt=$((attempt + 1))
+done
+
+if [[ "$status" == "000" ]]; then
   log "Could not reach ${QUALNEXA_URL}."
   exit 1
-}
-
-status="${response##*$'\n'}"
-body="${response%$'\n'*}"
+fi
 
 if [[ "$status" == "200" || "$status" == "201" ]]; then
   log "Published (HTTP ${status}): ${body}"

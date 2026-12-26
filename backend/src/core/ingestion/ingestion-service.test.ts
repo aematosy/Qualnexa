@@ -52,19 +52,19 @@ import {
   IngestionService,
 } from "./ingestion-service.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 let dataDir: string;
 const previousDataDir = process.env.QUALNEXA_DATA_DIR;
 
-beforeEach(() => {
+beforeEach(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "qualnexa-ingest-"));
   process.env.QUALNEXA_DATA_DIR = dataDir;
 });
 
-afterEach(() => {
+afterEach(async () => {
   resetExecutionMemory();
   resetLogMemory();
-  current?.dispose();
+  await current?.dispose();
   current = undefined;
   rmSync(dataDir, { recursive: true, force: true });
   if (previousDataDir === undefined) delete process.env.QUALNEXA_DATA_DIR;
@@ -73,7 +73,7 @@ afterEach(() => {
 
 const vocabulary = { container: "Spec", test: "Test", label: "Tag" };
 
-function playwrightProject(): ProjectManifest {
+function playwrightProject(): Promise<ProjectManifest> {
   return saveProject({
     id: "web", name: "checkout-web", source: { type: "LOCAL_PATH", location: "/projects/web" },
     runtimes: [], buildTools: [],
@@ -96,10 +96,10 @@ const JUNIT = `<?xml version="1.0"?>
 </testsuite></testsuites>`;
 
 test("a published JUnit becomes a FAILED CI execution, linked to the catalog, with its origin", async () => {
-  current = useTempDatabase();
-  playwrightProject();
+  current = await useTempDatabase();
+  await playwrightProject();
   const triaged: string[] = [];
-  const service = new IngestionService([new PlaywrightResultLinker()], { startExecutionTriage: (id) => { triaged.push(id); return { id: "analysis-1", status: "RUNNING" }; } });
+  const service = new IngestionService([new PlaywrightResultLinker()], { startExecutionTriage: async (id) => { triaged.push(id); return { id: "analysis-1", status: "RUNNING" }; } });
 
   const { executionId, directory } = await service.allocate();
   writeFileSync(join(directory, "results.xml"), JUNIT);
@@ -115,38 +115,60 @@ test("a published JUnit becomes a FAILED CI execution, linked to the catalog, wi
   assert.deepEqual(outcome.analysis, { id: "analysis-1", status: "RUNNING" });
   assert.deepEqual(triaged, [executionId]);
 
-  const job = getExecutionJob(executionId);
+  const job = await getExecutionJob(executionId);
   assert.deepEqual([job?.trigger, job?.environment, job?.ci?.branch, job?.ci?.provider, job?.durationMs], ["CI", "staging", "main", "github", 120_000]);
   assert.deepEqual(job?.result?.tests.map((item) => [item.name, item.catalogTestId, item.tags]), [
     ["adds items", "tests/cart.spec.ts:7", ["@smoke"]],
     ["rejects empty cart", "tests/cart.spec.ts:12", []],
   ]);
   assert.deepEqual(job?.artifacts.map((artifact) => artifact.name), ["playwright-report.zip"]);
-  assert.match(readLogEntries(executionId, 0, 50).entries.map((entry) => entry.text).join("\n"), /Published from GitHub Actions \(main @ abc1234\), build 42/);
+  assert.match((await readLogEntries(executionId, 0, 50)).entries.map((entry) => entry.text).join("\n"), /Published from GitHub Actions \(main @ abc1234\), build 42/);
 
   // Filters by branch and environment.
-  assert.equal(listExecutions({ branch: "main" }, 10).items.length, 1);
-  assert.equal(listExecutions({ branch: "develop" }, 10).items.length, 0);
-  assert.equal(listExecutions({ environment: "staging" }, 10).items[0]?.ci?.buildNumber, "42");
+  assert.equal((await listExecutions({ branch: "main" }, 10)).items.length, 1);
+  assert.equal((await listExecutions({ branch: "develop" }, 10)).items.length, 0);
+  assert.equal((await listExecutions({ environment: "staging" }, 10)).items[0]?.ci?.buildNumber, "42");
 
   // Same external id: the existing execution, nothing new.
-  assert.equal(service.existing("web", "gh-1-1")?.id, executionId);
+  assert.equal((await service.existing("web", "gh-1-1"))?.id, executionId);
 });
 
-test("empty or unreadable publications end in ERROR; no result files are rejected", async () => {
-  current = useTempDatabase();
-  playwrightProject();
+test("publications without tests end in NO_RESULTS, unreadable ones in ERROR; no result files are rejected", async () => {
+  current = await useTempDatabase();
+  await playwrightProject();
   const service = new IngestionService();
 
   const empty = await service.allocate();
   writeFileSync(join(empty.directory, "empty.xml"), "<testsuite name=\"x\" tests=\"0\"></testsuite>");
   const outcome = await service.complete("web", empty.executionId, { ciProvider: "gitlab" });
-  assert.deepEqual([outcome.status, outcome.error], ["ERROR", "The published reports contain no tests."]);
+  assert.deepEqual([outcome.status, outcome.error], ["NO_RESULTS", "The published reports contain no tests."]);
+  assert.equal((await getExecutionJob(empty.executionId))?.lifecycleStatus, "COMPLETED");
+
+  const broken = await service.allocate();
+  writeFileSync(join(broken.directory, "broken.xml"), "<html></html>");
+  assert.equal((await service.complete("web", broken.executionId, { ciProvider: "gitlab" })).status, "ERROR");
+
+  const textOnly = await service.allocate();
+  writeFileSync(join(textOnly.directory, "junit.xml"), "<testsuite name=\"x\"><testcase name=\"t\"><failure>expected 1</failure></testcase></testsuite>");
+  assert.equal((await service.complete("web", textOnly.executionId, { ciProvider: "gitlab" })).status, "FAILED");
+
+  const skipped = await service.allocate();
+  writeFileSync(join(skipped.directory, "junit.xml"), "<testsuite name=\"x\"><testcase name=\"t\"><skipped/></testcase></testsuite>");
+  const nothingRan = await service.complete("web", skipped.executionId, { ciProvider: "gitlab" });
+  assert.deepEqual([nothingRan.status, nothingRan.error], ["NO_RESULTS", "All 1 test(s) were skipped, so nothing was verified."]);
+
+  const partial = await service.allocate();
+  writeFileSync(join(partial.directory, "good.xml"), "<testsuite name=\"x\"><testcase name=\"t\"/></testsuite>");
+  writeFileSync(join(partial.directory, "cut.xml"), "<testsuite name=\"x\"><testcase name=\"t\"/>");
+  const damaged = await service.complete("web", partial.executionId, { ciProvider: "gitlab" });
+  assert.equal(damaged.status, "ERROR");
+  assert.match(damaged.error ?? "", /cut\.xml/);
+  assert.match((await readLogEntries(partial.executionId, 0, 50)).entries.map((entry) => entry.text).join("\n"), /Damaged result file cut\.xml/);
 
   const none = await service.allocate();
   writeFileSync(join(none.directory, "notes.txt"), "hello");
   await assert.rejects(service.complete("web", none.executionId, { ciProvider: "other" }), IngestionError);
-  assert.equal(getExecutionJob(none.executionId), undefined);
+  assert.equal(await getExecutionJob(none.executionId), undefined);
 });
 
 const CUCUMBER = JSON.stringify([
@@ -184,8 +206,8 @@ const PLAYWRIGHT_JSON = JSON.stringify({
 });
 
 test("Cucumber JSON: one test per scenario, failing and undefined steps fail, backgrounds included", async () => {
-  current = useTempDatabase();
-  playwrightProject();
+  current = await useTempDatabase();
+  await playwrightProject();
   const service = new IngestionService();
   const { executionId, directory } = await service.allocate();
   writeFileSync(join(directory, "cucumber.json"), CUCUMBER);
@@ -194,7 +216,7 @@ test("Cucumber JSON: one test per scenario, failing and undefined steps fail, ba
   assert.equal(outcome.status, "FAILED");
   assert.deepEqual(outcome.tests, { total: 4, passed: 1, failed: 2, skipped: 1, flaky: 0 });
 
-  const tests = getExecutionJob(executionId)?.result?.tests ?? [];
+  const tests = (await getExecutionJob(executionId))?.result?.tests ?? [];
   const invalid = tests.find((item) => item.name === "Invalid password");
   assert.equal(invalid?.suite, "Login");
   assert.equal(invalid?.failureMessage, "java.lang.AssertionError: expected error banner");
@@ -205,8 +227,8 @@ test("Cucumber JSON: one test per scenario, failing and undefined steps fail, ba
 });
 
 test("Playwright JSON: statuses, flaky retries, describe titles and catalog links by spec", async () => {
-  current = useTempDatabase();
-  playwrightProject();
+  current = await useTempDatabase();
+  await playwrightProject();
   const service = new IngestionService([new PlaywrightResultLinker()]);
   const { executionId, directory } = await service.allocate();
   writeFileSync(join(directory, "results.json"), PLAYWRIGHT_JSON);
@@ -216,7 +238,7 @@ test("Playwright JSON: statuses, flaky retries, describe titles and catalog link
   const outcome = await service.complete("web", executionId, { ciProvider: "github" });
   assert.deepEqual(outcome.tests, { total: 4, passed: 2, failed: 1, skipped: 1, flaky: 1 });
 
-  const tests = getExecutionJob(executionId)?.result?.tests ?? [];
+  const tests = (await getExecutionJob(executionId))?.result?.tests ?? [];
   assert.deepEqual(tests.map((item) => [item.name, item.status, item.catalogTestId]), [
     ["adds items", "PASSED", "tests/cart.spec.ts:7"],
     ["rejects empty cart", "FAILED", "tests/cart.spec.ts:12"],
@@ -227,14 +249,14 @@ test("Playwright JSON: statuses, flaky retries, describe titles and catalog link
   assert.deepEqual(tests[0]?.tags, ["@smoke"]);
   assert.equal(tests[2]?.retries, 1);
 
-  const log = readLogEntries(executionId, 0, 50).entries.map((entry) => entry.text).join("\n");
+  const log = (await readLogEntries(executionId, 0, 50)).entries.map((entry) => entry.text).join("\n");
   assert.match(log, /Ignored package\.json: not a recognised report format/);
   assert.doesNotMatch(log, /abc-container/);
 });
 
 test("only unrecognised JSON files are rejected with the list of ignored files", async () => {
-  current = useTempDatabase();
-  playwrightProject();
+  current = await useTempDatabase();
+  await playwrightProject();
   const service = new IngestionService();
   const { executionId, directory } = await service.allocate();
   writeFileSync(join(directory, "package.json"), "{}");
@@ -242,8 +264,8 @@ test("only unrecognised JSON files are rejected with the list of ignored files",
 });
 
 test("a stored publication announces the finished execution once", async () => {
-  current = useTempDatabase();
-  playwrightProject();
+  current = await useTempDatabase();
+  await playwrightProject();
   const { onExecutionFinished } = await import("../execution/execution-events.js");
   const seen: string[] = [];
   const stop = onExecutionFinished((job) => { seen.push(`${job.id}:${job.status}`); });

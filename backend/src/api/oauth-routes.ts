@@ -105,7 +105,7 @@ export async function oauthRoutes(app: FastifyInstance, accounts: AccountService
 
   app.get("/api/auth/oauth/:provider/start", async (request, reply) => {
     const provider = providerOf((request.params as { provider: string }).provider);
-    const config = accounts.config();
+    const config = await accounts.config();
     const client = provider ? PROVIDERS[provider].client(config) : undefined;
 
     if (!provider || !client) return reply.code(404).send({ code: "oauth_unavailable", message: "This sign-in method is not configured." });
@@ -129,7 +129,7 @@ export async function oauthRoutes(app: FastifyInstance, accounts: AccountService
   app.get("/api/auth/oauth/:provider/callback", async (request, reply) => {
     const provider = providerOf((request.params as { provider: string }).provider);
     const query = request.query as { code?: string; state?: string; error?: string };
-    const config = accounts.config();
+    const config = await accounts.config();
     const fail = (code: string) => reply.redirect(`${config.frontendUrl}/#/login?error=${encodeURIComponent(code)}`);
 
     const expected = request.cookies[STATE_COOKIE];
@@ -144,8 +144,8 @@ export async function oauthRoutes(app: FastifyInstance, accounts: AccountService
 
     try {
       const profile = await PROVIDERS[provider].profile(query.code, client, fetchImpl);
-      const account = accounts.signInWithProvider(profile);
-      startSession(reply, request, account, config);
+      const account = await accounts.signInWithProvider(profile);
+      await startSession(reply, request, account, config);
       return reply.redirect(`${config.frontendUrl}/#/`);
     } catch (error) {
       if (error instanceof AccountError) return fail(error.code);

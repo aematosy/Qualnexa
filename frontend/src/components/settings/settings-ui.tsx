@@ -16,7 +16,7 @@ export type SettingSource = "environment" | "settings" | "default";
 
 export interface SettingView {
   key: string;
-  section: "ai" | "email" | "auth" | "access";
+  section: "ai" | "email" | "auth" | "access" | "storage";
   type: "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender";
   label: string;
   help?: string;
@@ -39,12 +39,11 @@ export interface SettingView {
 /** Pending edits: a string/boolean sets the value, `null` clears it. */
 export type Draft = Record<string, string | boolean | null>;
 
-export function Panel({ title, description, icon, actions, children }: { title: string; description?: string; icon?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Panel({ title, description, actions, children }: { title: string; description?: string; icon?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-[18px] border border-[var(--hairline)] bg-[var(--surface)] p-5">
+    <section className="panel rounded-panel p-5">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          {icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]">{icon}</span>}
           <div>
             <h3 className="text-[14.5px] font-semibold tracking-tight">{title}</h3>
             {description && <p className="mt-0.5 max-w-xl text-[12px] leading-5 text-[var(--text-tertiary)]">{description}</p>}
@@ -67,7 +66,7 @@ export function StatusChip({ tone, children }: { tone: "ok" | "warn" | "off" | "
         : "bg-[var(--fill-tertiary)] text-[var(--text-tertiary)]";
   const dot = tone === "ok" ? "var(--status-passed)" : tone === "warn" ? "var(--status-error)" : tone === "info" ? "var(--accent-strong)" : "var(--text-quaternary)";
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${style}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-chip px-2.5 py-1 text-[11px] font-semibold ${style}`}>
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: dot }} />
       {children}
     </span>
@@ -75,16 +74,7 @@ export function StatusChip({ tone, children }: { tone: "ok" | "warn" | "off" | "
 }
 
 export function Button({ tone = "secondary", children, ...props }: { tone?: "primary" | "secondary" | "danger" } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const style = tone === "primary"
-    ? "bg-[var(--accent-strong)] text-white hover:bg-[var(--accent-strong-hover)] shadow-[0_4px_12px_rgba(10,132,255,0.2)]"
-    : tone === "danger"
-      ? "border border-[var(--danger-soft-border)] text-[var(--badge-red-text)] hover:bg-[var(--danger-soft-surface)]"
-      : "border border-[var(--hairline-strong)] bg-[var(--surface)] hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)]";
-  return (
-    <button type="button" {...props} className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3.5 text-[12.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${style} ${props.className ?? ""}`}>
-      {children}
-    </button>
-  );
+  return <button type="button" {...props} className={`qn-btn qn-btn-${tone} ${props.className ?? ""}`}>{children}</button>;
 }
 
 export function CopyField({ label, value }: { label: string; value: string }) {
@@ -92,7 +82,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   return (
     <div>
       <div className="mb-1 text-[11.5px] font-semibold text-[var(--text-secondary)]">{label}</div>
-      <div className="flex items-center gap-2 rounded-[10px] border border-[var(--hairline)] bg-[var(--fill-quinary)] px-3 py-2">
+      <div className="flex items-center gap-2 rounded-control border border-[var(--hairline)] bg-[var(--fill-quinary)] px-3 py-2">
         <code className="min-w-0 flex-1 truncate font-mono text-[11.5px]">{value}</code>
         <button
           type="button"
@@ -106,7 +96,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-const inputClass = "h-9 w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] outline-none transition focus:border-[var(--accent-strong)] focus:shadow-[0_0_0_3px_var(--accent-soft-surface)] disabled:cursor-not-allowed disabled:bg-[var(--fill-quinary)] disabled:text-[var(--text-tertiary)]";
+const inputClass = "qn-input w-full";
 
 /**
  * One editable setting. Secrets are write-only: the field starts empty,
@@ -121,7 +111,7 @@ export function SettingControl({ setting, draft, onChange, labelOverride }: { se
   const header = (
     <div className="mb-1 flex items-center gap-2">
       <span className="text-[11.5px] font-semibold text-[var(--text-secondary)]">{label}</span>
-      {setting.locked && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fill-tertiary)] px-2 py-px text-[10px] font-semibold text-[var(--text-tertiary)]" title="Defined by an environment variable of the backend; it wins over the value saved here."><Lock size={10} />Set by environment</span>}
+      {setting.locked && <span className="inline-flex items-center gap-1 rounded-chip bg-[var(--fill-tertiary)] px-2 py-px text-[10px] font-semibold text-[var(--text-tertiary)]" title="Defined by an environment variable of the backend; it wins over the value saved here."><Lock size={10} />Set by environment</span>}
       {setting.unreadable && <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--badge-orange-text)]"><TriangleAlert size={11} />Saved value unreadable: enter it again</span>}
       {pending && <span className="text-[10.5px] font-semibold text-[var(--accent-strong)]">Unsaved</span>}
     </div>

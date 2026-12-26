@@ -18,6 +18,7 @@ export interface PeriodKpis {
   failed: number;
   errors: number;
   cancelled: number;
+  noResults: number;
   passRate: number | null;
   failureRate: number | null;
   errorRate: number | null;
@@ -35,6 +36,7 @@ export interface DailyPoint {
   failed: number;
   errors: number;
   cancelled: number;
+  noResults: number;
   testsPassed: number;
   testsFailed: number;
   avgDurationMs: number | null;

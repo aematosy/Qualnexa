@@ -44,7 +44,7 @@ export function redactUrl(url: string): string {
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-/** Routes that answer without a session (each one checks what it needs itself). */
+/** Routes that answer without a session (each one checks what it needs itself). `path` is the route, e.g. `/api/auth/invitations/:token`. */
 function isPublic(method: string, path: string, config: AccountConfig): boolean {
   if (path.startsWith("/api/auth/")) return !(path === "/api/auth/dev-mailbox" && config.production);
   if (method === "POST" && path === "/api/ingest/v1/executions") return true; // ingest token
@@ -83,10 +83,15 @@ export function installAuthGuard(app: FastifyInstance, accounts: AccountService)
   app.decorateRequest("sessionToken", undefined);
 
   app.addHook("onRequest", async (request, reply) => {
-    const path = request.url.split("?")[0] ?? "";
+    // The route that is going to answer, not the address as it was written:
+    // `/%61pi/projects` also reaches `/api/projects`.
+    const path = request.routeOptions.url ?? request.url.split("?")[0] ?? "";
     if (!path.startsWith("/api/")) return;
 
-    const config = accounts.config();
+    // The hosting asks this every few seconds: it must not keep the database awake.
+    if (path === "/api/platform/status") return;
+
+    const config = await accounts.config();
     const origin = request.headers.origin;
 
     if (MUTATING.has(request.method) && origin && origin !== sameHostOrigin(request) && !allowedOrigins(config).includes(origin)) {
@@ -94,7 +99,7 @@ export function installAuthGuard(app: FastifyInstance, accounts: AccountService)
     }
 
     const token = request.cookies[SESSION_COOKIE];
-    const account = resolveSession(token, config.sessionDays);
+    const account = await resolveSession(token, config.sessionDays);
 
     if (account) {
       request.account = account;
@@ -118,8 +123,8 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
   }
 }
 
-export function startSession(reply: FastifyReply, request: FastifyRequest, account: Account, config: AccountConfig): void {
-  const token = createSession(account.id, config.sessionDays, request.headers["user-agent"]);
+export async function startSession(reply: FastifyReply, request: FastifyRequest, account: Account, config: AccountConfig): Promise<void> {
+  const token = await createSession(account.id, config.sessionDays, request.headers["user-agent"]);
   reply.setCookie(SESSION_COOKIE, token, {
     path: "/",
     httpOnly: true,

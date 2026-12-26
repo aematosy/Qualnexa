@@ -1,14 +1,6 @@
 import {
-  createReadStream,
-} from "node:fs";
-
-import {
-  stat,
-} from "node:fs/promises";
-
-import {
-  join,
-} from "node:path";
+  DatabaseUnavailableError,
+} from "../infrastructure/persistence/database.js";
 
 import type {
   FastifyInstance,
@@ -37,7 +29,6 @@ import {
 import {
   getExecutionJob,
   getExecutionPlan,
-  listExecutionJobs,
   saveExecutionPlan,
 } from "../core/execution/execution-store.js";
 
@@ -46,8 +37,8 @@ import {
 } from "../core/execution/execution-preferences-store.js";
 
 import {
-  artifactsDirectoryFor,
-} from "../config/artifacts-dir.js";
+  openArtifact,
+} from "../core/storage/execution-files.js";
 
 import {
   resolveJavaRuntime,
@@ -166,10 +157,24 @@ const EXECUTION_STATUSES = [
   "RUNNING",
   "PASSED",
   "FAILED",
+  "NO_RESULTS",
   "ERROR",
   "CANCELLED",
   "TIMEOUT",
 ] as const;
+
+const listLimitSchema =
+  z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .default(50);
+
+const recentQuerySchema =
+  z.object({
+    limit: listLimitSchema,
+  });
 
 const historyQuerySchema =
   z.object({
@@ -197,12 +202,7 @@ const historyQuerySchema =
         ),
 
     limit:
-      z.coerce
-        .number()
-        .int()
-        .min(1)
-        .max(200)
-        .default(50),
+      listLimitSchema,
 
     cursor:
       z.string()
@@ -225,6 +225,20 @@ const historyQuerySchema =
       z.enum(["MANUAL", "SCHEDULED", "API", "CI", "RETRY"])
         .optional(),
   });
+
+/** RFC 6266: a plain ASCII name plus the real one, whatever its characters. */
+export function attachmentDisposition(
+  name: string,
+): string {
+  const plain =
+    name.replace(/[^\x20-\x7e]|["\\%]/g, "_");
+
+  const encoded =
+    encodeURIComponent(name)
+      .replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+
+  return `attachment; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
 
 const DEFAULT_LOG_PAGE_SIZE = 1000;
 
@@ -289,7 +303,7 @@ export async function executionRoutes(
       }
 
       const project =
-        getProject(
+        await getProject(
           parsed.data.projectId,
         );
 
@@ -319,7 +333,7 @@ export async function executionRoutes(
           };
 
         const preferences =
-          getExecutionPreferences(
+          await getExecutionPreferences(
             project.id,
           );
 
@@ -376,6 +390,7 @@ export async function executionRoutes(
         return plan;
 
       } catch (error) {
+        if (error instanceof DatabaseUnavailableError) throw error;
         return reply
           .code(400)
           .send({
@@ -436,7 +451,7 @@ export async function executionRoutes(
       }
 
       const project =
-        getProject(
+        await getProject(
           plan.projectId,
         );
 
@@ -450,36 +465,52 @@ export async function executionRoutes(
       }
 
       const preferences =
-        getExecutionPreferences(
+        await getExecutionPreferences(
           project.id,
         );
 
-      const job =
-        executionService.createJob(
+      // The same plan again (a double click, a retried request) answers with
+      // the execution it already has.
+      const { job, created } =
+        await executionService.start(
           project,
           plan,
           // Only the UI starts executions today; other triggers
           // (SCHEDULED, API, CI, RETRY) will set their own value.
           "MANUAL",
+          preferences,
         );
 
-      void executionService.run(
-        job,
-        project,
-        plan,
-        preferences,
-      );
-
       return reply
-        .code(202)
+        .code(created ? 202 : 200)
         .send(job);
     },
   );
 
   app.get(
     "/api/executions/jobs",
-    async () => {
-      return listExecutionJobs();
+    async (
+      request,
+      reply,
+    ) => {
+      const parsed =
+        recentQuerySchema.safeParse(
+          request.query,
+        );
+
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({
+            message:
+              "Invalid query: 'limit' must be an integer between 1 and 200.",
+          });
+      }
+
+      return (await listExecutions(
+        {},
+        parsed.data.limit,
+      )).items;
     },
   );
 
@@ -496,7 +527,7 @@ export async function executionRoutes(
         };
 
       const job =
-        getExecutionJob(id);
+        await getExecutionJob(id);
 
       if (!job) {
         return reply
@@ -541,7 +572,7 @@ export async function executionRoutes(
         };
 
       const job =
-        getExecutionJob(id);
+        await getExecutionJob(id);
 
       if (!job) {
         return reply
@@ -581,7 +612,7 @@ export async function executionRoutes(
       }
 
       try {
-        return listExecutions(
+        return await listExecutions(
           {
             projectId:
               parsed.data.projectId,
@@ -646,7 +677,7 @@ export async function executionRoutes(
       }
 
       const job =
-        getExecutionJob(id);
+        await getExecutionJob(id);
 
       if (!job) {
         return reply
@@ -667,8 +698,9 @@ export async function executionRoutes(
       const {
         entries,
         hasMore,
+        expired,
       } =
-        readLogEntries(
+        await readLogEntries(
           id,
           parsed.data.after,
           parsed.data.limit,
@@ -687,6 +719,8 @@ export async function executionRoutes(
         hasMore,
 
         finished,
+
+        expired,
       };
 
       return page;
@@ -706,7 +740,7 @@ export async function executionRoutes(
         };
 
       const job =
-        getExecutionJob(id);
+        await getExecutionJob(id);
 
       if (!job) {
         return reply
@@ -730,7 +764,7 @@ export async function executionRoutes(
       }
 
       const cancelled =
-        executionService.requestCancellation(
+        await executionService.requestCancellation(
           id,
         );
 
@@ -766,7 +800,7 @@ export async function executionRoutes(
         };
 
       const job =
-        getExecutionJob(id);
+        await getExecutionJob(id);
 
       if (!job) {
         return reply
@@ -787,23 +821,19 @@ export async function executionRoutes(
           .code(404)
           .send({
             message:
-              "Artifact not found.",
+              job.filesExpiredAt
+                ? "The files of this run were deleted for their age."
+                : "Artifact not found.",
           });
       }
 
-      const absolutePath =
-        join(
-          artifactsDirectoryFor(
-            id,
-          ),
+      const file =
+        await openArtifact(
+          id,
           artifact.relativePath,
         );
 
-      try {
-        await stat(
-          absolutePath,
-        );
-      } catch {
+      if (!file) {
         return reply
           .code(404)
           .send({
@@ -812,16 +842,16 @@ export async function executionRoutes(
           });
       }
 
+      if (file.sizeBytes !== undefined) {
+        reply.header("Content-Length", file.sizeBytes);
+      }
+
       reply.header(
         "Content-Disposition",
-        `attachment; filename="${artifact.name}"`,
+        attachmentDisposition(artifact.name),
       );
 
-      return reply.send(
-        createReadStream(
-          absolutePath,
-        ),
-      );
+      return reply.send(file.stream);
     },
   );
 }

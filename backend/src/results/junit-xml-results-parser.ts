@@ -1,7 +1,6 @@
 import {
   readFile,
   readdir,
-  stat,
 } from "node:fs/promises";
 
 import {
@@ -11,6 +10,7 @@ import {
 
 import {
   XMLParser,
+  XMLValidator,
 } from "fast-xml-parser";
 
 import type {
@@ -19,6 +19,17 @@ import type {
   ExecutionStepResult,
   ExecutionTestResult,
 } from "../core/execution/model.js";
+
+import {
+  addToSnapshot,
+  changedSince,
+  listFiles,
+  type FileSnapshot,
+} from "./file-snapshot.js";
+
+import {
+  karateFeatureReportDirectories,
+} from "./native-report-parser.js";
 
 const REPORT_DIRECTORY_NAMES =
   new Set([
@@ -155,6 +166,97 @@ function toStringValue(
     : undefined;
 }
 
+function childSuites(
+  node: Record<string, unknown> | undefined,
+): Record<string, unknown>[] {
+
+  return toArray(node?.testsuite)
+    .map(asRecord)
+    .filter(
+      (
+        value,
+      ): value is Record<string, unknown> =>
+        value !== undefined,
+    );
+}
+
+/** `suites` and every suite nested in them, at any depth. */
+function withNestedSuites(
+  suites: Record<string, unknown>[],
+): Record<string, unknown>[] {
+
+  return suites.flatMap(
+    (suite) => [
+      suite,
+      ...withNestedSuites(
+        childSuites(suite),
+      ),
+    ],
+  );
+}
+
+/** A suite's `time` already includes its nested suites. */
+function suiteSeconds(
+  suite: Record<string, unknown>,
+): number {
+
+  return suite["@_time"] !== undefined
+    ? toNumber(suite["@_time"])
+    : childSuites(suite).reduce(
+        (sum, child) =>
+          sum + suiteSeconds(child),
+        0,
+      );
+}
+
+/**
+ * Failure of a test case, or undefined when it did not fail. The presence of
+ * a <failure> or <error> is what counts: depending on the tool it is empty,
+ * holds only text (parsed as a string), has attributes or is repeated.
+ */
+function readFailure(
+  testcase: Record<string, unknown>,
+): { message?: string | undefined; stacktrace?: string | undefined } | undefined {
+
+  const nodes = [
+    ...toArray(testcase.failure),
+    ...toArray(testcase.error),
+  ];
+
+  if (nodes.length === 0) {
+    return undefined;
+  }
+
+  const details =
+    nodes.map((node) => {
+      const text =
+        toStringValue(node) ??
+        toStringValue(asRecord(node)?.["#text"]);
+
+      return {
+        text:
+          text || undefined,
+
+        message:
+          toStringValue(
+            asRecord(node)?.["@_message"],
+          ) ?? (text || undefined),
+      };
+    });
+
+  return {
+    message:
+      details.find(
+        (detail) => detail.message !== undefined,
+      )?.message,
+
+    stacktrace:
+      details
+        .flatMap((detail) => detail.text ?? [])
+        .join("\n\n") || undefined,
+  };
+}
+
 export function normalizeFailureCategory(
   message: string,
   stacktrace?: string,
@@ -235,20 +337,6 @@ export function normalizeFailureCategory(
   return "UNKNOWN";
 }
 
-/** Report file path → `mtimeMs:size`, taken before an execution starts. */
-export type ReportSnapshot = Map<string, string>;
-
-async function signature(
-  filePath: string,
-): Promise<string | undefined> {
-  try {
-    const stats = await stat(filePath);
-    return `${stats.mtimeMs}:${stats.size}`;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Records the report files that exist before an execution, so that only
  * files it creates or rewrites are counted afterwards — even when the
@@ -256,9 +344,9 @@ async function signature(
  */
 export async function snapshotReports(
   roots: string[],
-): Promise<ReportSnapshot> {
+): Promise<FileSnapshot> {
 
-  const snapshot: ReportSnapshot = new Map();
+  const snapshot: FileSnapshot = new Map();
 
   for (const directory of await reportDirectories(roots)) {
     let files: string[];
@@ -274,13 +362,13 @@ export async function snapshotReports(
         continue;
       }
 
-      const filePath = join(directory, file);
-      const fileSignature = await signature(filePath);
-
-      if (fileSignature) {
-        snapshot.set(filePath, fileSignature);
-      }
+      await addToSnapshot(snapshot, [join(directory, file)]);
     }
+  }
+
+  // The per-scenario steps are read from these pages.
+  for (const directory of roots.flatMap(karateFeatureReportDirectories)) {
+    await addToSnapshot(snapshot, await listFiles(directory));
   }
 
   return snapshot;
@@ -309,12 +397,15 @@ async function reportDirectories(
 /**
  * Aggregates the JUnit XML reports found under any of `roots` (the project
  * and, when it declares one elsewhere, its build output directory). With a
- * `baseline`, files left unchanged since it was taken are ignored.
+ * `baseline`, files left unchanged since it was taken are ignored. Files that
+ * are damaged (an interrupted process leaves them half-written) are not
+ * counted and are reported to `onUnreadable`.
  */
 export async function parseJunitXmlResults(
   roots: string[],
-  baseline?: ReportSnapshot | undefined,
+  baseline?: FileSnapshot | undefined,
   explicitDirectories: string[] = [],
+  onUnreadable?: (file: string, reason: string) => void,
 ): Promise<ExecutionResult | undefined> {
 
   // Karate writes its JSON reports under the project (first root).
@@ -322,6 +413,7 @@ export async function parseJunitXmlResults(
     roots[0]
       ? await loadKarateScenarioSteps(
           roots[0],
+          baseline,
         )
       : new Map();
 
@@ -374,18 +466,10 @@ export async function parseJunitXmlResults(
       const filePath =
         join(directory, file);
 
-      if (baseline) {
-        const current =
-          await signature(filePath);
-
-        if (
-          !current ||
-          baseline.get(filePath) === current
-        ) {
-          // Left over from a previous execution (build tools do not always
-          // clean their report directories): not part of this one.
-          continue;
-        }
+      if (!(await changedSince(baseline, filePath))) {
+        // Left over from a previous execution (build tools do not always
+        // clean their report directories): not part of this one.
+        continue;
       }
 
       let xml: string;
@@ -396,7 +480,18 @@ export async function parseJunitXmlResults(
             filePath,
             "utf8",
           );
-      } catch {
+      } catch (error) {
+        onUnreadable?.(file, error instanceof Error ? error.message : "it cannot be opened");
+        continue;
+      }
+
+      // The parser accepts truncated files and returns the part it could
+      // read, which would hide the failures of the missing part.
+      const validity =
+        XMLValidator.validate(xml);
+
+      if (validity !== true) {
+        onUnreadable?.(file, `invalid XML at line ${validity.err.line}: ${validity.err.msg.replace(/\.$/, "")}`);
         continue;
       }
 
@@ -405,7 +500,8 @@ export async function parseJunitXmlResults(
       try {
         document =
           parser.parse(xml);
-      } catch {
+      } catch (error) {
+        onUnreadable?.(file, error instanceof Error ? error.message : "invalid XML");
         continue;
       }
 
@@ -414,43 +510,21 @@ export async function parseJunitXmlResults(
       const root =
         asRecord(document);
 
-      const suites = [
-        ...toArray(root?.testsuite),
-        ...toArray(asRecord(root?.testsuites)?.testsuite),
-      ]
-        .map(asRecord)
-        .filter(
-          (
-            value,
-          ): value is Record<string, unknown> =>
-            value !== undefined,
-        );
+      const topLevelSuites = [
+        ...childSuites(root),
+        ...childSuites(asRecord(root?.testsuites)),
+      ];
+
+      for (const suite of topLevelSuites) {
+        durationSeconds +=
+          suiteSeconds(suite);
+      }
+
+      const suites =
+        withNestedSuites(topLevelSuites);
 
       for (const suite of suites) {
         parsedAnyFile = true;
-
-        total +=
-          toNumber(
-            suite["@_tests"],
-          );
-
-        failed +=
-          toNumber(
-            suite["@_failures"],
-          ) +
-          toNumber(
-            suite["@_errors"],
-          );
-
-        skipped +=
-          toNumber(
-            suite["@_skipped"],
-          );
-
-        durationSeconds +=
-          toNumber(
-            suite["@_time"],
-          );
 
         const suiteName =
           toStringValue(
@@ -469,13 +543,38 @@ export async function parseJunitXmlResults(
                 value !== undefined,
             );
 
+        // The test cases are the truth: some tools omit or miscount the
+        // <testsuite> attributes, and a parent suite repeats the totals of
+        // its nested ones. The attributes only count when there is neither.
+        if (
+          testcases.length === 0 &&
+          childSuites(suite).length === 0
+        ) {
+          total +=
+            toNumber(
+              suite["@_tests"],
+            );
+
+          failed +=
+            toNumber(
+              suite["@_failures"],
+            ) +
+            toNumber(
+              suite["@_errors"],
+            );
+
+          skipped +=
+            toNumber(
+              suite["@_skipped"],
+            );
+        }
+
         for (const testcase of testcases) {
           const testId =
             `${suiteName}:${toStringValue(testcase["@_classname"]) ?? "suite"}:${toStringValue(testcase["@_name"]) ?? `test-${tests.length + 1}`}`;
 
-          const failureNode =
-            asRecord(testcase.failure) ??
-            asRecord(testcase.error);
+          const failure =
+            readFailure(testcase);
 
           const skippedNode =
             testcase.skipped !== undefined;
@@ -489,19 +588,12 @@ export async function parseJunitXmlResults(
               undefined;
 
           const failureMessage =
-            toStringValue(
-              failureNode?.["@_message"],
-            ) ??
-            toStringValue(
-              failureNode?.["#text"],
-            );
+            failure?.message;
 
           const stacktrace =
-            toStringValue(
-              failureNode?.["#text"],
-            );
+            failure?.stacktrace;
 
-          const status = failureNode
+          const status = failure
             ? "FAILED"
             : skippedNode
               ? "SKIPPED"
@@ -509,7 +601,7 @@ export async function parseJunitXmlResults(
                 ? "FLAKY"
                 : "PASSED";
 
-          if (hasFlakyMarker && !failureNode) {
+          if (hasFlakyMarker && !failure) {
             flaky += 1;
           }
 
@@ -548,7 +640,7 @@ export async function parseJunitXmlResults(
               normalizedSteps?.steps,
           });
 
-          if (failureNode) {
+          if (failure) {
             failures.push({
               testId,
               testName:
@@ -578,13 +670,9 @@ export async function parseJunitXmlResults(
     return undefined;
   }
 
-  // The test cases are the truth: some tools omit or miscount the
-  // <testsuite> attributes. The attributes only count when there are no cases.
-  if (tests.length > 0) {
-    total = tests.length;
-    failed = tests.filter((test) => test.status === "FAILED").length;
-    skipped = tests.filter((test) => test.status === "SKIPPED").length;
-  }
+  total += tests.length;
+  failed += tests.filter((test) => test.status === "FAILED").length;
+  skipped += tests.filter((test) => test.status === "SKIPPED").length;
 
   const passed =
     Math.max(
@@ -611,25 +699,11 @@ export async function parseJunitXmlResults(
 
 async function loadKarateScenarioSteps(
   workspaceRoot: string,
+  baseline: FileSnapshot | undefined,
 ): Promise<Map<string, { tags: string[]; steps: ExecutionStepResult[] }>> {
 
   const result = new Map<string, { tags: string[]; steps: ExecutionStepResult[] }>();
-  const candidateDirectories = [
-    join(
-      workspaceRoot,
-      "target",
-      "karate-reports",
-      "feature-html",
-    ),
-    join(
-      workspaceRoot,
-      "build",
-      "karate-reports",
-      "feature-html",
-    ),
-  ];
-
-  for (const directory of candidateDirectories) {
+  for (const directory of karateFeatureReportDirectories(workspaceRoot)) {
     let files: string[];
 
     try {
@@ -639,7 +713,10 @@ async function loadKarateScenarioSteps(
     }
 
     for (const file of files) {
-      if (!file.endsWith(".html")) {
+      if (
+        !file.endsWith(".html") ||
+        !(await changedSince(baseline, join(directory, file)))
+      ) {
         continue;
       }
 

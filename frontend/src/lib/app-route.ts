@@ -1,0 +1,94 @@
+/**
+ * The address (URL hash) is the single source of truth for what the workspace
+ * shows. Pure functions: the shell uses them, tests cover them.
+ */
+
+export const SECTIONS = {
+  DASHBOARD: "",
+  PROJECTS: "projects",
+  EXECUTIONS: "executions",
+  ENVIRONMENTS: "environments",
+  HISTORY: "history",
+  REPORTS: "reports",
+  COMPARE: "compare",
+  INTEGRATIONS: "integrations",
+  AI_INSIGHTS: "ai",
+  SETTINGS: "settings",
+} as const;
+
+export type Section = keyof typeof SECTIONS;
+
+export const SETTINGS_TABS = [
+  "PROFILE", "TEAM", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "STORAGE",
+  "GENERAL", "EXECUTION", "RUNTIMES", "PROJECT_ACCESS", "APPEARANCE", "ABOUT",
+] as const;
+
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+export type ProjectTab = "OVERVIEW" | "RUNS";
+
+export type AppRoute =
+  | { view: "SECTION"; section: Exclude<Section, "SETTINGS" | "AI_INSIGHTS"> }
+  | { view: "SETTINGS"; tab: SettingsTab }
+  | { view: "AI"; executionId?: string }
+  | { view: "PROJECT"; projectId: string; tab: ProjectTab }
+  /** `projectId` is set when the run was opened from its project. */
+  | { view: "RUN"; executionId: string; projectId?: string };
+
+const HOME: AppRoute = { view: "SECTION", section: "DASHBOARD" };
+
+function decode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/** Unknown addresses open the dashboard. */
+export function parseRoute(hash: string): AppRoute {
+  const path = hash.replace(/^#/, "").split("?")[0] ?? "";
+  const [root = "", id, child, childId] = path.split("/").filter(Boolean).map(decode);
+
+  if (root === "projects" && id) {
+    if (child === "runs") {
+      return childId ? { view: "RUN", executionId: childId, projectId: id } : { view: "PROJECT", projectId: id, tab: "RUNS" };
+    }
+    return { view: "PROJECT", projectId: id, tab: "OVERVIEW" };
+  }
+
+  if (root === "reports" && id) return { view: "RUN", executionId: id };
+  if (root === "ai") return id ? { view: "AI", executionId: id } : { view: "AI" };
+
+  if (root === "settings") {
+    const tab = SETTINGS_TABS.find((item) => item === id?.toUpperCase().replaceAll("-", "_"));
+    return { view: "SETTINGS", tab: tab ?? "PROFILE" };
+  }
+
+  const section = (Object.keys(SECTIONS) as Section[]).find((key) => SECTIONS[key] === root);
+  return section && section !== "SETTINGS" && section !== "AI_INSIGHTS" ? { view: "SECTION", section } : HOME;
+}
+
+export function formatRoute(route: AppRoute): string {
+  const id = encodeURIComponent;
+
+  switch (route.view) {
+    case "SECTION": return `#/${SECTIONS[route.section]}`;
+    case "SETTINGS": return `#/settings/${route.tab.toLowerCase().replaceAll("_", "-")}`;
+    case "AI": return route.executionId ? `#/ai/${id(route.executionId)}` : "#/ai";
+    case "PROJECT": return `#/projects/${id(route.projectId)}${route.tab === "RUNS" ? "/runs" : ""}`;
+    case "RUN": return route.projectId
+      ? `#/projects/${id(route.projectId)}/runs/${id(route.executionId)}`
+      : `#/reports/${id(route.executionId)}`;
+  }
+}
+
+/** Menu entry highlighted for a route. */
+export function sectionOf(route: AppRoute): Section {
+  switch (route.view) {
+    case "SECTION": return route.section;
+    case "SETTINGS": return "SETTINGS";
+    case "AI": return "AI_INSIGHTS";
+    case "PROJECT": return "PROJECTS";
+    case "RUN": return route.projectId ? "PROJECTS" : "REPORTS";
+  }
+}

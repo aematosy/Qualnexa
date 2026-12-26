@@ -67,10 +67,10 @@ export async function aiRoutes(
     try {
       const body = parsed.data;
       const record = body.kind === "execution"
-        ? service.startExecutionTriage(body.executionId)
+        ? await service.startExecutionTriage(body.executionId)
         : body.kind === "flaky"
-          ? service.startFlakyAnalysis(body.days, body.tzOffsetMinutes)
-          : service.startBriefing(body.days, body.tzOffsetMinutes);
+          ? await service.startFlakyAnalysis(body.days, body.tzOffsetMinutes)
+          : await service.startBriefing(body.days, body.tzOffsetMinutes);
 
       return reply.code(202).send(record);
     } catch (error) {
@@ -90,7 +90,7 @@ export async function aiRoutes(
 
   app.get("/api/ai/analyses/:id", async (request, reply) => {
     try {
-      return service.getAnalysis((request.params as { id: string }).id);
+      return await service.getAnalysis((request.params as { id: string }).id);
     } catch (error) {
       return fail(reply, error);
     }
@@ -100,7 +100,7 @@ export async function aiRoutes(
 
   app.get("/api/ai/conversations/:id", async (request, reply) => {
     try {
-      return strip(service.getConversation((request.params as { id: string }).id));
+      return strip(await service.getConversation((request.params as { id: string }).id));
     } catch (error) {
       return fail(reply, error);
     }
@@ -111,7 +111,7 @@ export async function aiRoutes(
     if (!parsed.success) return reply.code(400).send({ message: "message is required (max 4000 characters)." });
 
     try {
-      return reply.code(202).send(strip(service.ask(parsed.data.message)));
+      return reply.code(202).send(strip(await service.ask(parsed.data.message)));
     } catch (error) {
       return fail(reply, error);
     }
@@ -122,7 +122,7 @@ export async function aiRoutes(
     if (!parsed.success) return reply.code(400).send({ message: "message is required (max 4000 characters)." });
 
     try {
-      return reply.code(202).send(strip(service.ask(parsed.data.message, (request.params as { id: string }).id)));
+      return reply.code(202).send(strip(await service.ask(parsed.data.message, (request.params as { id: string }).id)));
     } catch (error) {
       return fail(reply, error);
     }

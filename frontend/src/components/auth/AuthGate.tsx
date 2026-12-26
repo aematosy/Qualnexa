@@ -1,13 +1,11 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useState,
   type ReactNode,
 } from "react";
-
-import {
-  Loader2,
-} from "lucide-react";
 
 import type {
   CurrentUser,
@@ -18,20 +16,42 @@ import {
 } from "../../lib/session";
 
 import {
-  DevMailbox,
-} from "./DevMailbox";
-
-import {
-  AuthScreen,
-} from "./AuthScreen";
-
-import {
-  LandingPage,
-} from "../landing/LandingPage";
-
-import {
+  isAppLink,
   resolvePublicView,
 } from "../../lib/public-route";
+
+import {
+  HOSTED,
+} from "../../lib/platform";
+
+import {
+  Logo,
+} from "../shell/Logo";
+
+const DevMailbox = lazy(async () => ({ default: (await import("./DevMailbox")).DevMailbox }));
+const AuthScreen = lazy(async () => ({ default: (await import("./AuthScreen")).AuthScreen }));
+const LandingPage = lazy(async () => ({ default: (await import("../landing/LandingPage")).LandingPage }));
+
+// Screen to open after signing in. Kept for the tab, because signing in with
+// Google or GitHub leaves the page and comes back to the root.
+const RETURN_TO = "qualnexa-return-to";
+
+function takeReturnTo(): string | null {
+  const target = sessionStorage.getItem(RETURN_TO);
+  sessionStorage.removeItem(RETURN_TO);
+  return target && isAppLink(target) ? target : null;
+}
+
+const RETRY_MS = 3_000;
+
+function Opening({ unavailable = false }: { unavailable?: boolean }) {
+  return (
+    <div className="qn-late flex min-h-screen flex-col items-center justify-center gap-4" role="status" aria-label="Loading Qualnexa">
+      <span className="animate-pulse"><Logo size={34} /></span>
+      {unavailable && <p className="text-sm text-gray-500 dark:text-gray-400">Qualnexa is not available right now. Trying again…</p>}
+    </div>
+  );
+}
 
 export interface Session {
   user: CurrentUser;
@@ -51,6 +71,8 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   const [hash, setHash] = useState(() => window.location.hash);
   // Set when a session ends while Qualnexa is open: show the form, not the landing.
   const [sessionLost, setSessionLost] = useState(false);
+  // The backend or its database does not answer.
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     const onHash = () => {
@@ -74,45 +96,61 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   }, []);
 
   useEffect(() => {
-    void fetch("/api/auth/me", { credentials: "include" })
-      .then(async (response) => setUser(response.ok ? ((await response.json()) as { user: CurrentUser }).user : null))
-      .catch(() => setUser(null));
+    let retry: number | undefined;
+
+    const load = () => void fetch("/api/auth/me", { credentials: "include" })
+      .then(async (response) => {
+        // Not an answer about the session: whoever is signed in still is.
+        if (response.status >= 500) throw new Error("unavailable");
+        const current = response.ok ? ((await response.json()) as { user: CurrentUser }).user : null;
+        if (current) {
+          const target = takeReturnTo();
+          if (target && !isAppLink(window.location.hash)) window.location.hash = target;
+        }
+        setUnavailable(false);
+        setUser(current);
+      })
+      .catch(() => {
+        setUnavailable(true);
+        retry = window.setTimeout(load, RETRY_MS);
+      });
+
+    load();
+    return () => window.clearTimeout(retry);
   }, []);
 
+  useEffect(() => {
+    if (user !== null) return;
+    if (isAppLink(hash)) sessionStorage.setItem(RETURN_TO, hash);
+    // Back on the public page without signing in: the link is no longer wanted.
+    else if (resolvePublicView(hash, false, false).view === "landing") sessionStorage.removeItem(RETURN_TO);
+  }, [user, hash]);
+
   const onSignedIn = useCallback((signedIn: CurrentUser) => {
+    window.location.hash = takeReturnTo() ?? "#/";
     setUser(signedIn);
-    window.location.hash = "#/";
   }, []);
 
   const signOut = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => undefined);
+    window.location.hash = "#/login";
     setSessionLost(true);
     setUser(null);
-    window.location.hash = "#/login";
   }, []);
 
-  if (user === undefined) {
-    return (
-      <div className="flex min-h-screen items-center justify-center text-[13px] text-[var(--text-tertiary)]">
-        <Loader2 size={16} className="mr-2 animate-spin" />Loading Qualnexa…
-      </div>
-    );
+  if (user === undefined) return <Opening unavailable={unavailable} />;
+
+  const route = resolvePublicView(hash, user !== null, sessionLost, HOSTED);
+
+  function screen() {
+    if (route.view === "mailbox") return <DevMailbox />;
+    if (route.view === "auth") {
+      // The sign-in form stays mounted across #/login ⇄ #/signup; pages from emails remount per link.
+      return <AuthScreen key={route.page.kind === "form" ? `form:${route.page.error ?? ""}` : hash} page={route.page} onSignedIn={onSignedIn} />;
+    }
+    if (route.view === "landing" || !user) return <LandingPage />;
+    return children({ user, setUser, signOut });
   }
 
-  const route = resolvePublicView(hash, user !== null, sessionLost);
-
-  if (route.view === "mailbox") {
-    return <DevMailbox />;
-  }
-
-  if (route.view === "auth") {
-    // The sign-in form stays mounted across #/login ⇄ #/signup; pages from emails remount per link.
-    return <AuthScreen key={route.page.kind === "form" ? `form:${route.page.error ?? ""}` : hash} page={route.page} onSignedIn={onSignedIn} />;
-  }
-
-  if (route.view === "landing" || !user) {
-    return <LandingPage />;
-  }
-
-  return <>{children({ user, setUser, signOut })}</>;
+  return <Suspense fallback={<Opening />}>{screen()}</Suspense>;
 }

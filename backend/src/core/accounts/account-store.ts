@@ -5,7 +5,11 @@ import {
 } from "node:crypto";
 
 import {
-  getDatabase,
+  all,
+  isUniqueViolation,
+  one,
+  run,
+  transaction,
 } from "../../infrastructure/persistence/database.js";
 
 export type Role = "ADMIN" | "MEMBER";
@@ -37,6 +41,7 @@ interface UserRow {
   email_verified_at: string | null;
   created_at: string;
   last_login_at: string | null;
+  providers: IdentityProvider[];
 }
 
 export interface OneTimeToken {
@@ -89,26 +94,16 @@ export function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-function db() {
-  return getDatabase();
+/** Runs `work` in a transaction; two of them never overlap (first administrator, last administrator…). */
+export function inTransaction<T>(work: () => Promise<T>): Promise<T> {
+  return transaction(work, "accounts");
 }
 
-/** Runs `work` in an IMMEDIATE transaction (serialises concurrent writers). */
-export function inTransaction<T>(work: () => T): T {
-  db().exec("BEGIN IMMEDIATE");
-  try {
-    const result = work();
-    db().exec("COMMIT");
-    return result;
-  } catch (error) {
-    db().exec("ROLLBACK");
-    throw error;
-  }
-}
-
-function providersOf(userId: string): IdentityProvider[] {
-  return (db().prepare("SELECT provider FROM user_identities WHERE user_id = ? ORDER BY provider").all(userId) as Array<{ provider: IdentityProvider }>).map((row) => row.provider);
-}
+/** Users with the providers they can sign in with. */
+const SELECT_USER = `
+  SELECT u.*, ARRAY(SELECT i.provider FROM user_identities i WHERE i.user_id = u.id ORDER BY i.provider) AS providers
+  FROM users u
+`;
 
 function toAccount(row: UserRow): Account {
   return {
@@ -119,7 +114,7 @@ function toAccount(row: UserRow): Account {
     status: row.status,
     verified: Boolean(row.email_verified_at),
     hasPassword: Boolean(row.password_hash),
-    providers: providersOf(row.id),
+    providers: row.providers,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at ?? undefined,
   };
@@ -127,111 +122,110 @@ function toAccount(row: UserRow): Account {
 
 // ---------------------------------------------------------------- users
 
-export function countUsers(): number {
-  return (db().prepare("SELECT COUNT(*) AS total FROM users").get() as { total: number }).total;
+export async function countUsers(): Promise<number> {
+  return (await one<{ total: number }>("SELECT COUNT(*)::int AS total FROM users"))?.total ?? 0;
 }
 
-export function getAccount(id: string): Account | undefined {
-  const row = db().prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow | undefined;
+export async function getAccount(id: string): Promise<Account | undefined> {
+  const row = await one<UserRow>(`${SELECT_USER} WHERE u.id = ?`, id);
   return row ? toAccount(row) : undefined;
 }
 
-export function findAccountByEmail(email: string): Account | undefined {
-  const row = db().prepare("SELECT * FROM users WHERE email = ?").get(normaliseEmail(email)) as UserRow | undefined;
+export async function findAccountByEmail(email: string): Promise<Account | undefined> {
+  const row = await one<UserRow>(`${SELECT_USER} WHERE u.email = ?`, normaliseEmail(email));
   return row ? toAccount(row) : undefined;
 }
 
-export function passwordHashOf(userId: string): string | undefined {
-  const row = db().prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as { password_hash: string | null } | undefined;
+export async function passwordHashOf(userId: string): Promise<string | undefined> {
+  const row = await one("SELECT password_hash FROM users WHERE id = ?", userId) as { password_hash: string | null } | undefined;
   return row?.password_hash ?? undefined;
 }
 
-export function listAccounts(): Account[] {
-  return (db().prepare("SELECT * FROM users ORDER BY created_at").all() as unknown as UserRow[]).map(toAccount);
+export async function listAccounts(): Promise<Account[]> {
+  return (await all<UserRow>(`${SELECT_USER} ORDER BY u.created_at`)).map(toAccount);
 }
 
-export function createAccount(input: {
+export async function createAccount(input: {
   email: string;
   name: string;
   role: Role;
   passwordHash?: string | undefined;
   verified: boolean;
-}, now = new Date()): Account {
+}, now = new Date()): Promise<Account> {
   const id = randomUUID();
   const at = now.toISOString();
 
   try {
-    db().prepare(`
+    await run(`
       INSERT INTO users (id, email, name, password_hash, role, status, email_verified_at, created_at)
       VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-    `).run(id, normaliseEmail(input.email), input.name.trim(), input.passwordHash ?? null, input.role, input.verified ? at : null, at);
+    `, id, normaliseEmail(input.email), input.name.trim(), input.passwordHash ?? null, input.role, input.verified ? at : null, at);
   } catch (error) {
-    if (String(error).includes("UNIQUE")) throw new AccountError(409, "exists", "An account with this email already exists.");
+    if (isUniqueViolation(error)) throw new AccountError(409, "exists", "An account with this email already exists.");
     throw error;
   }
 
-  return getAccount(id) as Account;
+  return await getAccount(id) as Account;
 }
 
-export function updateProfile(userId: string, changes: { name?: string; passwordHash?: string | null; verified?: boolean }, now = new Date()): Account {
-  if (changes.name !== undefined) db().prepare("UPDATE users SET name = ? WHERE id = ?").run(changes.name.trim(), userId);
-  if (changes.passwordHash !== undefined) db().prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(changes.passwordHash, userId);
-  if (changes.verified) db().prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?").run(now.toISOString(), userId);
-  const account = getAccount(userId);
+export async function updateProfile(userId: string, changes: { name?: string; passwordHash?: string | null; verified?: boolean }, now = new Date()): Promise<Account> {
+  if (changes.name !== undefined) await run("UPDATE users SET name = ? WHERE id = ?", changes.name.trim(), userId);
+  if (changes.passwordHash !== undefined) await run("UPDATE users SET password_hash = ? WHERE id = ?", changes.passwordHash, userId);
+  if (changes.verified) await run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?", now.toISOString(), userId);
+  const account = await getAccount(userId);
   if (!account) throw new AccountError(404, "not_found", "Account not found.");
   return account;
 }
 
-export function recordLogin(userId: string, now = new Date()): void {
-  db().prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(now.toISOString(), userId);
+export async function recordLogin(userId: string, now = new Date()): Promise<void> {
+  await run("UPDATE users SET last_login_at = ? WHERE id = ?", now.toISOString(), userId);
 }
 
-function otherActiveAdmins(userId: string): number {
-  return (db().prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE' AND id <> ?").get(userId) as { total: number }).total;
+async function otherActiveAdmins(userId: string): Promise<number> {
+  return (await one<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE' AND id <> ?", userId))?.total ?? 0;
 }
 
 /** Changes role and/or status; never leaves the instance without an active ADMIN. */
-export function updateMembership(userId: string, changes: { role?: Role; status?: AccountStatus }): Account {
-  return inTransaction(() => {
-    const current = getAccount(userId);
+export function updateMembership(userId: string, changes: { role?: Role; status?: AccountStatus }): Promise<Account> {
+  return inTransaction(async () => {
+    const current = await getAccount(userId);
     if (!current) throw new AccountError(404, "not_found", "User not found.");
 
     const losesAdmin = current.role === "ADMIN" && current.status === "ACTIVE"
       && ((changes.role !== undefined && changes.role !== "ADMIN") || changes.status === "DISABLED");
 
-    if (losesAdmin && otherActiveAdmins(userId) === 0) {
+    if (losesAdmin && await otherActiveAdmins(userId) === 0) {
       throw new AccountError(409, "last_admin", "At least one active administrator must remain.");
     }
 
-    if (changes.role) db().prepare("UPDATE users SET role = ? WHERE id = ?").run(changes.role, userId);
-    if (changes.status) db().prepare("UPDATE users SET status = ? WHERE id = ?").run(changes.status, userId);
-    if (changes.status === "DISABLED") revokeUserSessions(userId);
+    if (changes.role) await run("UPDATE users SET role = ? WHERE id = ?", changes.role, userId);
+    if (changes.status) await run("UPDATE users SET status = ? WHERE id = ?", changes.status, userId);
+    if (changes.status === "DISABLED") await revokeUserSessions(userId);
 
-    return getAccount(userId) as Account;
+    return await getAccount(userId) as Account;
   });
 }
 
 // ---------------------------------------------------------------- identities
 
-export function findAccountByIdentity(provider: IdentityProvider, subject: string): Account | undefined {
-  const row = db().prepare("SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?").get(provider, subject) as { user_id: string } | undefined;
-  return row ? getAccount(row.user_id) : undefined;
+export async function findAccountByIdentity(provider: IdentityProvider, subject: string): Promise<Account | undefined> {
+  const row = await one("SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?", provider, subject) as { user_id: string } | undefined;
+  return row ? await getAccount(row.user_id) : undefined;
 }
 
-export function linkIdentity(userId: string, provider: IdentityProvider, subject: string, email: string, now = new Date()): void {
-  db().prepare(`
+export async function linkIdentity(userId: string, provider: IdentityProvider, subject: string, email: string, now = new Date()): Promise<void> {
+  await run(`
     INSERT INTO user_identities (provider, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(provider, subject) DO NOTHING
-  `).run(provider, subject, userId, normaliseEmail(email), now.toISOString());
+  `, provider, subject, userId, normaliseEmail(email), now.toISOString());
 }
 
 // ---------------------------------------------------------------- sessions
 
-export function createSession(userId: string, days: number, userAgent?: string, now = new Date()): string {
+export async function createSession(userId: string, days: number, userAgent?: string, now = new Date()): Promise<string> {
   const token = newToken();
   const at = now.toISOString();
-  db().prepare("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(hashToken(token), userId, at, at, new Date(now.getTime() + days * 86_400_000).toISOString(), userAgent?.slice(0, 200) ?? null);
+  await run("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?, ?)", hashToken(token), userId, at, at, new Date(now.getTime() + days * 86_400_000).toISOString(), userAgent?.slice(0, 200) ?? null);
   return token;
 }
 
@@ -239,43 +233,42 @@ export function createSession(userId: string, days: number, userAgent?: string, 
  * The active, verified account behind a session token, or undefined.
  * Expiry slides: each use (at most once a minute) pushes it `days` ahead.
  */
-export function resolveSession(token: string | undefined, days: number, now = new Date()): Account | undefined {
+export async function resolveSession(token: string | undefined, days: number, now = new Date()): Promise<Account | undefined> {
   if (!token) return undefined;
   const hash = hashToken(token);
-  const row = db().prepare("SELECT user_id, last_seen_at, expires_at FROM sessions WHERE token_hash = ?").get(hash) as { user_id: string; last_seen_at: string; expires_at: string } | undefined;
+  const row = await one("SELECT user_id, last_seen_at, expires_at FROM sessions WHERE token_hash = ?", hash) as { user_id: string; last_seen_at: string; expires_at: string } | undefined;
 
   if (!row) return undefined;
 
   if (Date.parse(row.expires_at) <= now.getTime()) {
-    db().prepare("DELETE FROM sessions WHERE token_hash = ?").run(hash);
+    await run("DELETE FROM sessions WHERE token_hash = ?", hash);
     return undefined;
   }
 
-  const account = getAccount(row.user_id);
+  const account = await getAccount(row.user_id);
   if (!account || account.status !== "ACTIVE" || !account.verified) return undefined;
 
   if (now.getTime() - Date.parse(row.last_seen_at) > 60_000) {
-    db().prepare("UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?")
-      .run(now.toISOString(), new Date(now.getTime() + days * 86_400_000).toISOString(), hash);
+    await run("UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?", now.toISOString(), new Date(now.getTime() + days * 86_400_000).toISOString(), hash);
   }
 
   return account;
 }
 
-export function revokeSession(token: string): void {
-  db().prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
+export async function revokeSession(token: string): Promise<void> {
+  await run("DELETE FROM sessions WHERE token_hash = ?", hashToken(token));
 }
 
 /** Closes every session of a user, except `keepToken` when given. */
-export function revokeUserSessions(userId: string, keepToken?: string): number {
+export async function revokeUserSessions(userId: string, keepToken?: string): Promise<number> {
   const result = keepToken
-    ? db().prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").run(userId, hashToken(keepToken))
-    : db().prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
-  return Number(result.changes);
+    ? await run("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, hashToken(keepToken))
+    : await run("DELETE FROM sessions WHERE user_id = ?", userId);
+  return result;
 }
 
-export function countUserSessions(userId: string): number {
-  return (db().prepare("SELECT COUNT(*) AS total FROM sessions WHERE user_id = ?").get(userId) as { total: number }).total;
+export async function countUserSessions(userId: string): Promise<number> {
+  return (await one<{ total: number }>("SELECT COUNT(*)::int AS total FROM sessions WHERE user_id = ?", userId))?.total ?? 0;
 }
 
 // ---------------------------------------------------------------- one-time tokens
@@ -303,66 +296,68 @@ export function issueToken(input: {
   userId?: string | undefined;
   role?: Role | undefined;
   invitedBy?: string | undefined;
-}, now = new Date()): { token: string; record: OneTimeToken } {
-  const email = normaliseEmail(input.email);
-  const at = now.toISOString();
-  db().prepare("UPDATE auth_tokens SET cancelled_at = ? WHERE kind = ? AND email = ? AND used_at IS NULL AND cancelled_at IS NULL").run(at, input.kind, email);
+}, now = new Date()): Promise<{ token: string; record: OneTimeToken }> {
+  return inTransaction(async () => {
+    const email = normaliseEmail(input.email);
+    const at = now.toISOString();
+    await run("UPDATE auth_tokens SET cancelled_at = ? WHERE kind = ? AND email = ? AND used_at IS NULL AND cancelled_at IS NULL", at, input.kind, email);
 
-  const token = newToken();
-  const id = randomUUID();
-  db().prepare(`
-    INSERT INTO auth_tokens (id, token_hash, kind, email, user_id, role, invited_by, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, hashToken(token), input.kind, email, input.userId ?? null, input.role ?? null, input.invitedBy ?? null, at, new Date(now.getTime() + input.ttlMs).toISOString());
+    const token = newToken();
+    const id = randomUUID();
+    await run(`
+      INSERT INTO auth_tokens (id, token_hash, kind, email, user_id, role, invited_by, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, id, hashToken(token), input.kind, email, input.userId ?? null, input.role ?? null, input.invitedBy ?? null, at, new Date(now.getTime() + input.ttlMs).toISOString());
 
-  return { token, record: getTokenRecord(id) as OneTimeToken };
+    return { token, record: await getTokenRecord(id) as OneTimeToken };
+  });
 }
 
-export function getTokenRecord(id: string): OneTimeToken | undefined {
-  const row = db().prepare("SELECT * FROM auth_tokens WHERE id = ?").get(id) as TokenRow | undefined;
+export async function getTokenRecord(id: string): Promise<OneTimeToken | undefined> {
+  const row = await one("SELECT * FROM auth_tokens WHERE id = ?", id) as TokenRow | undefined;
   return row ? toToken(row) : undefined;
 }
 
 /** The pending, unexpired token of this kind, without using it. */
-export function peekToken(kind: TokenKind, token: string, now = new Date()): OneTimeToken | undefined {
-  const row = db().prepare(`
+export async function peekToken(kind: TokenKind, token: string, now = new Date()): Promise<OneTimeToken | undefined> {
+  const row = await one(`
     SELECT * FROM auth_tokens WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
-  `).get(hashToken(token), kind, now.toISOString()) as TokenRow | undefined;
+  `, hashToken(token), kind, now.toISOString()) as TokenRow | undefined;
   return row ? toToken(row) : undefined;
 }
 
 /** Marks the token used if it is still pending; undefined when it was not (atomic). */
-export function consumeToken(kind: TokenKind, token: string, now = new Date()): OneTimeToken | undefined {
+export async function consumeToken(kind: TokenKind, token: string, now = new Date()): Promise<OneTimeToken | undefined> {
   const hash = hashToken(token);
   const at = now.toISOString();
-  const result = db().prepare(`
+  const result = await run(`
     UPDATE auth_tokens SET used_at = ? WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
-  `).run(at, hash, kind, at);
+  `, at, hash, kind, at);
 
-  if (Number(result.changes) !== 1) return undefined;
-  const row = db().prepare("SELECT * FROM auth_tokens WHERE token_hash = ?").get(hash) as unknown as TokenRow;
+  if (result !== 1) return undefined;
+  const row = await one("SELECT * FROM auth_tokens WHERE token_hash = ?", hash) as unknown as TokenRow;
   return toToken(row);
 }
 
-export function pendingInvitationFor(email: string, now = new Date()): OneTimeToken | undefined {
-  const row = db().prepare(`
+export async function pendingInvitationFor(email: string, now = new Date()): Promise<OneTimeToken | undefined> {
+  const row = await one(`
     SELECT * FROM auth_tokens WHERE kind = 'INVITE' AND email = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
     ORDER BY created_at DESC LIMIT 1
-  `).get(normaliseEmail(email), now.toISOString()) as TokenRow | undefined;
+  `, normaliseEmail(email), now.toISOString()) as TokenRow | undefined;
   return row ? toToken(row) : undefined;
 }
 
-export function markTokenUsed(id: string, now = new Date()): void {
-  db().prepare("UPDATE auth_tokens SET used_at = COALESCE(used_at, ?) WHERE id = ?").run(now.toISOString(), id);
+export async function markTokenUsed(id: string, now = new Date()): Promise<void> {
+  await run("UPDATE auth_tokens SET used_at = COALESCE(used_at, ?) WHERE id = ?", now.toISOString(), id);
 }
 
-export function listInvitations(now = new Date()): OneTimeToken[] {
-  return (db().prepare(`
+export async function listInvitations(now = new Date()): Promise<OneTimeToken[]> {
+  return (await all<TokenRow>(`
     SELECT * FROM auth_tokens WHERE kind = 'INVITE' AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? ORDER BY created_at DESC
-  `).all(now.toISOString()) as unknown as TokenRow[]).map(toToken);
+  `, now.toISOString())).map(toToken);
 }
 
-export function cancelToken(id: string, now = new Date()): OneTimeToken | undefined {
-  db().prepare("UPDATE auth_tokens SET cancelled_at = COALESCE(cancelled_at, ?) WHERE id = ? AND used_at IS NULL").run(now.toISOString(), id);
+export async function cancelToken(id: string, now = new Date()): Promise<OneTimeToken | undefined> {
+  await run("UPDATE auth_tokens SET cancelled_at = COALESCE(cancelled_at, ?) WHERE id = ? AND used_at IS NULL", now.toISOString(), id);
   return getTokenRecord(id);
 }

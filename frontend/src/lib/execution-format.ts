@@ -72,3 +72,35 @@ export function formatDuration(
 
   return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
 }
+
+/** `Dec 25, 5:43 PM`. */
+export function formatDateTime(
+  value: string | undefined,
+): string {
+  return value === undefined
+    ? "—"
+    : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
+export function formatBytes(
+  bytes: number,
+): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** What an execution ran: its selection, or its origin when a pipeline published it. */
+export function describeRun(
+  run: { selection?: ExecutionSelection; trigger: string },
+): string {
+  return run.selection === undefined && run.trigger === "CI"
+    ? "Published from CI"
+    : describeSelection(run.selection);
+}
+
+/** "node 22" or "npm". Detectors write "unspecified" when the project names no version. */
+export function toolLabel(tool: { type: string; versionConstraint?: string }): string {
+  const version = tool.versionConstraint === "unspecified" ? undefined : tool.versionConstraint;
+  return [tool.type.toLowerCase(), version].filter(Boolean).join(" ");
+}

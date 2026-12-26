@@ -45,9 +45,9 @@ import {
   teamRoutes,
 } from "./team-routes.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
-afterEach(() => {
-  current?.dispose();
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
+afterEach(async () => {
+  await current?.dispose();
   current = undefined;
 });
 
@@ -65,7 +65,7 @@ function fakeGoogle(profile: Record<string, unknown>): typeof fetch {
 }
 
 async function setup(env: NodeJS.ProcessEnv = {}, googleProfile: Record<string, unknown> = {}) {
-  current = useTempDatabase();
+  current = await useTempDatabase();
   const accounts = new AccountService(() => readAccountConfig({
     FRONTEND_URL: FRONTEND, GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret", ...env,
   }));

@@ -1,4 +1,13 @@
 import {
+  getExecutionJob,
+} from "../execution/execution-store.js";
+
+import {
+  transaction,
+  whenAvailable,
+} from "../../infrastructure/persistence/database.js";
+
+import {
   randomUUID,
 } from "node:crypto";
 
@@ -48,7 +57,6 @@ import {
 import {
   catalogTestSource,
   executionContext,
-  requireExecution,
   testHistory,
 } from "./agents/quality-data.js";
 
@@ -90,6 +98,11 @@ export class AiNotFoundError extends Error {}
 const TRIAGE_STATUSES = new Set(["FAILED", "ERROR", "TIMEOUT"]);
 const MAX_FLAKY_TESTS = 8;
 
+/** The database did not accept the end of a background task; the next start closes it as interrupted. */
+function reportLostWork(error: unknown): void {
+  console.error("AI result not saved:", error instanceof Error ? error.message : error);
+}
+
 function describeError(error: unknown): string {
   return describeAnthropicError(error)
     ?? (error instanceof Error ? error.message : "The AI analysis failed.");
@@ -100,20 +113,21 @@ function describeError(error: unknown): string {
  * Callers get a RUNNING record at once and poll for the result.
  */
 export class AiService {
-  private readonly running = new Set<string>();
+  /** Analyses in progress by kind and subject, from the moment they are asked for. */
+  private readonly running = new Map<string, Promise<AiAnalysisRecord>>();
 
   constructor(
-    private readonly readConfig: () => AiConfig = () => readAiConfig(effectiveEnv()),
+    private readonly readConfig: () => AiConfig | Promise<AiConfig> = async () => readAiConfig(await effectiveEnv()),
     private readonly makeProvider: (config: AiConfig) => AiProvider = createAiProvider,
   ) {}
 
-  status(): AiStatus {
-    return publicStatus(this.readConfig());
+  async status(): Promise<AiStatus> {
+    return publicStatus(await this.readConfig());
   }
 
   /** One minimal real call to the configured provider (Settings → Test connection). */
   async testConnection(): Promise<{ provider: string; model: string; latencyMs: number; reply: string }> {
-    const provider = this.provider();
+    const provider = await this.provider();
     const started = Date.now();
     const completion = await provider.complete({
       system: "You are a connectivity check. Reply with the single word OK.",
@@ -128,65 +142,75 @@ export class AiService {
     };
   }
 
-  private provider(): AiProvider {
-    return this.makeProvider(this.readConfig());
+  private async provider(): Promise<AiProvider> {
+    return this.makeProvider(await this.readConfig());
   }
 
-  getAnalysis(id: string): AiAnalysisRecord {
-    const analysis = getAnalysis(id);
+  async getAnalysis(id: string): Promise<AiAnalysisRecord> {
+    const analysis = await getAnalysis(id);
     if (!analysis) throw new AiNotFoundError("Analysis not found.");
     return analysis;
   }
 
-  latest(kind: AiAnalysisKind, subjects: string[]): AiAnalysisRecord[] {
+  latest(kind: AiAnalysisKind, subjects: string[]): Promise<AiAnalysisRecord[]> {
     return latestAnalyses(kind, subjects);
   }
 
   /** Starts (or joins) the analysis of one subject; `work` produces the result. */
-  private start(
+  private async start(
     kind: AiAnalysisKind,
     subject: string,
     scope: AiAnalysisRecord["scope"],
     work: (provider: AiProvider) => Promise<{ result: unknown; usage: AiAnalysisRecord["usage"]; model: string }>,
-  ): AiAnalysisRecord {
+  ): Promise<AiAnalysisRecord> {
     const key = `${kind}:${subject}`;
 
-    if (this.running.has(key)) {
-      const [current] = latestAnalyses(kind, [subject]);
-      if (current?.status === "RUNNING") return current;
-    }
+    const current = this.running.get(key);
+    if (current) return current;
 
-    const provider = this.provider();
+    const starting = this.begin(kind, subject, scope, work, () => this.running.delete(key));
+    this.running.set(key, starting);
+
+    try {
+      return await starting;
+    } catch (error) {
+      this.running.delete(key);
+      throw error;
+    }
+  }
+
+  private async begin(
+    kind: AiAnalysisKind,
+    subject: string,
+    scope: AiAnalysisRecord["scope"],
+    work: (provider: AiProvider) => Promise<{ result: unknown; usage: AiAnalysisRecord["usage"]; model: string }>,
+    done: () => void,
+  ): Promise<AiAnalysisRecord> {
+    const provider = await this.provider();
     const record: AiAnalysisRecord = {
       id: randomUUID(), kind, subject, status: "RUNNING", createdAt: new Date().toISOString(),
       provider: provider.id, model: provider.model, scope,
     };
 
-    saveAnalysis(record);
-    this.running.add(key);
+    await saveAnalysis(record);
 
     void (async () => {
       try {
         const { result, usage, model } = await work(provider);
-        saveAnalysis({ ...record, status: "COMPLETED", finishedAt: new Date().toISOString(), result, usage, model });
+        await whenAvailable(() => saveAnalysis({ ...record, status: "COMPLETED", finishedAt: new Date().toISOString(), result, usage, model }));
       } catch (error) {
-        saveAnalysis({ ...record, status: "FAILED", finishedAt: new Date().toISOString(), error: describeError(error) });
+        await whenAvailable(() => saveAnalysis({ ...record, status: "FAILED", finishedAt: new Date().toISOString(), error: describeError(error) }));
       } finally {
-        this.running.delete(key);
+        done();
       }
-    })();
+    })().catch(reportLostWork);
 
     return record;
   }
 
-  startExecutionTriage(executionId: string): AiAnalysisRecord {
-    const job = (() => {
-      try {
-        return requireExecution(executionId);
-      } catch {
-        throw new AiNotFoundError("Execution not found.");
-      }
-    })();
+  async startExecutionTriage(executionId: string): Promise<AiAnalysisRecord> {
+    const job = await getExecutionJob(executionId);
+    if (!job) throw new AiNotFoundError("Execution not found.");
 
     if (!TRIAGE_STATUSES.has(job.status)) {
       throw new AiRequestError(`Only FAILED, ERROR or TIMEOUT executions can be triaged (this one is ${job.status}).`);
@@ -198,21 +222,21 @@ export class AiService {
     });
   }
 
-  private period(days: DashboardPeriod, tzOffsetMinutes: number) {
+  private async period(days: DashboardPeriod, tzOffsetMinutes: number) {
     const options = { days, tzOffsetMinutes, now: Date.now() };
     const bounds = periodBounds(options);
     const dashboard = buildDashboard({
-      executions: listExecutionsCreatedSince(new Date(bounds.previousStart).toISOString()),
-      latestPerProject: listLatestExecutionPerProject(),
+      executions: await listExecutionsCreatedSince(new Date(bounds.previousStart).toISOString()),
+      latestPerProject: await listLatestExecutionPerProject(),
       active: listActiveExecutionJobs(),
-      projects: listProjects(),
+      projects: await listProjects(),
     }, options);
-    const reports = buildReports(listExecutionsCreatedSince(new Date(bounds.start).toISOString()), [], {}, options);
+    const reports = buildReports(await listExecutionsCreatedSince(new Date(bounds.start).toISOString()), [], {}, options);
     return { dashboard, reports };
   }
 
-  startFlakyAnalysis(days: DashboardPeriod, tzOffsetMinutes: number): AiAnalysisRecord {
-    const { dashboard } = this.period(days, tzOffsetMinutes);
+  async startFlakyAnalysis(days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
+    const { dashboard } = await this.period(days, tzOffsetMinutes);
     const unstable = dashboard.flakyTests.slice(0, MAX_FLAKY_TESTS);
 
     if (unstable.length === 0) {
@@ -221,7 +245,7 @@ export class AiService {
 
     return this.start("flaky", `days:${days}`, { tests: unstable.length, days }, async (provider) => {
       const inputs: FlakyInput[] = await Promise.all(unstable.map(async (test) => {
-        const history = testHistory(test.projectId, { catalogTestId: test.catalogTestId, suite: test.suite, name: test.name }, 15);
+        const history = await testHistory(test.projectId, { catalogTestId: test.catalogTestId, suite: test.suite, name: test.name }, 15);
         const source = test.catalogTestId ? await catalogTestSource(test.projectId, test.catalogTestId).catch(() => undefined) : undefined;
         return {
           test: test.name,
@@ -240,8 +264,8 @@ export class AiService {
     });
   }
 
-  startBriefing(days: DashboardPeriod, tzOffsetMinutes: number): AiAnalysisRecord {
-    const { dashboard, reports } = this.period(days, tzOffsetMinutes);
+  async startBriefing(days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
+    const { dashboard, reports } = await this.period(days, tzOffsetMinutes);
 
     if (dashboard.kpis.executions === 0) {
       throw new AiRequestError(`No executions in the last ${days} days: nothing to summarize.`);
@@ -256,46 +280,53 @@ export class AiService {
     return listConversations();
   }
 
-  getConversation(id: string): AiConversation {
-    const conversation = getConversation(id);
+  async getConversation(id: string): Promise<AiConversation> {
+    const conversation = await getConversation(id);
     if (!conversation) throw new AiNotFoundError("Conversation not found.");
     return conversation;
   }
 
-  ask(message: string, conversationId?: string): AiConversation {
+  async ask(message: string, conversationId?: string): Promise<AiConversation> {
     const question = message.trim();
 
     if (!question) {
       throw new AiRequestError("The question is empty.");
     }
 
-    const provider = this.provider();
+    const provider = await this.provider();
     const now = new Date().toISOString();
-    const existing = conversationId ? this.getConversation(conversationId) : undefined;
-
-    if (existing?.status === "RUNNING") {
-      throw new AiRequestError("The assistant is still answering the previous question.");
-    }
-
     const turn: AiTurn = { id: randomUUID(), question, status: "RUNNING", steps: [], startedAt: now };
-    const conversation: AiConversation = existing
-      ? { ...existing, status: "RUNNING", updatedAt: now, provider: provider.id, turns: [...existing.turns, turn] }
-      : { id: randomUUID(), title: question.slice(0, 80), status: "RUNNING", createdAt: now, updatedAt: now, provider: provider.id, turns: [turn], messages: [] };
 
-    saveConversation(conversation);
-    void this.runTurn(provider, conversation, turn);
+    // Two questions sent at once must not both start a turn.
+    const conversation = await transaction(async () => {
+      const existing = conversationId ? await this.getConversation(conversationId) : undefined;
+
+      if (existing?.status === "RUNNING") {
+        throw new AiRequestError("The assistant is still answering the previous question.");
+      }
+
+      const next: AiConversation = existing
+        ? { ...existing, status: "RUNNING", updatedAt: now, provider: provider.id, turns: [...existing.turns, turn] }
+        : { id: randomUUID(), title: question.slice(0, 80), status: "RUNNING", createdAt: now, updatedAt: now, provider: provider.id, turns: [turn], messages: [] };
+
+      await saveConversation(next);
+      return next;
+    }, "ai-conversations");
+
+    void this.runTurn(provider, conversation, turn).catch(reportLostWork);
     return conversation;
   }
 
   private async runTurn(provider: AiProvider, conversation: AiConversation, turn: AiTurn): Promise<void> {
-    const update = (changes: Partial<AiTurn>, conversationChanges: Partial<AiConversation> = {}) => {
+    const update = async (changes: Partial<AiTurn>, conversationChanges: Partial<AiConversation> = {}) => {
       Object.assign(turn, changes);
-      saveConversation({
+      const next: AiConversation = {
         ...conversation,
         ...conversationChanges,
         updatedAt: new Date().toISOString(),
         turns: conversation.turns.map((item) => (item.id === turn.id ? { ...turn } : item)),
-      });
+      };
+      await whenAvailable(() => saveConversation(next));
     };
 
     try {
@@ -312,12 +343,12 @@ export class AiService {
       }
 
       conversation.messages = result.messages;
-      update(
+      await update(
         { status: "COMPLETED", answer: result.answer, steps: result.steps, finishedAt: new Date().toISOString(), model: result.model, usage: result.usage },
         { status: "IDLE", messages: result.messages },
       );
     } catch (error) {
-      update({ status: "FAILED", error: describeError(error), finishedAt: new Date().toISOString() }, { status: "IDLE" });
+      await update({ status: "FAILED", error: describeError(error), finishedAt: new Date().toISOString() }, { status: "IDLE" });
     }
   }
 }

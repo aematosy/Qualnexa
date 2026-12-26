@@ -3,8 +3,42 @@ import type {
 } from "fastify";
 
 import {
+  constants,
+  readFileSync,
+} from "node:fs";
+
+import {
+  access,
   stat,
 } from "node:fs/promises";
+
+import {
+  isHosted,
+} from "../config/hosted.js";
+
+import {
+  backupStatus,
+} from "../core/storage/backup.js";
+
+import {
+  MAX_INGEST_BYTES,
+  MAX_INGEST_FILES,
+  MAX_INGEST_PER_MINUTE,
+} from "./ingest-routes.js";
+
+import {
+  dataDirectory,
+} from "../config/data-dir.js";
+
+import {
+  readAccountConfig,
+} from "../core/accounts/account-config.js";
+
+import {
+  DEFAULT_TIMEOUT_MS,
+  KILL_ESCALATION_MS,
+  maxConcurrentExecutions,
+} from "../core/execution/execution-limits.js";
 
 import {
   MAX_UPLOAD_FILE_COUNT,
@@ -12,8 +46,8 @@ import {
 } from "../config/upload-limits.js";
 
 import {
-  artifactsRoot,
-} from "../config/artifacts-dir.js";
+  describeStorage,
+} from "../config/storage-target.js";
 
 import {
   getAllowedRoots,
@@ -28,6 +62,20 @@ import {
   effectiveEnv,
 } from "../core/settings/settings-store.js";
 
+const { version: VERSION } =
+  JSON.parse(
+    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+  ) as { version: string };
+
+async function storageIsWritable(): Promise<boolean> {
+  try {
+    await access(dataDirectory(), constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function maskClientId(
   value: string,
 ): string {
@@ -39,8 +87,8 @@ function maskClientId(
   return `${value.slice(0, 4)}••••${value.slice(-4)}`;
 }
 
-function readAuthProviders() {
-  const env = effectiveEnv();
+async function readAuthProviders() {
+  const env = await effectiveEnv();
   return {
     google: {
       enabled: Boolean(
@@ -84,6 +132,28 @@ function readAuthProviders() {
   };
 }
 
+/** Nothing about the machine: whoever is invited has no use for it. */
+async function hostedSummary() {
+  const config = await readAccountConfig();
+  return {
+    hosted: true,
+    general: {
+      workspaceName: "Qualnexa",
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      language: "en-US",
+      frontendUrl: config.frontendUrl,
+      version: VERSION,
+    },
+    ingestion: {
+      maxBytes: MAX_INGEST_BYTES,
+      maxFiles: MAX_INGEST_FILES,
+      maxPerMinute: MAX_INGEST_PER_MINUTE,
+    },
+    storage: describeStorage().kind,
+    backup: backupStatus(),
+  };
+}
+
 export async function settingsRoutes(
   app: FastifyInstance,
 ): Promise<void> {
@@ -91,6 +161,8 @@ export async function settingsRoutes(
   app.get(
     "/api/settings/summary",
     async () => {
+      if (isHosted()) return hostedSummary();
+
       const allowedRoots = getAllowedRoots();
       const doctor = await runDoctor();
       const backendUrl = `http://${process.env.HOST ?? "127.0.0.1"}:${process.env.PORT ?? "8080"}`;
@@ -125,18 +197,18 @@ export async function settingsRoutes(
           frontendUrl,
           backendUrl,
           backendStatus: "Connected",
-          version: "0.1.0",
+          version: VERSION,
         },
         profile: {
-          sessionDurationMinutes: 15,
+          sessionDurationMinutes: (await readAccountConfig()).sessionDays * 24 * 60,
           emailVerificationRequired: true,
         },
-        integrations: readAuthProviders(),
+        integrations: await readAuthProviders(),
         execution: {
-          defaultTimeoutMinutes: 30,
-          processKillGracePeriodSeconds: 5,
-          maximumConcurrentExecutions: 1,
-          maximumConcurrentProjects: 1,
+          defaultTimeoutMinutes: DEFAULT_TIMEOUT_MS / 60_000,
+          processKillGracePeriodSeconds: KILL_ESCALATION_MS / 1000,
+          maximumConcurrentExecutions: maxConcurrentExecutions(),
+          maximumConcurrentPerProject: 1,
           retryPolicy: {
             enabled: false,
             maxRetries: 0,
@@ -151,7 +223,7 @@ export async function settingsRoutes(
           uploadDirectory: "system temporary directory",
           maxUploadZipBytes: MAX_UPLOAD_FILE_SIZE_BYTES,
           maxUploadFileCount: MAX_UPLOAD_FILE_COUNT,
-          artifactDirectory: artifactsRoot(),
+          files: describeStorage(),
         },
         runtimes: doctor,
         appearance: {
@@ -167,7 +239,9 @@ export async function settingsRoutes(
           filesystemPermissions: isUnrestricted()
             ? "UNRESTRICTED"
             : "RESTRICTED",
-          storageAccess: "AVAILABLE",
+          storageAccess: await storageIsWritable()
+            ? "AVAILABLE"
+            : "NOT_WRITABLE",
           runtimeCheckGeneratedAt: doctor.generatedAt,
         },
       };

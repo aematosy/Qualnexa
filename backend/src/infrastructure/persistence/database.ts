@@ -1,326 +1,300 @@
-import {
-  mkdirSync,
-} from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 
-import {
-  dirname,
-} from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
+import pg from "pg";
 
-import {
-  DatabaseSync,
-} from "node:sqlite";
+import { lockDirectory } from "./directory-lock.js";
+import { MIGRATIONS } from "./schema.js";
 
-import {
-  migrateToExecutionLogs,
-} from "./migration-v2-execution-logs.js";
+export type SqlValue = string | number | null | string[] | number[];
 
-type Migration =
-  | string
-  | ((db: DatabaseSync) => void);
-
-/**
- * Ordered schema migrations. Index + 1 is the schema version stored in
- * PRAGMA user_version; never edit an applied migration, append a new one.
- *
- * Domain objects are stored as JSON in `manifest` / `data` columns; only
- * the fields needed to query (identity, ownership, status, dates) get
- * their own columns.
- */
-const MIGRATIONS: Migration[] = [
-  `
-  CREATE TABLE projects (
-    id TEXT PRIMARY KEY,
-    location TEXT NOT NULL UNIQUE,
-    manifest TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-
-  CREATE TABLE execution_preferences (
-    project_id TEXT PRIMARY KEY,
-    data TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-
-  CREATE TABLE executions (
-    id TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL,
-    status TEXT NOT NULL,
-    trigger TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    started_at TEXT,
-    finished_at TEXT,
-    data TEXT NOT NULL
-  );
-
-  CREATE INDEX executions_by_project
-    ON executions (project_id, created_at);
-  `,
-
-  migrateToExecutionLogs,
-
-  // 3: AI analyses (triage, flaky, briefing) and assistant conversations.
-  `
-  CREATE TABLE ai_analyses (
-    id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    status TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    finished_at TEXT,
-    data TEXT NOT NULL
-  );
-
-  CREATE INDEX ai_analyses_by_subject
-    ON ai_analyses (kind, subject, created_at);
-
-  CREATE TABLE ai_conversations (
-    id TEXT PRIMARY KEY,
-    status TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    data TEXT NOT NULL
-  );
-  `,
-
-  // 4: results published from CI pipelines (tokens, origin columns, idempotency).
-  `
-  CREATE TABLE ingest_tokens (
-    id TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    prefix TEXT NOT NULL UNIQUE,
-    hash TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    last_used_at TEXT,
-    revoked_at TEXT
-  );
-
-  CREATE INDEX ingest_tokens_by_project ON ingest_tokens (project_id);
-
-  ALTER TABLE executions ADD COLUMN branch TEXT;
-  ALTER TABLE executions ADD COLUMN commit_sha TEXT;
-  ALTER TABLE executions ADD COLUMN environment TEXT;
-  ALTER TABLE executions ADD COLUMN external_id TEXT;
-
-  CREATE UNIQUE INDEX executions_by_external_id
-    ON executions (project_id, external_id)
-    WHERE external_id IS NOT NULL;
-  `,
-
-  // 5: team accounts (users, identities, sessions, one-time tokens) and
-  // instance settings editable from the UI (secrets encrypted).
-  `
-  CREATE TABLE users (
-    id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
-    name TEXT NOT NULL,
-    password_hash TEXT,
-    role TEXT NOT NULL,
-    status TEXT NOT NULL,
-    email_verified_at TEXT,
-    created_at TEXT NOT NULL,
-    last_login_at TEXT
-  );
-
-  CREATE TABLE user_identities (
-    provider TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    email TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (provider, subject)
-  );
-
-  CREATE INDEX user_identities_by_user ON user_identities (user_id);
-
-  CREATE TABLE sessions (
-    token_hash TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    user_agent TEXT
-  );
-
-  CREATE INDEX sessions_by_user ON sessions (user_id);
-
-  CREATE TABLE auth_tokens (
-    id TEXT PRIMARY KEY,
-    token_hash TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL,
-    email TEXT NOT NULL,
-    user_id TEXT,
-    role TEXT,
-    invited_by TEXT,
-    created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT,
-    cancelled_at TEXT
-  );
-
-  CREATE INDEX auth_tokens_by_email ON auth_tokens (kind, email);
-
-  CREATE TABLE settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL,
-    secret INTEGER NOT NULL,
-    updated_at TEXT NOT NULL,
-    updated_by TEXT
-  );
-  `,
-  // 6: notifications (channels with encrypted webhooks, rules, deliveries).
-  `
-  CREATE TABLE notification_channels (
-    id TEXT PRIMARY KEY,
-    type TEXT NOT NULL,
-    name TEXT NOT NULL,
-    config TEXT NOT NULL,
-    enabled INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    created_by TEXT
-  );
-
-  CREATE TABLE notification_rules (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    enabled INTEGER NOT NULL,
-    events TEXT NOT NULL,
-    filters TEXT NOT NULL,
-    pass_rate_threshold REAL,
-    channel_ids TEXT NOT NULL,
-    include_ai INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    created_by TEXT
-  );
-
-  CREATE TABLE notification_deliveries (
-    id TEXT PRIMARY KEY,
-    rule_id TEXT,
-    channel_id TEXT NOT NULL,
-    event TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    project_id TEXT,
-    execution_id TEXT,
-    dedup_key TEXT,
-    status TEXT NOT NULL,
-    attempts INTEGER NOT NULL,
-    error TEXT,
-    summary TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    sent_at TEXT
-  );
-
-  CREATE INDEX notification_deliveries_by_dedup ON notification_deliveries (dedup_key, created_at);
-  CREATE INDEX notification_deliveries_by_time ON notification_deliveries (created_at);
-  `,
-];
-
-let database: DatabaseSync | undefined;
-
-function currentSchemaVersion(
-  db: DatabaseSync,
-): number {
-
-  const row =
-    db.prepare(
-      "PRAGMA user_version",
-    ).get() as { user_version: number } | undefined;
-
-  return row?.user_version ?? 0;
+interface QueryResult {
+  rows: unknown[];
+  changes: number;
 }
 
+type Execute = (sql: string, params: SqlValue[]) => Promise<QueryResult>;
+
+interface Engine {
+  execute: Execute;
+  /** Several statements without parameters. */
+  script: (sql: string, execute: Execute) => Promise<void>;
+  transaction: <T>(work: (execute: Execute) => Promise<T>) => Promise<T>;
+  close: () => Promise<void>;
+}
+
+/** Where the data lives: a PostgreSQL server, or PostgreSQL embedded in a directory (or in memory). */
+export type DatabaseTarget =
+  | { url: string; schema?: string | undefined }
+  | { directory: string }
+  | { memory: true };
+
+/** The database does not answer. `statusCode` makes the API reply 503. */
+export class DatabaseUnavailableError extends Error {
+  readonly statusCode = 503;
+  readonly code = "database_unavailable";
+
+  constructor(cause?: unknown) {
+    super("The database is not available right now. Try again in a moment.", { cause });
+  }
+}
+
+const NETWORK_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EAI_AGAIN", "ETIMEDOUT", "EPIPE", "EHOSTUNREACH", "ENETUNREACH"]);
+const NETWORK_MESSAGES = /connection terminated|timeout exceeded when trying to connect|query read timeout|client has encountered a connection error|connection ended|socket disconnected/i;
+
+function isUnavailable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error instanceof AggregateError && error.errors.some(isUnavailable)) return true;
+  const code = (error as { code?: unknown }).code;
+  // 08 connection, 57P server stopping or starting, 53300 too many connections.
+  if (typeof code === "string" && (NETWORK_CODES.has(code) || /^(08|57P|53300)/.test(code))) return true;
+  return NETWORK_MESSAGES.test(error.message);
+}
+
+function translate(error: unknown): unknown {
+  return isUnavailable(error) ? new DatabaseUnavailableError(error) : error;
+}
+
+const RETRY_DELAYS_MS = [500, 1_000, 2_000, 5_000, 10_000];
+
 /**
- * Applies pending migrations, each in its own transaction, up to
- * `targetVersion` (all of them by default; tests use a lower target).
+ * Repeats `work` while the database does not answer: for results that only
+ * exist in memory and cannot be asked for again.
  */
-export function migrate(
-  db: DatabaseSync,
-  targetVersion: number = MIGRATIONS.length,
-): void {
-
-  for (
-    let version = currentSchemaVersion(db);
-    version < targetVersion;
-    version += 1
-  ) {
-    const migration =
-      MIGRATIONS[version] as Migration;
-
-    db.exec("BEGIN");
-
+export async function whenAvailable<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
     try {
-      if (typeof migration === "string") {
-        db.exec(migration);
-      } else {
-        migration(db);
-      }
-
-      db.exec(
-        `PRAGMA user_version = ${version + 1}`,
-      );
-
-      db.exec("COMMIT");
+      return await work();
     } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
+      if (!(error instanceof DatabaseUnavailableError)) throw error;
+      const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }
 
-/**
- * Opens (creating if needed) the database at `path`, applies pending
- * migrations and makes it the active database for the stores.
- * Throws if the file cannot be created or opened.
- */
-export function openDatabase(
-  path: string,
-): DatabaseSync {
-
-  closeDatabase();
-
-  mkdirSync(
-    dirname(path),
-    {
-      recursive: true,
-    },
-  );
-
-  const db =
-    new DatabaseSync(path);
-
-  // Rollback journal instead of WAL: WAL relies on shared memory, which is
-  // unreliable on non-APFS volumes such as the exFAT disk used in development.
-  db.exec("PRAGMA journal_mode = DELETE");
-
-  migrate(db);
-
-  database = db;
-
-  return db;
+export function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | undefined)?.code === "23505";
 }
 
-export function getDatabase(): DatabaseSync {
+/** `?` placeholders become `$1`, `$2`… (no statement uses `?` for anything else). */
+function numbered(sql: string): string {
+  let index = 0;
+  return sql.replace(/\?/g, () => `$${(index += 1)}`);
+}
 
-  if (!database) {
-    throw new Error(
-      "Database is not open. Call openDatabase() during startup.",
-    );
+/** PostgreSQL text cannot hold the NUL character, which test output may contain. */
+function storable(params: SqlValue[]): SqlValue[] {
+  const clean = <V>(value: V) => (typeof value === "string" ? value.replaceAll("\0", "") : value) as V;
+  return params.map((value) => (Array.isArray(value) ? value.map(clean) as SqlValue : clean(value)));
+}
+
+function isLocal(hostname: string): boolean {
+  return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(hostname);
+}
+
+function serverEngine(target: { url: string; schema?: string | undefined }): Engine {
+  let url: URL;
+  try {
+    url = new URL(target.url);
+  } catch {
+    throw new Error("DATABASE_URL is not a valid PostgreSQL address.");
+  }
+  if (!/^postgres(ql)?:$/.test(url.protocol) || !url.hostname) throw new Error("DATABASE_URL must start with postgresql:// and name a server.");
+
+  // TLS is decided here, not by the address: always verified, except on this machine.
+  for (const option of ["sslmode", "sslrootcert", "sslcert", "sslkey", "channel_binding", "ssl"]) url.searchParams.delete(option);
+
+  const pool = new pg.Pool({
+    connectionString: url.href,
+    ssl: isLocal(url.hostname) ? false : { rejectUnauthorized: true },
+    max: 5,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+    keepAlive: true,
+    ...(target.schema ? { options: `-c search_path=${target.schema}` } : {}),
+  });
+
+  // An idle connection closed by the server: the pool replaces it.
+  pool.on("error", () => undefined);
+
+  const executeWith = (client: Pick<pg.PoolClient, "query">): Execute => async (sql, params) => {
+    const result = await client.query(sql, params);
+    return { rows: result.rows as unknown[], changes: result.rowCount ?? 0 };
+  };
+
+  return {
+    execute: executeWith(pool as unknown as pg.PoolClient),
+    script: async (sql, execute) => void await execute(sql, []),
+    transaction: async (work) => {
+      const client = await pool.connect();
+      let broken: Error | undefined;
+      const onError = (error: Error) => { broken = error; };
+      client.on("error", onError);
+
+      try {
+        await client.query("BEGIN");
+        const result = await work(executeWith(client));
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        await client.query("ROLLBACK").catch((failure: Error) => { broken = failure; });
+        throw error;
+      } finally {
+        client.off("error", onError);
+        client.release(broken);
+      }
+    },
+    close: () => pool.end(),
+  };
+}
+
+async function embeddedEngine(directory: string | undefined): Promise<Engine> {
+  let release: (() => void) | undefined;
+  let db: PGlite;
+
+  if (directory) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    release = await lockDirectory(`${directory}.lock`);
   }
 
-  return database;
+  try {
+    const { PGlite: Embedded } = await import("@electric-sql/pglite");
+    db = await Embedded.create(directory ? join(directory) : "memory://");
+  } catch (error) {
+    release?.();
+    throw error;
+  }
+
+  const executeWith = (client: Pick<PGlite, "query">): Execute => async (sql, params) => {
+    const result = await client.query(sql, params);
+    return { rows: result.rows, changes: result.affectedRows ?? 0 };
+  };
+
+  return {
+    execute: executeWith(db),
+    script: async (sql, execute) => {
+      for (const statement of sql.split(/;\s*\n/)) if (statement.trim()) await execute(statement, []);
+    },
+    transaction: (work) => db.transaction((tx) => work(executeWith(tx as unknown as PGlite))),
+    close: async () => {
+      try {
+        await db.close();
+      } finally {
+        release?.();
+      }
+    },
+  };
 }
 
-export function closeDatabase(): void {
+let engine: Engine | undefined;
 
-  database?.close();
-  database = undefined;
+/** The transaction the current async call chain runs in, if any. */
+const currentTransaction = new AsyncLocalStorage<{ execute: Execute; open: boolean }>();
+
+function active(): Engine {
+  if (!engine) throw new Error("Database is not open. Call openDatabase() during startup.");
+  return engine;
 }
 
-export function schemaVersion(): number {
-  return currentSchemaVersion(
-    getDatabase(),
-  );
+async function execute(sql: string, params: SqlValue[]): Promise<QueryResult> {
+  const transaction = currentTransaction.getStore();
+  try {
+    return await (transaction?.open ? transaction.execute : active().execute)(numbered(sql), storable(params));
+  } catch (error) {
+    throw translate(error);
+  }
+}
+
+/** Every row of a query. */
+export async function all<Row>(sql: string, ...params: SqlValue[]): Promise<Row[]> {
+  return (await execute(sql, params)).rows as Row[];
+}
+
+/** The first row of a query, or undefined. */
+export async function one<Row>(sql: string, ...params: SqlValue[]): Promise<Row | undefined> {
+  return (await all<Row>(sql, ...params))[0];
+}
+
+/** Runs a statement; returns how many rows it changed. */
+export async function run(sql: string, ...params: SqlValue[]): Promise<number> {
+  return (await execute(sql, params)).changes;
+}
+
+/**
+ * Runs `work` in a transaction: every query made inside it takes part, and
+ * everything is undone if it throws. Inside another transaction it joins it.
+ * Transactions with the same `lock` run one after the other, across
+ * processes: use it when `work` reads something to decide what to write.
+ */
+export async function transaction<T>(work: () => Promise<T>, lock?: string): Promise<T> {
+  if (currentTransaction.getStore()?.open) {
+    if (lock) await takeLock(lock);
+    return work();
+  }
+
+  try {
+    return await active().transaction((executeInside) => {
+      const scope = { execute: executeInside, open: true };
+      return currentTransaction.run(scope, async () => {
+        try {
+          if (lock) await takeLock(lock);
+          return await work();
+        } finally {
+          scope.open = false;
+        }
+      });
+    });
+  } catch (error) {
+    throw translate(error);
+  }
+}
+
+async function takeLock(name: string): Promise<void> {
+  await execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [`qualnexa:${name}`]);
+}
+
+export async function schemaVersion(): Promise<number> {
+  return (await one<{ version: number }>("SELECT COALESCE(MAX(version), 0)::int AS version FROM schema_migrations"))?.version ?? 0;
+}
+
+/** Applies pending migrations, each complete or not at all. */
+export async function migrate(migrations: readonly string[] = MIGRATIONS): Promise<void> {
+  for (;;) {
+    const done = await transaction(async () => {
+      await run("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+      const version = await schemaVersion();
+      if (version > migrations.length) throw new Error(`The database was created by a newer version of Qualnexa (schema ${version}).`);
+      const next = migrations[version];
+      if (next === undefined) return true;
+
+      await active().script(next, execute);
+      await run("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", version + 1, new Date().toISOString());
+      return false;
+    }, "migrations");
+
+    if (done) return;
+  }
+}
+
+/** Opens the database, applies pending migrations and makes it the one the stores use. */
+export async function openDatabase(target: DatabaseTarget, migrations: readonly string[] = MIGRATIONS): Promise<void> {
+  await closeDatabase();
+  engine = "url" in target ? serverEngine(target) : await embeddedEngine("directory" in target ? target.directory : undefined);
+
+  try {
+    await migrate(migrations);
+  } catch (error) {
+    await closeDatabase();
+    throw error;
+  }
+}
+
+export async function closeDatabase(): Promise<void> {
+  const closing = engine;
+  engine = undefined;
+  await closing?.close();
 }

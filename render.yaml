@@ -1,0 +1,40 @@
+# Publishes Qualnexa on Render (https://render.com). Steps: docs/PUBLICAR.md
+# Values marked `sync: false` are asked by Render and never live in this file.
+services:
+  - type: web
+    name: qualnexa
+    runtime: node
+    plan: free
+    region: virginia # the database should be in the same area
+    buildCommand: npm ci --include=dev --prefix backend && npm ci --include=dev --prefix frontend && npm run build
+    startCommand: node backend/dist/server.js
+    healthCheckPath: /api/platform/status
+    envVars:
+      - key: NODE_VERSION
+        value: 26.14.0
+      - key: QUALNEXA_HOSTED
+        value: "true"
+      # Written by the proxy of Render, so visitors cannot choose it.
+      - key: QUALNEXA_CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      # Keep a copy of it: without it the secrets saved in Settings cannot be read.
+      - key: QUALNEXA_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: QUALNEXA_ADMIN_EMAILS
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: QUALNEXA_S3_ENDPOINT
+        sync: false
+      - key: QUALNEXA_S3_REGION
+        value: us-east-1 # area of the Neon project; "auto" for Cloudflare R2
+      - key: QUALNEXA_S3_BUCKET
+        sync: false
+      - key: QUALNEXA_S3_ACCESS_KEY_ID
+        sync: false
+      - key: QUALNEXA_S3_SECRET_ACCESS_KEY
+        sync: false

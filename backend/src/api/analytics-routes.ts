@@ -60,7 +60,7 @@ const testHistoryQuerySchema =
     days: z.coerce.number().int().min(1).max(90).default(30),
   });
 
-const STATUSES = ["QUEUED", "RUNNING", "PASSED", "FAILED", "ERROR", "CANCELLED", "TIMEOUT"] as const;
+const STATUSES = ["QUEUED", "RUNNING", "PASSED", "FAILED", "NO_RESULTS", "ERROR", "CANCELLED", "TIMEOUT"] as const;
 
 const dashboardQuerySchema =
   z.object({
@@ -113,7 +113,7 @@ export async function analyticsRoutes(
 
     try {
       return buildComparison(
-        listProjectExecutionsSince(query.projectId, since),
+        await listProjectExecutionsSince(query.projectId, since),
         { dimension: query.dimension, days: query.days, tzOffsetMinutes: query.tzOffsetMinutes, now },
         query.a !== undefined && query.b !== undefined ? { a: query.a, b: query.b, includeUnchanged: query.includeUnchanged } : undefined,
       );
@@ -128,9 +128,9 @@ export async function analyticsRoutes(
     if (!parsed.success) return reply.code(400).send({ message: parsed.error.issues[0]?.message ?? "Invalid test history query." });
 
     const { projectId, testKey, days } = parsed.data;
-    const project = listProjects().find((item) => item.id === projectId);
+    const project = (await listProjects()).find((item) => item.id === projectId);
     const since = new Date(Date.now() - days * DAY_MS).toISOString();
-    return { projectId, projectName: project?.name, days, testKey, ...buildTestHistory(listProjectExecutionsSince(projectId, since), testKey) };
+    return { projectId, projectName: project?.name, days, testKey, ...buildTestHistory(await listProjectExecutionsSince(projectId, since), testKey) };
   });
 
   app.get(
@@ -156,10 +156,10 @@ export async function analyticsRoutes(
       };
 
       return buildReports(
-        listExecutionsCreatedSince(
+        await listExecutionsCreatedSince(
           new Date(periodBounds(options).start).toISOString(),
         ),
-        listProjects().map((project) => ({ id: project.id, name: project.name })),
+        (await listProjects()).map((project) => ({ id: project.id, name: project.name })),
         { projectId: parsed.data.projectId, statuses: parsed.data.status },
         options,
       );
@@ -194,15 +194,15 @@ export async function analyticsRoutes(
       return buildDashboard(
         {
           executions:
-            listExecutionsCreatedSince(
+            await listExecutionsCreatedSince(
               new Date(bounds.previousStart).toISOString(),
             ),
           latestPerProject:
-            listLatestExecutionPerProject(),
+            await listLatestExecutionPerProject(),
           active:
             listActiveExecutionJobs(),
           projects:
-            listProjects(),
+            await listProjects(),
         },
         options,
       );

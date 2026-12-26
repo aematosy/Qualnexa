@@ -130,6 +130,20 @@ test("period KPIs, rates over finished executions and comparison with the previo
   assert.deepEqual([dashboard.previous.executions, dashboard.previous.passRate, dashboard.previous.failureRate], [1, 0, 1]);
 });
 
+test("runs without results are counted apart and never move the rates", () => {
+  const executions = newestFirst([
+    execution("2026-12-04T10:00:00.000Z", "PASSED", { durationMs: 1000 }),
+    execution("2026-12-04T11:00:00.000Z", "FAILED", { durationMs: 1000 }),
+    execution("2026-12-04T12:00:00.000Z", "NO_RESULTS", { durationMs: 9000 }),
+  ]);
+
+  const { kpis, daily } = buildDashboard({ executions, latestPerProject: [], active: [], projects: [] }, { days: 7, tzOffsetMinutes: madrid, now });
+
+  assert.deepEqual([kpis.executions, kpis.finished, kpis.passed, kpis.noResults], [3, 2, 1, 1]);
+  assert.deepEqual([kpis.passRate, kpis.failureRate, kpis.errorRate, kpis.avgDurationMs], [0.5, 0.5, 0, 1000]);
+  assert.equal(daily.find((point) => point.date === "2026-12-04")?.noResults, 1);
+});
+
 test("an empty period has null rates and a full daily series of zeros", () => {
   const dashboard = buildDashboard(
     { executions: [execution("2026-12-06T08:00:00.000Z", "PASSED")], latestPerProject: [], active: [], projects: [] },

@@ -8,7 +8,7 @@ Define cómo Qualnexa crea, ejecuta, observa, cancela y cierra una ejecución (E
 
 ### Requirement: Ejecución asíncrona a partir de un plan
 
-El sistema SHALL ejecutar un proyecto en dos pasos: primero crea un plan de ejecución (`POST /api/executions/plan`) con la selección de tests, el environment y los checks de readiness; después crea la ejecución a partir de un plan `READY` (`POST /api/executions/jobs`). La creación de la ejecución MUST responder de inmediato con la Execution en estado `QUEUED` y su `id`, y el proceso MUST correr en background sin bloquear la petición HTTP.
+El sistema SHALL ejecutar un proyecto en dos pasos: primero crea un plan de ejecución (`POST /api/executions/plan`) con la selección de tests, el environment y los checks de readiness; después crea la ejecución a partir de un plan `READY` (`POST /api/executions/jobs`). La creación de la ejecución MUST responder de inmediato con la Execution en estado `QUEUED` y su `id`, y el proceso MUST correr en background sin bloquear la petición HTTP. Cada plan MUST ejecutarse una sola vez.
 
 #### Scenario: Plan listo lanza la ejecución en background
 
@@ -19,6 +19,11 @@ El sistema SHALL ejecutar un proyecto en dos pasos: primero crea un plan de ejec
 
 - **WHEN** el plan tiene algún check de readiness `BLOCKED`
 - **THEN** el plan queda en estado `BLOCKED` y `POST /api/executions/jobs` responde `400` sin crear la Execution
+
+#### Scenario: El mismo plan enviado dos veces
+
+- **WHEN** el cliente repite `POST /api/executions/jobs` con un `planId` ya ejecutado
+- **THEN** el sistema responde `200` con la Execution existente, sin crear otra
 
 ### Requirement: Resolución genérica del comando
 
@@ -36,7 +41,7 @@ El sistema SHALL resolver el proceso a ejecutar (ejecutable, argumentos, directo
 
 ### Requirement: Estados de ejecución
 
-Una Execution SHALL tener uno de estos estados: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `ERROR`, `CANCELLED`, `TIMEOUT`. `FAILED` MUST usarse solo cuando los resultados de tests parseados muestran fallos; cualquier otra terminación anómala por causa técnica, de configuración o de runtime MUST ser `ERROR`.
+Una Execution SHALL tener uno de estos estados: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `NO_RESULTS`, `ERROR`, `CANCELLED`, `TIMEOUT`. `FAILED` MUST usarse solo cuando los resultados de tests parseados muestran fallos; cualquier otra terminación anómala por causa técnica, de configuración o de runtime MUST ser `ERROR`.
 
 #### Scenario: Tests fallidos
 
@@ -45,7 +50,7 @@ Una Execution SHALL tener uno de estos estados: `QUEUED`, `RUNNING`, `PASSED`, `
 
 #### Scenario: Todos los tests pasan y el proceso termina bien
 
-- **WHEN** los resultados parseados no contienen fallos y el exit code es 0
+- **WHEN** los resultados parseados contienen al menos un test no omitido, ninguno fallido, y el exit code es 0
 - **THEN** la Execution termina en `PASSED`
 
 #### Scenario: Tests verdes pero el proceso falla
@@ -61,7 +66,7 @@ Una Execution SHALL tener uno de estos estados: `QUEUED`, `RUNNING`, `PASSED`, `
 #### Scenario: Proceso sin resultados y exit code 0
 
 - **WHEN** el proceso termina con exit code 0 y no se encontraron resultados de tests
-- **THEN** la Execution termina en `PASSED`
+- **THEN** la Execution termina en `NO_RESULTS` indicando que no se puede saber si los tests se ejecutaron
 
 #### Scenario: El proceso no puede arrancar
 
@@ -70,8 +75,8 @@ Una Execution SHALL tener uno de estos estados: `QUEUED`, `RUNNING`, `PASSED`, `
 
 #### Scenario: Reporte sin tests
 
-- **WHEN** el framework genera su reporte pero este lista 0 tests (por ejemplo, el scenario elegido está excluido por `@ignore`), aunque el exit code sea 0
-- **THEN** la Execution termina en `ERROR` con un mensaje que indica cuántos tests se planificaron y que el framework no ejecutó ninguno
+- **WHEN** el framework genera su reporte pero este lista 0 tests (por ejemplo, el scenario elegido está excluido por `@ignore`), y el exit code es 0
+- **THEN** la Execution termina en `NO_RESULTS` con un mensaje que indica cuántos tests se planificaron y que el framework no ejecutó ninguno
 
 ### Requirement: Origen de la ejecución
 
@@ -103,7 +108,7 @@ El sistema SHALL registrar el log de cada Execution como una secuencia ordenada 
 
 ### Requirement: Cancelación controlada
 
-El sistema SHALL permitir cancelar una Execution activa (`POST /api/executions/jobs/:id/cancel`) terminando únicamente el árbol de procesos asociado a esa Execution: primero con SIGTERM y, si sigue vivo tras 5 segundos, con SIGKILL. La Execution MUST terminar en `CANCELLED`.
+El sistema SHALL permitir cancelar una Execution activa (`POST /api/executions/jobs/:id/cancel`) terminando únicamente el árbol de procesos asociado a esa Execution: primero con SIGTERM y, si sigue vivo tras 5 segundos, con SIGKILL. Una Execution en espera MUST salir de la cola sin iniciar su proceso. En ambos casos MUST terminar en `CANCELLED`.
 
 #### Scenario: Cancelar una ejecución en curso
 
@@ -114,6 +119,11 @@ El sistema SHALL permitir cancelar una Execution activa (`POST /api/executions/j
 
 - **WHEN** se pide cancelar una Execution que no está en `QUEUED` ni `RUNNING`
 - **THEN** el sistema responde `400` sin cambiar su estado
+
+#### Scenario: Cancelar una ejecución en espera
+
+- **WHEN** el usuario cancela una Execution en `QUEUED`
+- **THEN** termina en `CANCELLED` y su proceso nunca se inicia
 
 ### Requirement: Timeout
 
@@ -145,21 +155,26 @@ El sistema SHALL convertir los reportes JUnit XML del framework a un resultado n
 
 ### Requirement: Artifacts de la ejecución
 
-El sistema SHALL recolectar al terminar los artifacts conocidos del framework del proyecto (reportes HTML, capturas, videos, etc.), copiarlos a un directorio propio de la Execution y permitir descargarlos (`GET /api/executions/jobs/:id/artifacts/:index/download`).
+El sistema SHALL recolectar al terminar los artifacts conocidos del framework del proyecto (reportes HTML, capturas, videos, etc.), guardarlos como propios de la Execution y permitir descargarlos (`GET /api/executions/jobs/:id/artifacts/:index/download`). Solo MUST incluir archivos creados o reescritos por esa ejecución y los recursos que sus reportes necesitan.
 
 #### Scenario: Descargar un artifact
 
 - **WHEN** el usuario descarga un artifact listado en una Execution terminada
-- **THEN** el sistema devuelve el archivo como adjunto, o `404` si ya no existe en disco
+- **THEN** el sistema devuelve el archivo como adjunto, o `404` si ya no existe
 
 #### Scenario: Nombre del reporte comprimido
 
 - **WHEN** una ejecución de `Karate_v2_demo` iniciada el 6/12/2026 a las 14:47 genera varios archivos HTML de reporte
 - **THEN** se agrupan en `karate-v2-demo_061226_1447.zip`, que se descarga con ese nombre
 
+#### Scenario: Capturas de una ejecución anterior
+
+- **WHEN** la carpeta del proyecto conserva capturas y reportes de otra ejecución y la actual no genera ninguno
+- **THEN** la Execution no tiene artifacts
+
 ### Requirement: Persistencia de ejecuciones
 
-Cada Execution SHALL guardarse en almacenamiento persistente al crearse y en cada cambio de estado, incluido el estado final con su exit code, resultado normalizado, artifacts y error. Sus entradas de log MUST guardarse a intervalos de pocos segundos mientras está `RUNNING` y completas al terminar. Una Execution terminada y su log MUST poder consultarse después de reiniciar el backend, con la misma información que antes del reinicio.
+Cada Execution SHALL guardarse en almacenamiento persistente al crearse y en cada cambio de estado, incluido el estado final con su exit code, resultado normalizado, artifacts y error. Sus entradas de log MUST guardarse a intervalos de pocos segundos mientras está `RUNNING` y completas al terminar. Una Execution terminada MUST poder consultarse después de reiniciar el backend con la misma información; su log y sus artifacts, hasta que venza su conservación.
 
 #### Scenario: Ejecución terminada tras un reinicio
 
@@ -279,3 +294,59 @@ Cada resultado por test SHALL enlazarse con el test del catálogo planificado en
 
 - **WHEN** Karate reporta `[1.2:14] Filtrar reservas desde CSV - lastname=Brown`, una fila de Examples del outline declarado en la línea 7
 - **THEN** su resultado se enlaza con `…/csv-data-driven.feature:7`
+
+### Requirement: Ejecuciones sin resultados
+
+`PASSED` MUST exigir resultados parseados con al menos un test no omitido; el exit code 0 por sí solo MUST NOT bastar. Un proceso que termina bien sin resultados que prueben que se ejecutaron tests SHALL terminar en `NO_RESULTS`, con ciclo de vida `COMPLETED`.
+
+#### Scenario: Comando que no ejecuta tests
+
+- **WHEN** un Custom Command termina con exit code 0 sin generar ningún reporte
+- **THEN** la Execution termina en `NO_RESULTS` con ciclo de vida `COMPLETED`, nunca en `PASSED`
+
+#### Scenario: Todos los tests omitidos
+
+- **WHEN** el reporte lista 2 tests, los 2 omitidos, y el exit code es 0
+- **THEN** la Execution termina en `NO_RESULTS` indicando que se omitieron todos
+
+### Requirement: Lectura de fallos en JUnit XML
+
+El sistema SHALL considerar fallido todo `<testcase>` que contenga un `<failure>` o `<error>`, tenga o no atributos o contenido y aunque aparezca repetido, y SHALL leer los tests de las suites anidadas a cualquier profundidad. Los totales de una `<testsuite>` MUST usarse solo cuando no contiene tests ni suites.
+
+#### Scenario: Fallo solo con texto
+
+- **WHEN** un reporte contiene `<failure>expected 1</failure>` sin atributos
+- **THEN** el test cuenta como fallido con ese texto como mensaje
+
+#### Scenario: Fallo vacío o repetido
+
+- **WHEN** un test contiene `<failure/>` o varios `<failure>`
+- **THEN** cuenta como un único test fallido
+
+#### Scenario: Suites anidadas
+
+- **WHEN** una suite contiene otra suite con un test fallido
+- **THEN** el fallo se cuenta una sola vez y la Execution no termina en `PASSED`
+
+### Requirement: Cola de ejecuciones
+
+El sistema SHALL ejecutar a la vez como máximo `QUALNEXA_MAX_CONCURRENT_EXECUTIONS` ejecuciones (de 1 a 32, 2 por defecto) y nunca dos cuyas carpetas de trabajo coincidan o estén una dentro de otra. Las demás MUST esperar en `QUEUED`, con una entrada `system` que lo indique, e iniciarse por orden de creación cuando puedan.
+
+#### Scenario: Límite alcanzado
+
+- **WHEN** hay 2 ejecuciones en curso con el límite por defecto y se lanza una tercera
+- **THEN** la tercera queda en `QUEUED` y empieza cuando termina una de las otras
+
+#### Scenario: Dos ejecuciones del mismo proyecto
+
+- **WHEN** se lanza un proyecto que ya está en ejecución
+- **THEN** la segunda espera a que termine la primera, y las de otros proyectos no se retrasan por ella
+
+### Requirement: Archivos de resultados dañados
+
+Un XML de resultados de la ejecución que no se puede leer o está mal formado SHALL nombrarse en el log con su causa y MUST NOT contarse. La Execution MUST terminar en `FAILED` si los demás resultados muestran fallos y en `ERROR` en otro caso, indicando que los resultados están incompletos.
+
+#### Scenario: Reporte cortado junto a otro correcto
+
+- **WHEN** un reporte está completo y en verde y otro quedó a medio escribir
+- **THEN** la Execution termina en `ERROR` y nombra el archivo dañado

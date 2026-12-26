@@ -75,7 +75,7 @@ export async function executionPreferencesRoutes(
         };
 
       const project =
-        getProject(id);
+        await getProject(id);
 
       if (!project) {
         return reply
@@ -87,7 +87,7 @@ export async function executionPreferencesRoutes(
       }
 
       return (
-        getExecutionPreferences(id) ?? {
+        await getExecutionPreferences(id) ?? {
           projectId: id,
         }
       );
@@ -107,7 +107,7 @@ export async function executionPreferencesRoutes(
         };
 
       const project =
-        getProject(id);
+        await getProject(id);
 
       if (!project) {
         return reply

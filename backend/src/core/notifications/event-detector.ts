@@ -25,6 +25,14 @@ import type {
 
 const FINISHED: ReadonlySet<ExecutionJob["status"]> = new Set(["PASSED", "FAILED", "ERROR", "TIMEOUT"]);
 const FAILING: ReadonlySet<ExecutionJob["status"]> = new Set(["FAILED", "ERROR", "TIMEOUT"]);
+/**
+ * Whether the execution deserves an "execution failed" alert: also when the
+ * framework reported 0 tests, but not when a command simply has no reports.
+ */
+export function isFailingExecution(job: ExecutionJob): boolean {
+  return FAILING.has(job.status) || (job.status === "NO_RESULTS" && job.result !== undefined);
+}
+
 const FLAKY_WINDOW = 10;
 const PASS_RATE_DAYS = 7;
 const PASS_RATE_MIN_EXECUTIONS = 3;
@@ -81,7 +89,7 @@ export function detectEvents(job: ExecutionJob, history: StoredExecution[], now 
   const tests = job.result?.tests ?? [];
   const detected: DetectedEvents = { scope, origin, passRate: { before: null, after: null, executions: 0 } };
 
-  if (FAILING.has(job.status)) {
+  if (isFailingExecution(job)) {
     detected.failed = { tests: tests.filter((test) => test.status === "FAILED").map((test) => affected(job, test)) };
   }
 
@@ -110,7 +118,8 @@ export function detectEvents(job: ExecutionJob, history: StoredExecution[], now 
 
   const windowStart = now - PASS_RATE_DAYS * DAY_MS;
   const recent = others.filter((item) => finishedAt(item) >= windowStart).map((item) => item.job);
-  detected.passRate = { before: passRate(recent), after: passRate([job, ...recent]), executions: recent.length + 1 };
+  const withThis = FINISHED.has(job.status) ? [job, ...recent] : recent;
+  detected.passRate = { before: passRate(recent), after: passRate(withThis), executions: withThis.length };
 
   return detected;
 }

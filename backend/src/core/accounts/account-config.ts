@@ -1,4 +1,8 @@
 import {
+  isHosted,
+} from "../../config/hosted.js";
+
+import {
   effectiveEnv,
 } from "../settings/settings-store.js";
 
@@ -32,7 +36,8 @@ function trimUrl(value: string): string {
 }
 
 /** Reads the account configuration (UI settings + environment) at the time of the call. */
-export function readAccountConfig(env: NodeJS.ProcessEnv = effectiveEnv()): AccountConfig {
+export async function readAccountConfig(given?: NodeJS.ProcessEnv): Promise<AccountConfig> {
+  const env = given ?? await effectiveEnv();
   const frontendUrl = trimUrl(env.FRONTEND_URL?.trim() || "http://127.0.0.1:5173");
   const publicUrl = trimUrl(env.QUALNEXA_PUBLIC_URL?.trim() || frontendUrl);
   const days = Number(env.QUALNEXA_SESSION_DAYS);
@@ -49,7 +54,7 @@ export function readAccountConfig(env: NodeJS.ProcessEnv = effectiveEnv()): Acco
   };
 
   return {
-    production: env.NODE_ENV === "production",
+    production: env.NODE_ENV === "production" || isHosted(env),
     frontendUrl,
     publicUrl,
     adminEmails: list(env.QUALNEXA_ADMIN_EMAILS),

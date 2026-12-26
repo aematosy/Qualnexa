@@ -6,13 +6,18 @@ import type {
   ExecutionTestResultStatus,
 } from "./model.js";
 
-/** PASSED/FAILED finished normally; ERROR/TIMEOUT broke; the rest map 1:1. */
+import {
+  allTestsSkipped,
+} from "./execution-outcome.js";
+
+/** PASSED/FAILED/NO_RESULTS finished normally; ERROR/TIMEOUT broke; the rest map 1:1. */
 export function deriveLifecycleStatus(
   status: ExecutionJobStatus,
 ): ExecutionLifecycleStatus {
   switch (status) {
     case "PASSED":
     case "FAILED":
+    case "NO_RESULTS":
       return "COMPLETED";
     case "TIMEOUT":
       return "ERROR";
@@ -25,7 +30,8 @@ export function deriveLifecycleStatus(
 export function deriveTestResultStatus(
   result: ExecutionResult | undefined,
 ): ExecutionTestResultStatus {
-  if (!result || result.total === 0) {
+  // Skipped tests give no verdict either.
+  if (!result || result.total === 0 || allTestsSkipped(result)) {
     return "NO_RESULTS";
   }
 

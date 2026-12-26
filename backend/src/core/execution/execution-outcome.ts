@@ -16,6 +16,9 @@ export interface ProcessOutcomeInput {
 
   /** Tests the plan expected to run, to explain an empty report. */
   plannedTestCount?: number | undefined;
+
+  /** Result files of this execution that are damaged. */
+  unreadableReports?: string[] | undefined;
 }
 
 export interface ExecutionOutcome {
@@ -24,12 +27,39 @@ export interface ExecutionOutcome {
   error?: string | undefined;
 }
 
+/** Whether there are results but every test was skipped: nothing was verified. */
+export function allTestsSkipped(
+  result: ExecutionResult,
+): boolean {
+  return result.total > 0 &&
+    result.failed === 0 &&
+    result.skipped >= result.total;
+}
+
+export function describeUnreadableReports(
+  files: string[],
+): string {
+  const shown = files.slice(0, 3).join(", ");
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+
+  return `${files.length} result file(s) are damaged and could not be read (${shown}${more}), so the results are incomplete.`;
+}
+
+export function describeSkippedTests(
+  result: ExecutionResult,
+): string {
+  return `All ${result.total} test(s) were skipped, so nothing was verified.`;
+}
+
 /**
  * Decides the final status of a process that ran to completion.
  *
  * Only parsed test results can prove that tests ran: a non-zero exit code
  * on its own does not distinguish failing tests from a broken build, a bad
  * command or a crashed runner, so without results it is reported as ERROR.
+ * Likewise, exit code 0 without any test result is NO_RESULTS, not PASSED,
+ * and so is a run whose tests were all skipped. With damaged result files the
+ * missing part may hide failures, so the run is never green.
  */
 export function resolveProcessOutcome(
   input: ProcessOutcomeInput,
@@ -55,7 +85,23 @@ export function resolveProcessOutcome(
     };
   }
 
-  // A report that lists no tests proves that nothing ran: never a PASSED.
+  const unreadable =
+    input.unreadableReports ?? [];
+
+  if (unreadable.length > 0) {
+    return {
+      status:
+        input.result && input.result.failed > 0
+          ? "FAILED"
+          : "ERROR",
+
+      error:
+        describeUnreadableReports(unreadable),
+    };
+  }
+
+  // A report that lists no tests proves that nothing ran: never a PASSED,
+  // and an ERROR when the process failed as well.
   if (input.result && input.result.total === 0) {
     const planned =
       input.plannedTestCount && input.plannedTestCount > 0
@@ -64,7 +110,9 @@ export function resolveProcessOutcome(
 
     return {
       status:
-        "ERROR",
+        input.exitCode === 0
+          ? "NO_RESULTS"
+          : "ERROR",
 
       error:
         `No tests were executed: ${planned}the framework reported 0 tests. ` +
@@ -89,8 +137,18 @@ export function resolveProcessOutcome(
           "ERROR",
 
         error:
-          `All ${result.total} reported test(s) passed, but the process exited with code ${input.exitCode}. ` +
+          `None of the ${result.total} reported test(s) failed, but the process exited with code ${input.exitCode}. ` +
           "Check the logs for build or runner errors.",
+      };
+    }
+
+    if (allTestsSkipped(result)) {
+      return {
+        status:
+          "NO_RESULTS",
+
+        error:
+          describeSkippedTests(result),
       };
     }
 
@@ -103,7 +161,11 @@ export function resolveProcessOutcome(
   if (input.exitCode === 0) {
     return {
       status:
-        "PASSED",
+        "NO_RESULTS",
+
+      error:
+        "The process finished with exit code 0, but no test results were found, so Qualnexa cannot tell whether tests ran. " +
+        "Make sure the command writes a JUnit XML report.",
     };
   }
 

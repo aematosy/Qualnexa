@@ -20,7 +20,7 @@ const IDLE_REFRESH_MS = 30_000;
  */
 export function useDashboard(
   days: DashboardPeriod,
-  refreshKey: number,
+  refreshKey: string,
 ) {
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [loading, setLoading] = useState(false);

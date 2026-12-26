@@ -56,17 +56,17 @@ export function DevMailbox() {
     <div className="mx-auto min-h-screen max-w-2xl px-6 py-12">
       <a href="#/login" className="mb-6 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--accent-strong)]"><ArrowLeft size={13} />Back to sign in</a>
       <div className="mb-2 flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]"><Inbox size={19} /></span>
+        <span className="flex h-10 w-10 items-center justify-center rounded-control bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]"><Inbox size={19} /></span>
         <div className="flex-1">
           <h1 className="text-[22px] font-semibold tracking-tight">Dev mailbox</h1>
           <p className="text-[12.5px] text-[var(--text-tertiary)]">No email provider is configured, so Qualnexa keeps its emails here instead of sending them. An administrator can connect Resend in Settings → Email.</p>
         </div>
-        <button type="button" onClick={load} className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-3 py-2 text-[12px] font-semibold"><RefreshCw size={13} />Refresh</button>
+        <button type="button" onClick={load} className="inline-flex items-center gap-1.5 rounded-control border border-[var(--hairline-strong)] px-3 py-2 text-[12px] font-semibold"><RefreshCw size={13} />Refresh</button>
       </div>
 
-      {error && <div className="mt-6 rounded-[12px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>}
+      {error && <div className="mt-6 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>}
       {!mails && !error && <div className="mt-8 flex items-center gap-2 text-[13px] text-[var(--text-quaternary)]"><Loader2 size={15} className="animate-spin" />Loading…</div>}
-      {mails?.length === 0 && <div className="mt-8 rounded-[14px] border border-dashed border-[var(--hairline-strong)] px-4 py-10 text-center text-[13px] text-[var(--text-tertiary)]">No emails yet. Emails are kept in memory until the backend restarts.</div>}
+      {mails?.length === 0 && <div className="mt-8 rounded-control border border-dashed border-[var(--hairline-strong)] px-4 py-10 text-center text-[13px] text-[var(--text-tertiary)]">No emails yet. Emails are kept in memory until the backend restarts.</div>}
 
       <ul className="mt-6 space-y-2.5">
         {mails?.map((mail, index) => {
@@ -74,7 +74,7 @@ export function DevMailbox() {
           // Newest first: an older email of the same kind to the same person was replaced.
           const replaced = Boolean(action) && mails.slice(0, index).some((other) => other.to === mail.to && actionOf(other)?.label === action?.label);
           return (
-            <li key={`${mail.createdAt}-${index}`} className="flex items-center gap-3 rounded-[14px] border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
+            <li key={`${mail.createdAt}-${index}`} className="flex items-center gap-3 rounded-control border border-[var(--hairline)] bg-[var(--surface)] px-4 py-3">
               <Mail size={16} className="shrink-0 text-[var(--text-quaternary)]" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-semibold">{mail.subject}</div>
@@ -82,7 +82,7 @@ export function DevMailbox() {
               </div>
               {action && (replaced
                 ? <span className="shrink-0 text-[11.5px] text-[var(--text-quaternary)]">Replaced by a newer email</span>
-                : <a href={action.href} className="shrink-0 rounded-[10px] bg-[var(--accent-strong)] px-3.5 py-2 text-[12px] font-semibold text-white">{action.label}</a>)}
+                : <a href={action.href} className="shrink-0 rounded-control bg-[var(--accent-fill)] px-3.5 py-2 text-[12px] font-semibold text-white">{action.label}</a>)}
             </li>
           );
         })}

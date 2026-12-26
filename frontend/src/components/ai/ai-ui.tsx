@@ -25,7 +25,7 @@ import {
 export const VERDICTS: Record<Verdict, { label: string; tone: string; dot: string }> = {
   PRODUCT_BUG: { label: "Product bug", tone: "text-[var(--badge-red-text)] bg-[var(--danger-soft-surface)] border-[var(--danger-soft-border)]", dot: "var(--status-failed)" },
   TEST_BUG: { label: "Test bug", tone: "text-[var(--badge-orange-text)] bg-[var(--warning-soft-surface)] border-[var(--warning-soft-border)]", dot: "var(--status-error)" },
-  ENVIRONMENT: { label: "Environment", tone: "text-[#8944ab] dark:text-[#d2a8ff] bg-[#af52de]/10 border-[#af52de]/25", dot: "#af52de" },
+  ENVIRONMENT: { label: "Environment", tone: "text-[#8944ab] dark:text-[#d2a8ff] bg-[var(--accent-fill)]/10 border-[#af52de]/25", dot: "var(--accent-strong)" },
   TEST_DATA: { label: "Test data", tone: "text-[var(--badge-blue-text)] bg-[var(--accent-soft-surface)] border-[var(--accent-soft-border)]", dot: "var(--accent-strong)" },
   FLAKY: { label: "Flaky", tone: "text-[#9a6700] dark:text-[#f2cc60] bg-[#fbb315]/12 border-[#fbb315]/30", dot: "#fbb315" },
   INFRASTRUCTURE: { label: "Infrastructure", tone: "text-[var(--text-secondary)] bg-[var(--fill-tertiary)] border-[var(--hairline-strong)]", dot: "var(--text-tertiary)" },
@@ -35,7 +35,7 @@ export const VERDICTS: Record<Verdict, { label: string; tone: string; dot: strin
 export function VerdictBadge({ verdict }: { verdict: Verdict }) {
   const style = VERDICTS[verdict] ?? VERDICTS.UNKNOWN;
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${style.tone}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-chip border px-2.5 py-0.5 text-[11px] font-semibold ${style.tone}`}>
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: style.dot }} />
       {style.label}
     </span>
@@ -48,7 +48,7 @@ export function LevelPill({ level, prefix }: { level: Level; prefix: string }) {
     : level === "MEDIUM"
       ? "text-[var(--badge-orange-text)] bg-[var(--warning-soft-surface)]"
       : "text-[var(--badge-green-text)] bg-[var(--success-soft-surface)]";
-  return <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] ${tone}`}>{prefix ? `${prefix} ` : ""}{level.toLowerCase()}</span>;
+  return <span className={`rounded-chip px-2 py-0.5 text-[10.5px] font-semibold ${tone}`}>{prefix ? `${prefix} ` : ""}{level.toLowerCase()}</span>;
 }
 
 export function ConfidenceMeter({ value }: { value: number }) {
@@ -79,7 +79,7 @@ export function useAiStatus() {
 export function ProviderBadge({ status }: { status: AiStatus }) {
   const Icon = status.external ? Cloud : HardDrive;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]" title={status.detail}>
+    <span className="inline-flex items-center gap-1.5 rounded-chip border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]" title={status.detail}>
       <Icon size={13} className={status.ready ? "text-[var(--accent-strong)]" : "text-[var(--text-quaternary)]"} />
       {status.label ?? status.provider}{status.model ? ` · ${status.model}` : ""}
       <span className={`h-1.5 w-1.5 rounded-full ${status.ready ? "bg-[var(--status-passed)]" : "bg-[var(--status-error)]"}`} />
@@ -90,7 +90,7 @@ export function ProviderBadge({ status }: { status: AiStatus }) {
 /** Shown instead of AI actions when the backend has no usable provider. */
 export function ProviderSetup({ status }: { status: AiStatus }) {
   return (
-    <div className="rounded-[20px] border border-[var(--warning-soft-border)] bg-[var(--warning-soft-surface)] p-5">
+    <div className="rounded-panel border border-[var(--warning-soft-border)] bg-[var(--warning-soft-surface)] p-5">
       <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--badge-orange-text)]">
         <TriangleAlert size={16} />
         AI provider not ready
@@ -123,9 +123,9 @@ export function Thinking({ label, since }: { label: string; since?: string }) {
   const seconds = since ? Math.max(0, Math.round((now - Date.parse(since)) / 1000)) : undefined;
 
   return (
-    <div className="flex items-center gap-3 rounded-[16px] border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/60 px-4 py-3 text-[12.5px] text-[var(--text-secondary)]">
+    <div className="flex items-center gap-3 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/60 px-4 py-3 text-[12.5px] text-[var(--text-secondary)]">
       <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--accent-strong)]">
-        <span className="qn-pulse-ring absolute inset-0 rounded-full bg-[var(--accent-strong)]/30" />
+        <span className="qn-pulse-ring absolute inset-0 rounded-full bg-[var(--accent-fill)]/30" />
         <Bot size={16} className="relative" />
       </span>
       <span className="flex-1">{label}</span>
@@ -150,7 +150,7 @@ function InlineText({ content }: { content: Inline[] }) {
         switch (part.type) {
           case "strong": return <strong key={index} className="font-semibold text-[var(--text-primary)]">{part.text}</strong>;
           case "em": return <em key={index}>{part.text}</em>;
-          case "code": return <code key={index} className="rounded-[6px] bg-[var(--fill-tertiary)] px-1.5 py-0.5 font-mono text-[11.5px]">{part.text}</code>;
+          case "code": return <code key={index} className="rounded-chip bg-[var(--fill-tertiary)] px-1.5 py-0.5 font-mono text-[11.5px]">{part.text}</code>;
           default: return <span key={index}>{part.text}</span>;
         }
       })}
@@ -177,7 +177,7 @@ export function Markdown({ text }: { text: string }) {
             );
           }
           case "code":
-            return <pre key={index} className="overflow-x-auto rounded-[12px] bg-[var(--fill-quaternary)] p-3 font-mono text-[11.5px]">{block.text}</pre>;
+            return <pre key={index} className="overflow-x-auto rounded-control bg-[var(--fill-quaternary)] p-3 font-mono text-[11.5px]">{block.text}</pre>;
           case "table":
             return (
               <div key={index} className="overflow-x-auto">

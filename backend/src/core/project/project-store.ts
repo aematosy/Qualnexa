@@ -3,7 +3,10 @@ import type {
 } from "./model.js";
 
 import {
-  getDatabase,
+  all,
+  one,
+  run,
+  transaction,
 } from "../../infrastructure/persistence/database.js";
 
 function parseManifest(
@@ -23,77 +26,64 @@ function parseManifest(
  */
 export function saveProject(
   manifest: ProjectManifest,
-): ProjectManifest {
+): Promise<ProjectManifest> {
 
-  const db =
-    getDatabase();
+  return transaction(async () => {
+    const existing =
+      await one<{ id: string }>(
+        "SELECT id FROM projects WHERE location = ?",
+        manifest.source.location,
+      );
 
-  const existing =
-    db.prepare(
-      "SELECT id FROM projects WHERE location = ?",
-    ).get(
-      manifest.source.location,
-    ) as { id: string } | undefined;
+    const stored: ProjectManifest = {
+      ...manifest,
 
-  const stored: ProjectManifest = {
-    ...manifest,
+      id:
+        existing?.id ??
+        manifest.id,
+    };
 
-    id:
-      existing?.id ??
-      manifest.id,
-  };
+    const now =
+      new Date().toISOString();
 
-  const now =
-    new Date().toISOString();
+    await run(
+      `INSERT INTO projects (id, location, manifest, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET
+         manifest = excluded.manifest,
+         updated_at = excluded.updated_at`,
+      stored.id,
+      stored.source.location,
+      JSON.stringify(stored),
+      now,
+      now,
+    );
 
-  db.prepare(
-    `INSERT INTO projects (id, location, manifest, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET
-       manifest = excluded.manifest,
-       updated_at = excluded.updated_at`,
-  ).run(
-    stored.id,
-    stored.source.location,
-    JSON.stringify(stored),
-    now,
-    now,
-  );
-
-  return stored;
+    return stored;
+  }, "projects");
 }
 
-export function listProjects():
-  ProjectManifest[] {
+export async function listProjects():
+  Promise<ProjectManifest[]> {
 
-  return getDatabase()
-    .prepare(
-      "SELECT manifest FROM projects ORDER BY created_at, rowid",
-    )
-    .all()
+  return (await all("SELECT manifest FROM projects ORDER BY created_at, position"))
     .map(parseManifest);
 }
 
-export function getProject(
+export async function getProject(
   id: string,
-): ProjectManifest | undefined {
+): Promise<ProjectManifest | undefined> {
 
   const row =
-    getDatabase()
-      .prepare(
-        "SELECT manifest FROM projects WHERE id = ?",
-      )
-      .get(id);
+    await one("SELECT manifest FROM projects WHERE id = ?", id);
 
   return row
     ? parseManifest(row)
     : undefined;
 }
 
-export function clearProjects():
-  void {
+export async function clearProjects():
+  Promise<void> {
 
-  getDatabase()
-    .prepare("DELETE FROM projects")
-    .run();
+  await run("DELETE FROM projects");
 }

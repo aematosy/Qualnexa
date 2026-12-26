@@ -113,23 +113,22 @@ test("no check when everything runs or the framework applies the selection", () 
   assert.equal(service.assessSelection(serenity, plan({ type: "LABELS", labels: ["@a"] })), undefined);
 });
 
-test("a new execution records the plan's selection and planned test count", () => {
-  const database = useTempDatabase();
+test("a new execution records the plan's selection and planned test count", async () => {
+  const database = await useTempDatabase();
 
   try {
     const smoke = { ...plan({ type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" }), testCount: 4 };
-    const job = service.createJob(serenity, smoke, "MANUAL");
+    const job = await service.createJob(serenity, smoke, "MANUAL");
 
     resetExecutionMemory();
     resetLogMemory();
-    database.reopen();
 
-    const stored = getExecutionJob(job.id);
+    const stored = await getExecutionJob(job.id);
     assert.deepEqual(stored?.selection, { type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" });
     assert.equal(stored?.plannedTestCount, 4);
   } finally {
     resetExecutionMemory();
     resetLogMemory();
-    database.dispose();
+    await database.dispose();
   }
 });

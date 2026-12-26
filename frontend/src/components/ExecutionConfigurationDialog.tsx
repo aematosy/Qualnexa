@@ -1,931 +1,216 @@
-import {
-  ChevronDown,
-  ChevronRight,
-  Cpu,
-  Play,
-  Tags,
-  X,
-} from "lucide-react";
+import { toolLabel } from "../lib/execution-format";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChevronRight, Loader2 } from "lucide-react";
 
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import type { ProjectManifest } from "../types/api-project";
+import type { JdkCandidate } from "../types/environment";
+import type { ExecutionSelection } from "../types/execution";
+import type { CustomCommandConfig, ExecutionPreferences } from "../types/execution-job";
+import { formatCommandArguments, parseCommandArguments } from "../lib/command-line";
+import { Alert, Dialog, Segmented } from "./ui";
 
-import type {
-  ProjectManifest,
-} from "../types/api-project";
-
-import type {
-  ExecutionSelection,
-} from "../types/execution";
-
-import type {
-  CustomCommandConfig,
-  ExecutionPreferences,
-} from "../types/execution-job";
-
-import type {
-  JdkCandidate,
-} from "../types/environment";
-
-import {
-  formatCommandArguments,
-  parseCommandArguments,
-} from "../lib/command-line.ts";
-
-
-type Props = {
-  project: ProjectManifest | null;
-
-  selection:
-    ExecutionSelection | null;
-
+interface Props {
+  project: ProjectManifest;
+  selection: ExecutionSelection;
   onClose: () => void;
+  onConfirm: (projectId: string, selection: ExecutionSelection, environment?: string) => void;
+}
 
-  onConfirm: (
-    projectId: string,
-    selection: ExecutionSelection,
-    environment?: string,
-  ) => void;
-};
+interface CommandForm {
+  enabled: boolean;
+  executable: string;
+  arguments: string;
+  workingDirectory: string;
+  timeoutMinutes: string;
+  /** Not editable here: kept as loaded so saving never drops it. */
+  environment?: Record<string, string>;
+}
 
-export function ExecutionConfigurationDialog({
-  project,
-  selection,
-  onClose,
-  onConfirm,
-}: Props) {
-  const [
-    environment,
-    setEnvironment,
-  ] = useState("");
+const NO_COMMAND: CommandForm = { enabled: false, executable: "", arguments: "", workingDirectory: "", timeoutMinutes: "30" };
 
-  const [
-    selectedLabels,
-    setSelectedLabels,
-  ] = useState<string[]>([]);
-
-  const [
-    labelMatch,
-    setLabelMatch,
-  ] = useState<"ANY" | "ALL">(
-    "ANY",
+function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[13px] font-medium">{label}</span>
+      {children}
+      {(error || hint) && <span className={`mt-1.5 block text-[12px] leading-[18px] ${error ? "text-[var(--badge-red-text)]" : "text-[var(--text-quaternary)]"}`}>{error ?? hint}</span>}
+    </label>
   );
+}
 
-  const [
-    jdks,
-    setJdks,
-  ] = useState<JdkCandidate[]>([]);
+function labelsOf(project: ProjectManifest, selection: ExecutionSelection): string[] {
+  const scope = selection.type === "LABELS" ? selection.containerId : undefined;
+  const containers = project.testCatalog.containers.filter((container) => !scope || container.id === scope);
+  return [...new Set(containers.flatMap((container) => [...container.labels, ...container.tests.flatMap((test) => test.labels)]))].sort((left, right) => left.localeCompare(right));
+}
 
-  const [
-    selectedJdkPath,
-    setSelectedJdkPath,
-  ] = useState("");
+export function ExecutionConfigurationDialog({ project, selection, onClose, onConfirm }: Props) {
+  const [environment, setEnvironment] = useState(() => (project.environments.find((item) => item.isDefault) ?? project.environments[0])?.id ?? "");
+  const [labels, setLabels] = useState<string[]>(selection.type === "LABELS" ? selection.labels : []);
+  const [labelMatch, setLabelMatch] = useState<"ANY" | "ALL">(selection.type === "LABELS" ? selection.labelMatch : "ANY");
+  const [jdks, setJdks] = useState<JdkCandidate[]>([]);
+  const [jdkPath, setJdkPath] = useState("");
+  const [command, setCommand] = useState<CommandForm>(NO_COMMAND);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  // Saving before the stored preferences are known would erase them.
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const [
-    advancedOpen,
-    setAdvancedOpen,
-  ] = useState(false);
-
-  const [
-    customCommandEnabled,
-    setCustomCommandEnabled,
-  ] = useState(false);
-
-  const [
-    customExecutable,
-    setCustomExecutable,
-  ] = useState("");
-
-  const [
-    customArguments,
-    setCustomArguments,
-  ] = useState("");
-
-  const [
-    customWorkingDirectory,
-    setCustomWorkingDirectory,
-  ] = useState("");
-
-  const [
-    customTimeoutMinutes,
-    setCustomTimeoutMinutes,
-  ] = useState("30");
-
-  // Not editable here yet: kept as loaded so saving never drops them.
-  const [
-    customEnvironment,
-    setCustomEnvironment,
-  ] = useState<Record<string, string> | undefined>(
-    undefined,
-  );
-
-  const parsedCustomArguments =
-    useMemo(
-      () =>
-        parseCommandArguments(
-          customArguments,
-        ),
-      [customArguments],
-    );
-
-  const customArgumentsError =
-    customCommandEnabled &&
-    !parsedCustomArguments.ok
-      ? parsedCustomArguments.error
-      : null;
-
-  const requiredJavaVersion =
-    project?.runtimes.find(
-      (runtime) =>
-        runtime.type === "JAVA",
-    )?.versionConstraint;
-
-  const requiresJava =
-    useMemo(
-      () =>
-        project?.runtimes.some(
-          (runtime) =>
-            runtime.type === "JAVA",
-        ) ??
-        false,
-      [project],
-    );
+  const java = project.runtimes.find((runtime) => runtime.type === "JAVA");
+  const projectId = project.id;
 
   useEffect(() => {
-    if (!project || !requiresJava) {
-      setJdks([]);
-      return;
-    }
+    let cancelled = false;
+    setError(null);
 
-    void (async () => {
-      try {
-        const response =
-          await fetch(
-            "/api/environment/jdks",
-          );
-
-        if (response.ok) {
-          setJdks(
-            (await response.json()) as JdkCandidate[],
-          );
-        }
-      } catch {
-        setJdks([]);
-      }
-    })();
-  }, [project, requiresJava]);
-
-  useEffect(() => {
-    if (!project) {
-      return;
-    }
-
-    void (async () => {
-      try {
-        const response =
-          await fetch(
-            `/api/projects/${project.id}/execution-preferences`,
-          );
-
-        if (!response.ok) {
-          return;
-        }
-
-        const preferences =
-          (await response.json()) as ExecutionPreferences;
-
-        setSelectedJdkPath(
-          preferences.jdkPath ?? "",
-        );
-
+    void fetch(`/api/projects/${projectId}/execution-preferences`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const preferences = (await response.json()) as ExecutionPreferences;
+        if (cancelled) return;
+        setJdkPath(preferences.jdkPath ?? "");
         if (preferences.customCommand) {
-          setCustomCommandEnabled(true);
+          const saved = preferences.customCommand;
+          setCommand({
+            enabled: true,
+            executable: saved.executable,
+            arguments: formatCommandArguments(saved.arguments),
+            workingDirectory: saved.workingDirectory ?? "",
+            timeoutMinutes: String(saved.timeoutMinutes ?? 30),
+            environment: saved.environment,
+          });
           setAdvancedOpen(true);
-
-          setCustomExecutable(
-            preferences.customCommand.executable,
-          );
-
-          setCustomArguments(
-            formatCommandArguments(
-              preferences.customCommand.arguments,
-            ),
-          );
-
-          setCustomEnvironment(
-            preferences.customCommand.environment,
-          );
-
-          setCustomWorkingDirectory(
-            preferences.customCommand.workingDirectory ??
-              "",
-          );
-
-          setCustomTimeoutMinutes(
-            String(
-              preferences.customCommand.timeoutMinutes ??
-                30,
-            ),
-          );
-        } else {
-          setCustomCommandEnabled(false);
-          setCustomEnvironment(undefined);
         }
-      } catch {
-        // Keep defaults if preferences cannot be loaded.
-      }
-    })();
-  }, [project]);
+        setLoaded(true);
+      })
+      .catch(() => { if (!cancelled) setError("The saved settings of this project could not be loaded."); });
 
-  const defaultEnvironment =
-    useMemo(() => {
-      if (!project) {
-        return "";
-      }
+    return () => { cancelled = true; };
+  }, [projectId, attempt]);
 
-      return (
-        project.environments.find(
-          (item) =>
-            item.isDefault,
-        )?.id ??
-        project.environments[0]?.id ??
-        ""
-      );
-    }, [project]);
-
+  const needsJava = Boolean(java);
   useEffect(() => {
-    setEnvironment(
-      defaultEnvironment,
-    );
-  }, [defaultEnvironment]);
+    if (!needsJava) return;
+    void fetch("/api/environment/jdks").then(async (response) => { if (response.ok) setJdks((await response.json()) as JdkCandidate[]); }).catch(() => undefined);
+  }, [needsJava]);
 
-  useEffect(() => {
-    if (
-      selection?.type ===
-      "LABELS"
-    ) {
-      setSelectedLabels(
-        selection.labels,
-      );
-
-      setLabelMatch(
-        selection.labelMatch,
-      );
-
-      return;
-    }
-
-    setSelectedLabels([]);
-    setLabelMatch("ANY");
-  }, [selection]);
-
-  const scopedContainers =
-    useMemo(() => {
-      if (!project) {
-        return [];
-      }
-
-      if (
-        selection?.type ===
-          "LABELS" &&
-        selection.containerId
-      ) {
-        return project.testCatalog.containers.filter(
-          (container) =>
-            container.id ===
-            selection.containerId,
-        );
-      }
-
-      return project.testCatalog.containers;
-    }, [
-      project,
-      selection,
-    ]);
-
-  const availableLabels =
-    useMemo(() => {
-      const labels =
-        new Set<string>();
-
-      for (
-        const container
-        of scopedContainers
-      ) {
-        for (
-          const label
-          of container.labels
-        ) {
-          labels.add(label);
-        }
-
-        for (
-          const test
-          of container.tests
-        ) {
-          for (
-            const label
-            of test.labels
-          ) {
-            labels.add(label);
-          }
-        }
-      }
-
-      return [
-        ...labels,
-      ].sort(
-        (left, right) =>
-          left.localeCompare(
-            right,
-          ),
-      );
-    }, [scopedContainers]);
-
-  if (
-    !project ||
-    !selection
-  ) {
-    return null;
-  }
-
-  const activeProject =
-    project;
-
-  const activeSelection =
-    selection;
-
-  const labelVocabulary =
-    resolveLabelVocabulary(
-      activeProject,
-      activeSelection,
-    );
-
-  const selectionDescription =
-    describeSelection(
-      activeProject,
-      activeSelection,
-    );
-
-  const requiresLabelSelection =
-    activeSelection.type ===
-    "LABELS";
-
-  const canPrepare =
-    (
-      !requiresLabelSelection ||
-      selectedLabels.length > 0
-    ) &&
-    !customArgumentsError;
-
-  function toggleLabel(
-    label: string,
-  ) {
-    setSelectedLabels(
-      (current) =>
-        current.includes(label)
-          ? current.filter(
-              (item) =>
-                item !== label,
-            )
-          : [
-              ...current,
-              label,
-            ],
-    );
-  }
+  const availableLabels = useMemo(() => labelsOf(project, selection), [project, selection]);
+  const parsed = useMemo(() => parseCommandArguments(command.arguments), [command.arguments]);
+  const minutes = Number(command.timeoutMinutes);
+  const executableError = command.enabled && !command.executable.trim() ? "Write the program to run, for example mvn or npx." : null;
+  const argumentsError = command.enabled && !parsed.ok ? parsed.error : null;
+  const timeoutError = command.enabled && !(Number.isInteger(minutes) && minutes >= 1) ? "Use a whole number of minutes, 1 or more." : null;
+  const byLabel = selection.type === "LABELS";
+  const canPrepare = loaded && !saving && (!byLabel || labels.length > 0) && !executableError && !argumentsError && !timeoutError;
 
   async function confirm() {
-    const resolvedSelection:
-      ExecutionSelection =
-      activeSelection.type ===
-      "LABELS"
-        ? {
-            type: "LABELS",
-            labels:
-              selectedLabels,
-            labelMatch,
-            ...(activeSelection.containerId
-              ? {
-                  containerId:
-                    activeSelection.containerId,
-                }
-              : {}),
-          }
-        : activeSelection;
+    if (!canPrepare) return;
+    setSaving(true);
+    setError(null);
 
-    // The plan reads the saved preferences (custom command, pinned JDK),
-    // so they must be stored before it is prepared.
-    await savePreferences();
-
-    onConfirm(
-      activeProject.id,
-      resolvedSelection,
-      environment ||
-        undefined,
-    );
-  }
-
-  async function savePreferences() {
-
-    const customCommand:
-      CustomCommandConfig | null =
-      customCommandEnabled &&
-      customExecutable.trim()
-        ? {
-            executable:
-              customExecutable.trim(),
-
-            arguments:
-              parsedCustomArguments.ok
-                ? parsedCustomArguments.arguments
-                : [],
-
-            environment:
-              customEnvironment,
-
-            workingDirectory:
-              customWorkingDirectory.trim() ||
-              undefined,
-
-            timeoutMinutes:
-              Number(
-                customTimeoutMinutes,
-              ) || undefined,
-          }
-        : null;
+    const customCommand: CustomCommandConfig | null = command.enabled ? {
+      executable: command.executable.trim(),
+      arguments: parsed.ok ? parsed.arguments : [],
+      environment: command.environment,
+      workingDirectory: command.workingDirectory.trim() || undefined,
+      timeoutMinutes: minutes,
+    } : null;
 
     try {
-      await fetch(
-        `/api/projects/${activeProject.id}/execution-preferences`,
-        {
-          method: "PUT",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body: JSON.stringify({
-            jdkPath:
-              selectedJdkPath ||
-              null,
-
-            customCommand,
-          }),
-        },
-      );
-    } catch {
-      // Execution will fall back to previously saved preferences.
+      // The plan reads the saved preferences, so they are stored first; if
+      // that fails the run would use older ones, and it must not start.
+      const response = await fetch(`/api/projects/${projectId}/execution-preferences`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jdkPath: jdkPath || null, customCommand }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message ?? "The settings could not be saved, so nothing was run.");
+      }
+      onConfirm(projectId, selection.type === "LABELS" ? { type: "LABELS", labels, labelMatch, ...(selection.containerId ? { containerId: selection.containerId } : {}) } : selection, environment.trim() || undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The settings could not be saved, so nothing was run.");
+      setSaving(false);
     }
   }
 
+  const change = (patch: Partial<CommandForm>) => setCommand((current) => ({ ...current, ...patch }));
+  const source = project.environments.find((item) => item.id === environment)?.source;
+  const tools = [...project.runtimes, ...project.buildTools].map((item) => toolLabel(item)).join(", ");
+
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-5 backdrop-blur-md">
-      <div className="glass-panel animate-pop-in flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[22px] border border-[var(--hairline)] shadow-[0_24px_64px_rgba(0,0,0,0.25)]">
+    <Dialog
+      title={`Run ${project.name}`}
+      description={`${describeSelection(project, selection)}${tools ? ` · needs ${tools}` : ""}`}
+      onClose={onClose}
+      width="max-w-xl"
+      footer={(
+        <>
+          <button type="button" onClick={onClose} className="qn-btn qn-btn-secondary">Cancel</button>
+          <button type="button" disabled={!canPrepare} onClick={() => void confirm()} className="qn-btn qn-btn-primary">{saving && <Loader2 size={14} className="animate-spin" />}Review execution</button>
+        </>
+      )}
+    >
+      <div className="space-y-5">
+        {error && <Alert className="" onRetry={loaded ? undefined : () => setAttempt(attempt + 1)}>{error}</Alert>}
 
-        <header className="flex items-center justify-between border-b border-[var(--hairline)] px-6 py-5">
+        {byLabel && (
           <div>
-            <h2 className="text-[16px] font-semibold tracking-tight">
-              Execution configuration
-            </h2>
-
-            <p className="mt-1 text-[11.5px] text-[var(--text-quaternary)]">
-              Configure the execution before preparing the plan.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-2 transition hover:bg-[var(--fill-tertiary)]"
-          >
-            <X size={18} />
-          </button>
-        </header>
-
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
-
-          <section className="grid gap-4 md:grid-cols-2">
-            <InfoCard
-              label="Project"
-              value={
-                activeProject.name
-              }
-            />
-
-            <InfoCard
-              label="Selection"
-              value={
-                selectionDescription
-              }
-            />
-          </section>
-
-
-          {requiresLabelSelection && (
-            <section className="space-y-3">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2 text-[13px] font-semibold">
-                    <Tags size={15} className="text-accent" />
-                    {labelVocabulary}
-                  </div>
-
-                  <p className="mt-1 text-[11.5px] text-[var(--text-quaternary)]">
-                    Select one or more values discovered from this execution scope.
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 rounded-full border border-[var(--hairline-strong)] bg-[var(--fill-quaternary)] p-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setLabelMatch(
-                        "ANY",
-                      )
-                    }
-                    className={[
-                      "rounded-full px-3 py-1.5 text-[11px] font-semibold transition",
-                      labelMatch ===
-                      "ANY"
-                        ? "bg-accent text-white shadow-sm shadow-accent/30"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]",
-                    ].join(" ")}
-                  >
-                    ANY
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setLabelMatch(
-                        "ALL",
-                      )
-                    }
-                    className={[
-                      "rounded-full px-3 py-1.5 text-[11px] font-semibold transition",
-                      labelMatch ===
-                      "ALL"
-                        ? "bg-accent text-white shadow-sm shadow-accent/30"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]",
-                    ].join(" ")}
-                  >
-                    ALL
-                  </button>
-                </div>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-[13px] font-medium">{resolveLabelVocabulary(project, selection)} <span className="font-normal text-[var(--text-quaternary)]">{labels.length} chosen</span></span>
+              <Segmented label="Match" value={labelMatch} onChange={setLabelMatch} options={[{ value: "ANY", label: "Any of them" }, { value: "ALL", label: "All of them" }]} />
+            </div>
+            {availableLabels.length === 0 ? <p className="text-[13px] text-[var(--badge-orange-text)]">These tests have no labels to choose from.</p> : (
+              <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto">
+                {availableLabels.map((label) => {
+                  const chosen = labels.includes(label);
+                  return <button key={label} type="button" aria-pressed={chosen} onClick={() => setLabels((current) => (chosen ? current.filter((item) => item !== label) : [...current, label]))} className={`h-7 rounded-chip border px-2.5 text-[12.5px] transition-colors ${chosen ? "border-transparent bg-[var(--accent-fill)] font-medium text-white" : "border-[var(--hairline-strong)] text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}>{label}</button>;
+                })}
               </div>
-
-              {availableLabels.length >
-              0 ? (
-                <div className="max-h-64 overflow-y-auto rounded-[16px] border border-[var(--hairline)] bg-[var(--fill-quinary)] p-3">
-                  <div className="flex flex-wrap gap-2">
-                    {availableLabels.map(
-                      (label) => {
-                        const selected =
-                          selectedLabels.includes(
-                            label,
-                          );
-
-                        return (
-                          <button
-                            key={label}
-                            type="button"
-                            onClick={() =>
-                              toggleLabel(
-                                label,
-                              )
-                            }
-                            className={[
-                              "rounded-full border px-3 py-2 text-[11.5px] font-medium transition",
-                              selected
-                                ? "border-accent bg-accent text-white shadow-sm shadow-accent/30"
-                                : "border-[var(--hairline-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--hairline-heavy)] hover:bg-[var(--fill-quaternary)]",
-                            ].join(" ")}
-                          >
-                            {label}
-                          </button>
-                        );
-                      },
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-[16px] border border-[#ff9f0a]/30 bg-[#ff9f0a]/10 px-4 py-3">
-                  <div className="text-[13px] font-medium text-[var(--badge-orange-text)]">
-                    No labels were discovered
-                  </div>
-
-                  <p className="mt-1 text-[11.5px] text-[var(--badge-orange-text)]/85">
-                    The selected execution scope does not expose any labels.
-                  </p>
-                </div>
-              )}
-
-              <div className="text-[11.5px] text-[var(--text-quaternary)]">
-                {selectedLabels.length} selected
-              </div>
-            </section>
-          )}
-
-          <section>
-            <label className="mb-2 block text-[13px] font-semibold">
-              Environment
-            </label>
-
-
-            <input
-              list="qualnexa-environment-suggestions"
-              value={environment}
-              onChange={(event) =>
-                setEnvironment(
-                  event.target.value,
-                )
-              }
-              placeholder="dev, qa, staging..."
-              className="w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
-            />
-
-            <datalist id="qualnexa-environment-suggestions">
-              {activeProject.environments.map(
-                (item) => (
-                  <option
-                    key={item.id}
-                    value={item.id}
-                  >
-                    {item.displayName}
-                  </option>
-                ),
-              )}
-            </datalist>
-
-            {activeProject.environments.length > 0 ? (
-              <EnvironmentSource
-                project={activeProject}
-                environment={environment}
-              />
-            ) : (
-              <p className="mt-2 text-[11.5px] leading-5 text-[var(--text-quaternary)]">
-                No fixed environment list was detected for this project —
-                type any value your test suite expects (it will be passed
-                through, e.g. as <code className="rounded bg-[var(--fill-quaternary)] px-1 py-0.5">-Dkarate.env</code>,{" "}
-                <code className="rounded bg-[var(--fill-quaternary)] px-1 py-0.5">serenity.environment</code>, or an equivalent
-                environment variable for your framework).
-              </p>
             )}
-          </section>
+          </div>
+        )}
 
-          <section>
-            <div className="mb-2 text-[13px] font-semibold">
-              Runtime requirements
-            </div>
+        <Field label="Environment" hint={project.environments.length === 0 ? "This project names no environments. Leave it empty, or type the value your tests expect." : source ? `Defined in ${source}` : undefined}>
+          <input list="qn-environments" value={environment} onChange={(event) => setEnvironment(event.target.value)} placeholder="Project default" className="qn-input w-full" />
+          <datalist id="qn-environments">{project.environments.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}</datalist>
+        </Field>
 
-            <div className="flex flex-wrap gap-2">
-              {activeProject.runtimes.map(
-                (runtime) => (
-                  <span
-                    key={`${runtime.type}:${runtime.versionConstraint ?? ""}`}
-                    className="rounded-full border border-[var(--hairline-strong)] bg-[var(--fill-quaternary)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-secondary)]"
-                  >
-                    {runtime.type}
-                    {runtime.versionConstraint
-                      ? ` ${runtime.versionConstraint}`
-                      : ""}
-                  </span>
-                ),
-              )}
+        {java && (
+          <Field label="Java version" hint="Automatic uses the installed version closest to what the project asks for. Your system default is never changed.">
+            <select value={jdkPath} onChange={(event) => setJdkPath(event.target.value)} className="qn-input w-full">
+              <option value="">{java.versionConstraint ? `Automatic (Java ${java.versionConstraint})` : "Automatic"}</option>
+              {jdkPath && !jdks.some((jdk) => jdk.path === jdkPath) && <option value={jdkPath}>{jdkPath}</option>}
+              {jdks.map((jdk) => <option key={jdk.path} value={jdk.path}>{[jdk.version ?? "Unknown", jdk.vendor, jdk.isSystemDefault ? "(system default)" : undefined].filter(Boolean).join(" ")}</option>)}
+            </select>
+          </Field>
+        )}
 
-              {activeProject.buildTools.map(
-                (buildTool) => (
-                  <span
-                    key={`${buildTool.type}:${buildTool.versionConstraint ?? ""}`}
-                    className="rounded-full border border-[var(--hairline-strong)] bg-[var(--fill-quaternary)] px-3 py-1.5 text-[11.5px] font-medium text-[var(--text-secondary)]"
-                  >
-                    {buildTool.type}
-                    {buildTool.versionConstraint
-                      ? ` ${buildTool.versionConstraint}`
-                      : ""}
-                  </span>
-                ),
-              )}
-            </div>
-          </section>
-
-          {requiresJava && (
-            <section>
-              <label className="mb-2 flex items-center gap-2 text-[13px] font-semibold">
-                <Cpu size={14} className="text-accent" />
-                Java virtual machine
-              </label>
-
-              <select
-                value={selectedJdkPath}
-                onChange={(event) =>
-                  setSelectedJdkPath(
-                    event.target.value,
-                  )
-                }
-                className="w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-3 text-[13px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
-              >
-                <option value="">
-                  {requiredJavaVersion
-                    ? `Automatic — Java ${requiredJavaVersion} required by the project`
-                    : "Automatic — system default"}
-                </option>
-
-                {jdks.map((jdk) => (
-                  <option
-                    key={jdk.path}
-                    value={jdk.path}
-                  >
-                    {jdk.version ?? "?"}
-                    {jdk.vendor
-                      ? ` — ${jdk.vendor}`
-                      : ""}
-                    {jdk.isSystemDefault
-                      ? " (system default)"
-                      : ""}
-                    {" — "}
-                    {jdk.path}
-                  </option>
-                ))}
-              </select>
-
-              <p className="mt-2 text-[11.5px] leading-5 text-[var(--text-quaternary)]">
-                Automatic picks the installed JDK matching the project's Java
-                version (or the closest newer one). Choose a JDK to pin it for
-                this project. Your system's default Java is never changed.
-              </p>
-            </section>
-          )}
-
-          <section>
-            <button
-              type="button"
-              onClick={() =>
-                setAdvancedOpen(
-                  (current) => !current,
-                )
-              }
-              className="flex w-full items-center gap-2 text-[13px] font-semibold"
-            >
-              {advancedOpen ? (
-                <ChevronDown size={14} />
-              ) : (
-                <ChevronRight size={14} />
-              )}
-              Advanced: custom command
-            </button>
-
-            {advancedOpen && (
-              <div className="mt-3 space-y-4 rounded-[16px] border border-[var(--hairline)] bg-[var(--fill-quaternary)] p-4">
-                <label className="flex items-center gap-2 text-[12.5px] text-[var(--text-secondary)]">
-                  <input
-                    type="checkbox"
-                    checked={customCommandEnabled}
-                    onChange={(event) =>
-                      setCustomCommandEnabled(
-                        event.target.checked,
-                      )
-                    }
-                    className="h-4 w-4 accent-accent"
-                  />
-                  Run this project with a custom command instead of the
-                  detected framework recipe
-                </label>
-
-                {customCommandEnabled && (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-tertiary)]">
-                        Executable
-                      </label>
-
-                      <input
-                        value={customExecutable}
-                        onChange={(event) =>
-                          setCustomExecutable(
-                            event.target.value,
-                          )
-                        }
-                        placeholder="mvn"
-                        className="w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-[11.5px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
-                      />
+        <div>
+          <button type="button" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)} className="flex items-center gap-1.5 text-[13px] font-medium"><ChevronRight size={15} className={`transition-transform duration-200 ${advancedOpen ? "rotate-90" : ""}`} />Custom command{command.enabled && !advancedOpen && <span className="font-normal text-[var(--text-quaternary)]">in use</span>}</button>
+          <div className="qn-collapse" data-open={advancedOpen} inert={!advancedOpen}>
+            <div>
+              <div className="space-y-4 pl-[21px] pt-3">
+                <label className="flex items-start gap-2.5 text-[13px] text-[var(--text-secondary)]"><input type="checkbox" checked={command.enabled} onChange={(event) => change({ enabled: event.target.checked })} className="mt-0.5 h-4 w-4 accent-[var(--accent-fill)]" />Use my own command instead of the one Qualnexa detects. It is saved for this project.</label>
+                {command.enabled && (
+                  <div className="animate-fade-in space-y-4">
+                    <Field label="Program" error={executableError}><input value={command.executable} onChange={(event) => change({ executable: event.target.value })} placeholder="mvn" className="qn-input w-full font-mono" /></Field>
+                    <Field label="Arguments" error={argumentsError} hint="Quote the ones with spaces. No shell expands them."><input value={command.arguments} onChange={(event) => change({ arguments: event.target.value })} aria-invalid={Boolean(argumentsError)} placeholder="test -Dkarate.env=qa" className="qn-input w-full font-mono" /></Field>
+                    <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_140px]">
+                      <Field label="Folder"><input value={command.workingDirectory} onChange={(event) => change({ workingDirectory: event.target.value })} placeholder={project.source.location} className="qn-input w-full font-mono" /></Field>
+                      <Field label="Time limit (min)" error={timeoutError}><input type="number" min="1" value={command.timeoutMinutes} onChange={(event) => change({ timeoutMinutes: event.target.value })} className="qn-input w-full" /></Field>
                     </div>
-
-                    <div>
-                      <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-tertiary)]">
-                        Arguments
-                      </label>
-
-                      <input
-                        value={customArguments}
-                        onChange={(event) =>
-                          setCustomArguments(
-                            event.target.value,
-                          )
-                        }
-                        placeholder="test -Dkarate.env=qa"
-                        aria-invalid={Boolean(customArgumentsError)}
-                        className={`w-full rounded-[10px] border bg-[var(--surface)] px-3 py-2 font-mono text-[11.5px] outline-none transition focus:ring-2 ${
-                          customArgumentsError
-                            ? "border-[#ff3b30] focus:border-[#ff3b30] focus:ring-[#ff3b30]/25"
-                            : "border-[var(--hairline-strong)] focus:border-accent focus:ring-accent/25"
-                        }`}
-                      />
-
-                      <p
-                        className={`mt-1 text-[11px] ${
-                          customArgumentsError
-                            ? "text-[var(--badge-red-text)]"
-                            : "text-[var(--text-quaternary)]"
-                        }`}
-                      >
-                        {customArgumentsError ??
-                          "Quote arguments that contain spaces, e.g. -c 'echo hello; exit 1'. Nothing is expanded by a shell."}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-tertiary)]">
-                          Working directory
-                        </label>
-
-                        <input
-                          value={customWorkingDirectory}
-                          onChange={(event) =>
-                            setCustomWorkingDirectory(
-                              event.target.value,
-                            )
-                          }
-                          placeholder={
-                            activeProject.source.location
-                          }
-                          className="w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-[11.5px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-[11.5px] font-medium text-[var(--text-tertiary)]">
-                          Timeout (minutes)
-                        </label>
-
-                        <input
-                          value={customTimeoutMinutes}
-                          onChange={(event) =>
-                            setCustomTimeoutMinutes(
-                              event.target.value,
-                            )
-                          }
-                          type="number"
-                          min="1"
-                          className="w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-2 text-[11.5px] outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/25"
-                        />
-                      </div>
-                    </div>
-
-                    <p className="text-[11.5px] leading-5 text-[var(--text-quaternary)]">
-                      Use this for frameworks Qualnexa does not know yet
-                      (Cypress, custom scripts, etc). The command runs from
-                      the working directory above with the selected JVM
-                      applied if this project requires Java.
-                    </p>
                   </div>
                 )}
               </div>
-            )}
-          </section>
+            </div>
+          </div>
         </div>
-
-        <footer className="flex items-center justify-end gap-3 border-t border-[var(--hairline)] bg-[var(--fill-quinary)] px-6 py-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-[var(--hairline-strong)] bg-[var(--surface)] px-4 py-2.5 text-[13px] font-medium transition hover:bg-[var(--fill-tertiary)] active:scale-[0.97]"
-          >
-            Cancel
-          </button>
-
-          <button
-            type="button"
-            disabled={
-              !canPrepare
-            }
-            onClick={() => {
-              void confirm();
-            }}
-            className="flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[13px] font-semibold text-white shadow-sm shadow-accent/30 transition hover:bg-accent-dark active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-[var(--fill-secondary)] disabled:text-[var(--text-quinary)] disabled:shadow-none"
-          >
-            <Play size={15} />
-            Prepare execution
-          </button>
-        </footer>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -967,7 +252,7 @@ function describeSelection(
     selection.type ===
     "ALL"
   ) {
-    return "All";
+    return "All tests";
   }
 
   if (
@@ -1031,56 +316,4 @@ function describeSelection(
   }
 
   return "Label selection";
-}
-
-function EnvironmentSource({
-  project,
-  environment,
-}: {
-  project: ProjectManifest;
-  environment: string;
-}) {
-  if (!environment) {
-    return null;
-  }
-
-  const selected =
-    project.environments.find(
-      (item) =>
-        item.id ===
-        environment,
-    );
-
-  if (!selected?.source) {
-    return null;
-  }
-
-  return (
-    <div className="mt-2 text-[11.5px] text-[var(--text-quaternary)]">
-      Discovered from:{" "}
-      <span className="font-medium text-[var(--text-secondary)]">
-        {selected.source}
-      </span>
-    </div>
-  );
-}
-
-function InfoCard({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="rounded-[16px] border border-[var(--hairline)] bg-[var(--fill-quaternary)] p-4">
-      <div className="text-[11.5px] font-medium text-[var(--text-quaternary)]">
-        {label}
-      </div>
-
-      <div className="mt-1 break-words text-[13px] font-semibold">
-        {value}
-      </div>
-    </div>
-  );
 }

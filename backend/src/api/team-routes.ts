@@ -32,8 +32,8 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
   const admin = { preHandler: requireAdmin };
 
   app.get("/api/team", admin, async () => ({
-    users: listAccounts().map((account) => ({ ...publicAccount(account), sessions: countUserSessions(account.id) })),
-    invitations: accounts.listInvitations(),
+    users: await Promise.all((await listAccounts()).map(async (account) => ({ ...publicAccount(account), sessions: await countUserSessions(account.id) }))),
+    invitations: await accounts.listInvitations(),
   }));
 
   app.patch("/api/team/users/:id", admin, async (request, reply) => {
@@ -51,8 +51,8 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
     }
 
     try {
-      const updated = updateMembership((request.params as { id: string }).id, changes);
-      return { user: { ...publicAccount(updated), sessions: countUserSessions(updated.id) } };
+      const updated = await updateMembership((request.params as { id: string }).id, changes);
+      return { user: { ...publicAccount(updated), sessions: await countUserSessions(updated.id) } };
     } catch (error) {
       return sendKnownError(reply, error);
     }
@@ -60,8 +60,8 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.post("/api/team/invitations", admin, async (request, reply) => {
     try {
-      const { invitation, delivery } = await accounts.invite(request.account as Account, body(request).email, body(request).role);
-      return reply.code(201).send({ invitation, delivery });
+      const sent = await accounts.invite(request.account as Account, body(request).email, body(request).role);
+      return reply.code(201).header("Cache-Control", "no-store").send(sent);
     } catch (error) {
       return sendKnownError(reply, error);
     }
@@ -69,7 +69,8 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.post("/api/team/invitations/:id/resend", admin, async (request, reply) => {
     try {
-      return await accounts.resendInvitation(request.account as Account, (request.params as { id: string }).id);
+      const sent = await accounts.resendInvitation(request.account as Account, (request.params as { id: string }).id);
+      return reply.header("Cache-Control", "no-store").send(sent);
     } catch (error) {
       return sendKnownError(reply, error);
     }
@@ -77,7 +78,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.delete("/api/team/invitations/:id", admin, async (request, reply) => {
     try {
-      accounts.cancelInvitation((request.params as { id: string }).id);
+      await accounts.cancelInvitation((request.params as { id: string }).id);
       return { ok: true };
     } catch (error) {
       if (error instanceof AccountError) return sendKnownError(reply, error);

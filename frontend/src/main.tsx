@@ -1,10 +1,12 @@
-import { StrictMode } from 'react'
+import { lazy, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.tsx'
 import { ThemeProvider } from './theme.tsx'
 import { AuthGate } from './components/auth/AuthGate.tsx'
 import { installSessionWatcher } from './lib/session.ts'
+
+// The workspace is downloaded after the session is known: visitors never need it.
+const App = lazy(() => import('./App.tsx'))
 
 installSessionWatcher()
 

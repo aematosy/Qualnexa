@@ -8,19 +8,15 @@ import {
 
 import {
   ArrowLeft,
-  Bot,
   CheckCircle2,
   Inbox,
   KeyRound,
-  Layers,
   Loader2,
   LogIn,
   Mail,
-  ShieldCheck,
   TriangleAlert,
   User,
   UserPlus,
-  Webhook,
 } from "lucide-react";
 
 import type {
@@ -36,6 +32,14 @@ import {
   type AuthMode,
   type AuthPage,
 } from "../../lib/public-route";
+
+import {
+  HOSTED,
+} from "../../lib/platform";
+
+import {
+  Logo,
+} from "../shell/Logo";
 
 import {
   GitHubMark,
@@ -57,7 +61,7 @@ function Field({ label, icon, ...props }: { label: string; icon: ReactNode } & R
   return (
     <label className="block">
       <span className="mb-1.5 block text-[11.5px] font-semibold text-[var(--text-secondary)]">{label}</span>
-      <span className="flex items-center gap-2 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 transition focus-within:border-[var(--accent-strong)] focus-within:shadow-[0_0_0_3px_var(--accent-soft-surface)]">
+      <span className="flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 transition focus-within:border-[var(--accent-strong)] focus-within:shadow-[0_0_0_3px_var(--accent-soft-surface)]">
         <span className="text-[var(--text-quaternary)]">{icon}</span>
         <input {...props} className="h-10 w-full bg-transparent text-[13px] outline-none placeholder:text-[var(--text-quinary)]" />
       </span>
@@ -86,38 +90,26 @@ function Notice({ tone, children }: { tone: "error" | "success" | "info"; childr
       ? "border-[var(--status-passed)]/25 bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]"
       : "border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)] text-[var(--text-secondary)]";
   const Icon = tone === "error" ? TriangleAlert : tone === "success" ? CheckCircle2 : Inbox;
-  return <div className={`flex items-start gap-2 rounded-[12px] border px-3 py-2.5 text-[12.5px] leading-5 ${style}`}><Icon size={14} className="mt-0.5 shrink-0" /><span>{children}</span></div>;
+  return <div className={`flex items-start gap-2 rounded-control border px-3 py-2.5 text-[12.5px] leading-5 ${style}`}><Icon size={14} className="mt-0.5 shrink-0" /><span>{children}</span></div>;
 }
 
+const POINTS = [
+  { title: "Every framework in one place", text: "Playwright, Karate, Serenity, Pytest or any command, run and tracked the same way." },
+  { title: "Your pipelines included", text: "GitHub Actions, GitLab CI and Jenkins publish their results here." },
+  { title: "Failures explained", text: "Triage, unstable tests and briefings, written from your real history." },
+];
+
 function Brand() {
-  const points = [
-    { icon: <Layers size={16} />, title: "Every framework, one place", text: "Playwright, Karate, Serenity, Pytest, Cypress or any command, run and tracked the same way." },
-    { icon: <Webhook size={16} />, title: "Your pipelines included", text: "GitHub Actions, GitLab CI and Jenkins publish their results next to local runs." },
-    { icon: <Bot size={16} />, title: "AI that reads the failures", text: "Triage, flaky test analysis and quality briefings on your real history." },
-  ];
   return (
-    <aside className="relative hidden overflow-hidden bg-gradient-to-br from-[#0a2540] via-[#0b3d91] to-[#5e5ce6] p-12 text-white lg:flex lg:flex-col lg:justify-between">
-      <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/10 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-32 left-10 h-96 w-96 rounded-full bg-[#5ac8fa]/20 blur-3xl" />
-      <div className="relative flex items-center gap-2.5 text-[17px] font-semibold tracking-tight">
-        <span className="flex h-9 w-9 items-center justify-center rounded-[12px] bg-white/15 backdrop-blur"><ShieldCheck size={19} /></span>
-        Qualnexa
+    <aside className="hidden bg-[#101824] p-12 text-white lg:flex lg:flex-col lg:justify-between">
+      <a href="#/" className="flex items-center gap-2.5 text-[16px] font-semibold"><Logo size={28} />Qualnexa</a>
+      <div className="qn-page max-w-md">
+        <h1 className="text-[36px] font-semibold leading-[1.12] tracking-[-0.025em]">Know whether your tests are telling you something.</h1>
+        <dl className="mt-10 divide-y divide-white/10 border-y border-white/10">
+          {POINTS.map((point) => <div key={point.title} className="py-4"><dt className="text-[14px] font-medium">{point.title}</dt><dd className="mt-0.5 text-[13px] leading-5 text-[#a9b6c6]">{point.text}</dd></div>)}
+        </dl>
       </div>
-      <div className="relative max-w-md">
-        <h1 className="text-[34px] font-semibold leading-tight tracking-tight">Quality engineering, observed end to end.</h1>
-        <div className="mt-8 space-y-5">
-          {points.map((point) => (
-            <div key={point.title} className="flex gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white/12">{point.icon}</span>
-              <div>
-                <div className="text-[14px] font-semibold">{point.title}</div>
-                <div className="mt-0.5 text-[12.5px] leading-5 text-white/70">{point.text}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="relative text-[11.5px] text-white/50">Self-hosted · your data stays in your infrastructure</div>
+      <p className="text-[12.5px] text-[#8b99ab]">{HOSTED ? "Private space: only invited people can enter." : "Self-hosted. Your data stays in your infrastructure."}</p>
     </aside>
   );
 }
@@ -240,7 +232,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
     if (page.kind === "reset") return { title: "Choose a new password", text: "Other sessions of your account will be signed out." };
     if (mode === "signup") return { title: providers?.firstAccount ? "Create the administrator account" : "Create your account", text: providers?.firstAccount ? "This is a new Qualnexa workspace: the first account manages the team and the settings." : "Use your work email. You'll confirm it before signing in." };
     if (mode === "forgot") return { title: "Reset your password", text: "We'll email you a link to choose a new one." };
-    return { title: "Sign in to Qualnexa", text: "Welcome back." };
+    return { title: "Sign in to Qualnexa", text: "Use the account of your workspace." };
   }, [page.kind, invitation, mode, providers?.firstAccount]);
 
   const showProviders = page.kind === "form" && mode !== "forgot" && (providers?.google || providers?.github);
@@ -253,13 +245,13 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,1fr)]">
       <Brand />
       <main className="flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-[400px]">
+        <div className="qn-page w-full max-w-[380px]">
           <div className="mb-7">
             <div className="mb-6 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:invisible"><ShieldCheck size={18} className="text-[var(--accent-strong)]" />Qualnexa</div>
-              <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Qualnexa home</a>
+              <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:invisible"><Logo size={22} />Qualnexa</div>
+              {!HOSTED && <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Home</a>}
             </div>
-            <h2 className="text-[24px] font-semibold tracking-tight">{heading.title}</h2>
+            <h2 className="text-[23px] font-semibold tracking-tight">{heading.title}</h2>
             <p className="mt-1.5 text-[13px] leading-5 text-[var(--text-tertiary)]">{heading.text}</p>
           </div>
 
@@ -275,13 +267,13 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
                 <>
                   <div className="grid gap-2">
                     {providers?.google && (
-                      <a href="/api/auth/oauth/google/start" className="flex h-10 items-center justify-center gap-2.5 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GoogleMark />Continue with Google</a>
+                      <a href="/api/auth/oauth/google/start" className="flex h-10 items-center justify-center gap-2.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GoogleMark />Continue with Google</a>
                     )}
                     {providers?.github && (
-                      <a href="/api/auth/oauth/github/start" className="flex h-10 items-center justify-center gap-2.5 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GitHubMark />Continue with GitHub</a>
+                      <a href="/api/auth/oauth/github/start" className="flex h-10 items-center justify-center gap-2.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GitHubMark />Continue with GitHub</a>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.12em] text-[var(--text-quaternary)]"><span className="h-px flex-1 bg-[var(--hairline)]" />or with email<span className="h-px flex-1 bg-[var(--hairline)]" /></div>
+                  <div className="flex items-center gap-3 text-[11px] text-[var(--text-quaternary)]"><span className="h-px flex-1 bg-[var(--hairline)]" />or with email<span className="h-px flex-1 bg-[var(--hairline)]" /></div>
                 </>
               )}
 
@@ -301,7 +293,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
               {notice && <Notice tone="success">{notice}</Notice>}
               {devMailbox && (notice || mode === "signup") && <Notice tone="info">Development mode: emails are kept in the <a className="font-semibold underline" href="#/auth/mailbox">local dev mailbox</a>. An administrator can connect Resend in Settings → Email.</Notice>}
 
-              <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="flex h-10 w-full items-center justify-center gap-2 rounded-[12px] bg-[var(--accent-strong)] text-[13px] font-semibold text-white shadow-[0_6px_16px_rgba(10,132,255,0.25)] transition hover:bg-[var(--accent-strong-hover)] disabled:opacity-50">
+              <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="flex h-10 w-full items-center justify-center gap-2 rounded-control bg-[var(--accent-fill)] text-[13px] font-semibold text-white transition hover:bg-[var(--accent-fill-hover)] disabled:opacity-50">
                 {busy ? <Loader2 size={15} className="animate-spin" /> : page.kind === "invite" || mode === "signup" ? <UserPlus size={15} /> : page.kind === "reset" ? <KeyRound size={15} /> : mode === "forgot" ? <Mail size={15} /> : <LogIn size={15} />}
                 {page.kind === "invite" ? "Join the team" : page.kind === "reset" ? "Save new password" : mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
               </button>

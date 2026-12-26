@@ -55,7 +55,7 @@ export async function runAgent(
     messages: AiMessage[];
     tools: AgentTool<any>[];
     maxIterations?: number;
-    onStep?: (step: AgentStep) => void;
+    onStep?: (step: AgentStep) => unknown;
   },
 ): Promise<AgentRunResult> {
 
@@ -101,7 +101,7 @@ export async function runAgent(
 
       if (!tool) {
         const step = { tool: call.name, input: call.input, ok: false, summary: "Unknown tool", durationMs: 0 };
-        options.onStep?.(step);
+        await options.onStep?.(step);
         turnSteps[index] = step;
         return { type: "tool_result" as const, toolCallId: call.id, content: `Unknown tool: ${call.name}`, isError: true };
       }
@@ -111,7 +111,7 @@ export async function runAgent(
       if (!parsed.success) {
         const message = `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ")}`;
         const step = { tool: call.name, input: call.input, ok: false, summary: message, durationMs: 0 };
-        options.onStep?.(step);
+        await options.onStep?.(step);
         turnSteps[index] = step;
         return { type: "tool_result" as const, toolCallId: call.id, content: message, isError: true };
       }
@@ -119,13 +119,13 @@ export async function runAgent(
       try {
         const content = serialize(await tool.run(parsed.data));
         const step = { tool: call.name, input: parsed.data, ok: true, summary: content.slice(0, 160), durationMs: Date.now() - started };
-        options.onStep?.(step);
+        await options.onStep?.(step);
         turnSteps[index] = step;
         return { type: "tool_result" as const, toolCallId: call.id, content };
       } catch (error) {
         const message = error instanceof Error ? error.message : "Tool failed.";
         const step = { tool: call.name, input: parsed.data, ok: false, summary: message, durationMs: Date.now() - started };
-        options.onStep?.(step);
+        await options.onStep?.(step);
         turnSteps[index] = step;
         return { type: "tool_result" as const, toolCallId: call.id, content: message, isError: true };
       }

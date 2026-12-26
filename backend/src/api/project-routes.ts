@@ -1,3 +1,7 @@
+import {
+  DatabaseUnavailableError,
+} from "../infrastructure/persistence/database.js";
+
 import type {
   FastifyInstance,
 } from "fastify";
@@ -107,10 +111,11 @@ export async function projectRoutes(
           );
 
         // Re-registering a location keeps its id: return what was stored.
-        return saveProject(
+        return await saveProject(
           manifest,
         );
       } catch (error) {
+        if (error instanceof DatabaseUnavailableError) throw error;
         return reply
           .code(400)
           .send({
@@ -134,7 +139,7 @@ export async function projectRoutes(
     ) => {
 
       const stored =
-        getProject(
+        await getProject(
           request.params.id,
         );
 
@@ -173,7 +178,7 @@ export async function projectRoutes(
           );
 
         const project =
-          saveProject({
+          await saveProject({
             ...manifest,
             id: stored.id,
           });
@@ -187,6 +192,7 @@ export async function projectRoutes(
             ),
         };
       } catch (error) {
+        if (error instanceof DatabaseUnavailableError) throw error;
         return reply
           .code(400)
           .send({

@@ -28,20 +28,27 @@ export function authPageFromHash(hash: string): AuthPage | undefined {
   return undefined;
 }
 
+/** A link to a screen inside the app, such as the report an alert email points to. */
+export function isAppLink(hash: string): boolean {
+  return /^#\/[^/?]/.test(hash) && authPageFromHash(hash) === undefined;
+}
+
 /**
  * - the dev mailbox and links from emails work with or without a session;
  * - with a session, the app;
- * - `#/login`, `#/signup`, or a session that ended while in use: the sign-in screen;
- * - otherwise (a fresh visit): the public landing page.
+ * - `#/login`, `#/signup`, a link to a screen of the app, or a session that
+ *   ended while in use: the sign-in screen;
+ * - otherwise (a fresh visit): the public landing page, or the form when this
+ *   Qualnexa is published for a team, which needs no presentation.
  */
-export function resolvePublicView(hash: string, hasSession: boolean, sessionLost: boolean): PublicView {
+export function resolvePublicView(hash: string, hasSession: boolean, sessionLost: boolean, hosted = false): PublicView {
   const page = authPageFromHash(hash);
   if (page?.kind === "mailbox") return { view: "mailbox" };
   if (page && page.kind !== "form") return { view: "auth", page };
   if (hasSession) return { view: "app" };
   if (page) return { view: "auth", page };
-  if (sessionLost) return { view: "auth", page: { kind: "form", mode: "signin" } };
-  return { view: "landing" };
+  if (sessionLost || isAppLink(hash)) return { view: "auth", page: { kind: "form", mode: "signin" } };
+  return hosted ? { view: "auth", page: { kind: "form" } } : { view: "landing" };
 }
 
 export interface RegistrationPolicy {

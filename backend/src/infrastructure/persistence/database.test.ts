@@ -1,131 +1,116 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, beforeEach, test } from "node:test";
 
+import { closeTempDatabase, useTempDatabase } from "../../test-support/temp-database.js";
 import {
-  afterEach,
-  test,
-} from "node:test";
-
-import {
-  mkdtempSync,
-  rmSync,
-} from "node:fs";
-
-import {
-  tmpdir,
-} from "node:os";
-
-import {
-  join,
-} from "node:path";
-
-import {
-  DatabaseSync,
-} from "node:sqlite";
-
-import {
+  all,
   closeDatabase,
-  getDatabase,
+  DatabaseUnavailableError,
+  isUniqueViolation,
   migrate,
+  one,
   openDatabase,
+  run,
   schemaVersion,
+  transaction,
+  whenAvailable,
 } from "./database.js";
+import { lockDirectory } from "./directory-lock.js";
+import { MIGRATIONS } from "./schema.js";
 
-import {
-  useTempDatabase,
-} from "../../test-support/temp-database.js";
+const setting = (key: string, value = "v") =>
+  run("INSERT INTO settings (key, value, secret, updated_at) VALUES (?, ?, 0, 'now')", key, value);
+const keys = async () => (await all<{ key: string }>("SELECT key FROM settings ORDER BY key")).map((row) => row.key);
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
+let folder: string;
 
-afterEach(() => {
-  current?.dispose();
-  current = undefined;
+beforeEach(async () => {
+  folder = mkdtempSync(join(tmpdir(), "qualnexa-db-"));
+  await useTempDatabase();
 });
 
-test("creates the current schema", () => {
-  current = useTempDatabase();
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+after(closeTempDatabase);
 
-  const tables =
-    getDatabase()
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type IN ('table', 'index') ORDER BY name",
-      )
-      .all()
-      .map((row) => (row as { name: string }).name);
+test("a transaction is saved whole or not at all, including the ones inside it", async () => {
+  await assert.rejects(transaction(async () => {
+    await setting("a");
+    await transaction(() => setting("b"));
+    throw new Error("stop");
+  }), /stop/);
+  assert.deepEqual(await keys(), []);
 
-  for (const name of ["projects", "execution_preferences", "executions", "executions_by_project", "execution_logs", "ai_analyses", "ai_analyses_by_subject", "ai_conversations", "ingest_tokens", "executions_by_external_id", "users", "user_identities", "sessions", "auth_tokens", "settings", "notification_channels", "notification_rules", "notification_deliveries"]) {
-    assert.ok(tables.includes(name), `missing ${name}`);
-  }
-
-  assert.equal(schemaVersion(), 6);
+  await transaction(async () => {
+    await setting("a");
+    await transaction(() => setting("b"));
+  });
+  assert.deepEqual(await keys(), ["a", "b"]);
 });
 
-test("reopening does not re-run migrations or lose data", () => {
-  current = useTempDatabase();
-
-  getDatabase()
-    .prepare(
-      "INSERT INTO projects (id, location, manifest, created_at, updated_at) VALUES ('p1', '/x', '{}', 'now', 'now')",
-    )
-    .run();
-
-  current.reopen();
-
-  assert.equal(schemaVersion(), 6);
-
-  const row =
-    getDatabase()
-      .prepare("SELECT id FROM projects")
-      .get() as { id: string } | undefined;
-
-  assert.equal(row?.id, "p1");
+test("transactions with the same lock run one after the other", async () => {
+  await setting("counter", "0");
+  await Promise.all(Array.from({ length: 10 }, () => transaction(async () => {
+    const row = await one<{ value: string }>("SELECT value FROM settings WHERE key = 'counter'");
+    await run("UPDATE settings SET value = ? WHERE key = 'counter'", String(Number(row?.value) + 1));
+  }, "counter")));
+  assert.equal((await one<{ value: string }>("SELECT value FROM settings"))?.value, "10");
 });
 
-test("v2 migration turns stored stdout/stderr into log entries", () => {
-  const directory = mkdtempSync(join(tmpdir(), "qualnexa-test-"));
-  const path = join(directory, "qualnexa.db");
+test("a repeated key is recognised", async () => {
+  await setting("a");
+  await assert.rejects(setting("a"), isUniqueViolation);
+});
 
+test("migrations run once, and one that fails leaves nothing behind", async () => {
+  assert.equal(await schemaVersion(), MIGRATIONS.length);
+  await migrate();
+  assert.equal(await schemaVersion(), MIGRATIONS.length);
+
+  await assert.rejects(migrate([...MIGRATIONS, "CREATE TABLE half (id TEXT);\nSELECT * FROM missing_table;\n"]));
+  assert.equal(await schemaVersion(), MIGRATIONS.length);
+  await assert.rejects(all("SELECT * FROM half"));
+});
+
+test("only a database that does not answer is asked again", async () => {
+  let attempts = 0;
+  assert.equal(await whenAvailable(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new DatabaseUnavailableError();
+    return "saved";
+  }), "saved");
+  assert.equal(attempts, 2);
+  await assert.rejects(whenAvailable(async () => { throw new Error("wrong"); }), /wrong/);
+});
+
+test("a directory has a single owner; one left by a crash is taken over", async () => {
+  const file = join(folder, "data.lock");
+  const release = await lockDirectory(file, 300, 50);
+  await assert.rejects(lockDirectory(file, 300), /already using/);
+  release();
+  assert.equal(existsSync(file), false);
+
+  // A pid that does not exist, and one that another program has now.
+  writeFileSync(file, "2147483646 gone");
+  (await lockDirectory(file, 300))();
+  writeFileSync(file, `${process.pid} reused`);
+  utimesSync(file, new Date(0), new Date(0));
+  (await lockDirectory(file, 300))();
+});
+
+test("an embedded database keeps its data; a server that does not answer is reported", async () => {
+  await closeTempDatabase();
   try {
-    const v1 = new DatabaseSync(path);
-    migrate(v1, 1);
+    await openDatabase({ directory: join(folder, "postgres") });
+    await setting("kept");
+    await openDatabase({ directory: join(folder, "postgres") });
+    assert.deepEqual(await keys(), ["kept"]);
 
-    const insert = v1.prepare(
-      "INSERT INTO executions (id, project_id, status, trigger, created_at, started_at, finished_at, data) VALUES (?, 'p', ?, 'MANUAL', ?, ?, NULL, ?)",
-    );
-
-    insert.run("with-logs", "FAILED", "2026-12-05T09:00:00.000Z", "2026-12-05T10:00:00.000Z",
-      JSON.stringify({ id: "with-logs", startedAt: "2026-12-05T10:00:00.000Z", stdout: "one\r\ntwo\nthree", stderr: "boom\n" }));
-    insert.run("no-logs", "QUEUED", "2026-12-05T09:00:00.000Z", null,
-      JSON.stringify({ id: "no-logs", stdout: "", stderr: "" }));
-    v1.close();
-
-    openDatabase(path);
-
-    assert.equal(schemaVersion(), 6);
-
-    const entries = getDatabase()
-      .prepare("SELECT seq, timestamp, stream, text FROM execution_logs WHERE execution_id = 'with-logs' ORDER BY seq")
-      .all()
-      .map((row) => ({ ...(row as object) }));
-
-    assert.deepEqual(entries, [
-      { seq: 1, timestamp: "2026-12-05T10:00:00.000Z", stream: "stdout", text: "one" },
-      { seq: 2, timestamp: "2026-12-05T10:00:00.000Z", stream: "stdout", text: "two" },
-      { seq: 3, timestamp: "2026-12-05T10:00:00.000Z", stream: "stdout", text: "three" },
-      { seq: 4, timestamp: "2026-12-05T10:00:00.000Z", stream: "stderr", text: "boom" },
-    ]);
-
-    const data = (id: string) => JSON.parse(
-      (getDatabase().prepare("SELECT data FROM executions WHERE id = ?").get(id) as { data: string }).data,
-    ) as Record<string, unknown>;
-
-    assert.deepEqual(data("with-logs"), { id: "with-logs", startedAt: "2026-12-05T10:00:00.000Z" });
-    assert.deepEqual(data("no-logs"), { id: "no-logs" });
-    assert.equal(
-      (getDatabase().prepare("SELECT COUNT(*) AS n FROM execution_logs WHERE execution_id = 'no-logs'").get() as { n: number }).n,
-      0,
-    );
+    await assert.rejects(openDatabase({ url: "postgresql://127.0.0.1:1/none" }), DatabaseUnavailableError);
+    await assert.rejects(openDatabase({ url: "mysql://127.0.0.1/none" }), /postgresql:\/\//);
   } finally {
-    closeDatabase();
-    rmSync(directory, { recursive: true, force: true });
+    await closeDatabase();
   }
 });

@@ -1,0 +1,112 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+
+import { isHosted } from "../config/hosted.js";
+
+/**
+ * What answers when Qualnexa is published. A route that is not here is
+ * closed: anything that runs a process, reads a folder or edits a file must
+ * stay out of this list.
+ */
+const HOSTED_ROUTES = new Set([
+  "GET /api/platform/status",
+
+  "GET /api/auth/providers",
+  "GET /api/auth/me",
+  "PATCH /api/auth/me",
+  "POST /api/auth/me/password",
+  "POST /api/auth/me/sessions/revoke-others",
+  "POST /api/auth/register",
+  "POST /api/auth/login",
+  "POST /api/auth/logout",
+  "POST /api/auth/verify-email",
+  "POST /api/auth/resend-verification",
+  "POST /api/auth/password-reset",
+  "POST /api/auth/password-reset/confirm",
+  "GET /api/auth/invitations/:token",
+  "POST /api/auth/invitations/:token/accept",
+  "GET /api/auth/oauth/:provider/start",
+  "GET /api/auth/oauth/:provider/callback",
+
+  "GET /api/team",
+  "POST /api/team/invitations",
+  "POST /api/team/invitations/:id/resend",
+  "DELETE /api/team/invitations/:id",
+  "PATCH /api/team/users/:id",
+
+  "GET /api/projects",
+  "POST /api/projects/ci",
+  "GET /api/projects/:id/ingest-tokens",
+  "POST /api/projects/:id/ingest-tokens",
+  "DELETE /api/ingest-tokens/:id",
+  "POST /api/ingest/v1/executions",
+  "GET /api/ingest/recent",
+  "GET /api/ingest/qualnexa-publish.sh",
+
+  "GET /api/executions",
+  "GET /api/executions/facets",
+  "GET /api/executions/jobs",
+  "GET /api/executions/jobs/:id",
+  "GET /api/executions/jobs/:id/logs",
+  "GET /api/executions/jobs/:id/plan",
+  "GET /api/executions/jobs/:id/artifacts/:index/download",
+
+  "GET /api/analytics/dashboard",
+  "GET /api/analytics/reports",
+  "GET /api/analytics/comparison",
+  "GET /api/analytics/test-history",
+
+  "GET /api/ai/status",
+  "GET /api/ai/analyses/latest",
+  "GET /api/ai/analyses/:id",
+  "POST /api/ai/analyses",
+  "GET /api/ai/conversations",
+  "POST /api/ai/conversations",
+  "GET /api/ai/conversations/:id",
+  "POST /api/ai/conversations/:id/messages",
+
+  "GET /api/notifications/channels",
+  "POST /api/notifications/channels",
+  "PATCH /api/notifications/channels/:id",
+  "DELETE /api/notifications/channels/:id",
+  "POST /api/notifications/channels/:id/test",
+  "GET /api/notifications/rules",
+  "POST /api/notifications/rules",
+  "PATCH /api/notifications/rules/:id",
+  "DELETE /api/notifications/rules/:id",
+  "GET /api/notifications/deliveries",
+
+  "GET /api/settings/summary",
+  "GET /api/settings/config",
+  "PUT /api/settings/config",
+  "GET /api/settings/ai/providers",
+  "GET /api/settings/ai/models",
+  "POST /api/settings/test/ai",
+  "POST /api/settings/test/email",
+]);
+
+export const NOT_IN_HOSTED_MODE = {
+  code: "not_in_hosted_mode",
+  message: "This Qualnexa receives results from CI: it does not run projects or read their files. Connect the pipeline from Integrations.",
+};
+
+/** Install it after the auth guard: without a session the answer is still 401. */
+export function installHostedGuard(app: FastifyInstance): void {
+  app.addHook("onRequest", async (request, reply) => {
+    const route = request.routeOptions.url;
+    if (!route?.startsWith("/api/")) return;
+
+    const method = request.method === "HEAD" ? "GET" : request.method;
+    if (!HOSTED_ROUTES.has(`${method} ${route}`)) return reply.code(403).send(NOT_IN_HOSTED_MODE);
+  });
+}
+
+/**
+ * Address of the visitor. Behind a hosting every connection comes from its
+ * proxy, and only the header that proxy writes itself can be believed: its
+ * name is configured, never guessed.
+ */
+export function clientIp(request: FastifyRequest, env: NodeJS.ProcessEnv = process.env): string {
+  const header = isHosted(env) ? env.QUALNEXA_CLIENT_IP_HEADER?.trim().toLowerCase() : undefined;
+  const value = header ? request.headers[header] : undefined;
+  return typeof value === "string" && /^[0-9a-f.:]{3,45}$/i.test(value.trim()) ? value.trim() : request.ip;
+}

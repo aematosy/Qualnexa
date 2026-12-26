@@ -28,6 +28,10 @@ import {
 } from "../../lib/session";
 
 import {
+  formatDateTime,
+} from "../../lib/execution-format";
+
+import {
   AiProviderPanel,
 } from "./AiProviderPanel";
 
@@ -51,11 +55,12 @@ interface ConfigSnapshot {
   oauth: { google: string; github: string };
   mail: "resend" | "dev" | "unavailable";
   ai: AiStatus;
+  storage: { kind: "folder" | "s3"; location: string; problem?: { at: string; reason: string } };
   publicUrl: string;
   frontendUrl: string;
 }
 
-export type ConfigSection = "ai" | "email" | "signin";
+export type ConfigSection = "ai" | "email" | "signin" | "storage";
 
 type TestResult = { ok: boolean; text: string } | null;
 
@@ -123,7 +128,7 @@ function SaveBar({ keys, draft, saving, saved, onSave, onDiscard }: { keys: stri
 function TestOutcome({ result }: { result: TestResult }) {
   if (!result) return null;
   return (
-    <div className={`mt-4 flex items-start gap-2 rounded-[12px] border px-3 py-2.5 text-[12.5px] ${result.ok ? "border-[var(--status-passed)]/25 bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>
+    <div className={`mt-4 flex items-start gap-2 rounded-control border px-3 py-2.5 text-[12.5px] ${result.ok ? "border-[var(--status-passed)]/25 bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>
       {result.ok ? <CheckCircle2 size={14} className="mt-0.5 shrink-0" /> : <TriangleAlert size={14} className="mt-0.5 shrink-0" />}
       <span className="break-words">{result.text}</span>
     </div>
@@ -160,10 +165,10 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
     }
   }
 
-  if (error && !snapshot) return <div className="rounded-[14px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>;
+  if (error && !snapshot) return <div className="rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>;
   if (!snapshot) return <div className="flex items-center gap-2 py-10 text-[13px] text-[var(--text-quaternary)]"><Loader2 size={15} className="animate-spin" />Loading configuration…</div>;
 
-  const errorBanner = error && <div className="mb-4 rounded-[12px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-3 py-2.5 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>;
+  const errorBanner = error && <div className="mb-4 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-3 py-2.5 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>;
 
   if (section === "ai") {
     const keys = snapshot.settings.filter((item) => item.section === "ai").map((item) => item.key);
@@ -229,14 +234,39 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
     );
   }
 
+  if (section === "storage") {
+    const keys = ["QUALNEXA_FILES_RETENTION_DAYS", "QUALNEXA_LOGS_RETENTION_DAYS"];
+    const { storage } = snapshot;
+    return (
+      <div className="space-y-4">
+        {errorBanner}
+        <Panel title="Where files are kept" description="Reports, evidence and the logs of finished runs. Downloads always go through Qualnexa and need a signed-in user.">
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <StatusChip tone={storage.problem ? "warn" : "ok"}>{storage.kind === "s3" ? "Cloud storage" : "This server"}</StatusChip>
+            <span className="min-w-0 break-all font-medium">{storage.location}</span>
+          </div>
+          {storage.problem && <p className="mt-3 text-[12.5px] text-[var(--badge-orange-text)]">Some files or logs could not be stored ({storage.problem.reason}, {formatDateTime(storage.problem.at)}). Nothing is lost: they are kept on the server and Qualnexa tries again every 10 minutes.</p>}
+          {storage.kind === "folder" && <p className="mt-3 text-[12px] text-[var(--text-tertiary)]">To keep them in Cloudflare R2 or another S3-compatible service, set the <code className="font-mono">QUALNEXA_S3_*</code> variables of the backend and restart it.</p>}
+        </Panel>
+        <Panel
+          title="How long to keep them"
+          description="Empty keeps them forever. Deleting starts within 10 minutes of saving; runs, results and metrics are never deleted."
+          actions={<SaveBar keys={keys} draft={draft} saving={saving} saved={saved} onSave={() => void save(keys)} onDiscard={() => discard(keys)} />}
+        >
+          <div className="grid gap-4 md:grid-cols-2">{keys.map((key) => control(key))}</div>
+        </Panel>
+      </div>
+    );
+  }
+
   const oauthKeys = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"];
   const accessKeys = ["QUALNEXA_ALLOWED_DOMAINS", "QUALNEXA_OPEN_SIGNUP", "QUALNEXA_SESSION_DAYS"];
   const configured = (id: string, secret: string) => Boolean(valueOf(id) && setting(secret)?.set);
 
   const providerCard = (title: string, mark: ReactNode, idKey: string, secretKey: string, callback: string, consoleUrl: string, consoleLabel: string) => (
-    <div className="rounded-[14px] border border-[var(--hairline)] p-4">
+    <div className="rounded-control border border-[var(--hairline)] p-4">
       <div className="mb-3 flex items-center gap-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-[var(--hairline)] bg-[var(--surface)]">{mark}</span>
+        <span className="flex h-8 w-8 items-center justify-center rounded-control border border-[var(--hairline)] bg-[var(--surface)]">{mark}</span>
         <span className="text-[13.5px] font-semibold">{title}</span>
         <span className="ml-auto">{configured(idKey, secretKey) ? <StatusChip tone="ok">Enabled</StatusChip> : <StatusChip tone="off">Off</StatusChip>}</span>
       </div>

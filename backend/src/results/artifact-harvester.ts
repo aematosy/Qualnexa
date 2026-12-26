@@ -1,19 +1,28 @@
 import {
-  cp,
+  copyFile,
   mkdir,
-  readdir,
   rename,
   stat,
 } from "node:fs/promises";
 
 import {
+  basename,
+  dirname,
   join,
   relative,
+  sep,
 } from "node:path";
 
 import type {
   ExecutionArtifact,
 } from "../core/execution/model.js";
+
+import {
+  addToSnapshot,
+  changedSince,
+  listFiles,
+  type FileSnapshot,
+} from "./file-snapshot.js";
 
 import {
   zipDirectory,
@@ -48,7 +57,15 @@ export interface HarvestOptions {
   /** Used to name the zipped bundle. */
   projectName?: string | undefined;
   startedAt?: Date | undefined;
+  /** Files that were there before the execution: they are not its artifacts. */
+  baseline?: FileSnapshot | undefined;
 }
+
+/** Shared by every page of a report; some tools write them only once. */
+const STATIC_ASSET = /\.(css|js|mjs|map|woff2?|ttf|eot|svg|ico)$/i;
+
+/** Reports whose tool only rewrites the pages that changed: all their files are current. */
+const INCREMENTAL_REPORTS = new Set(["htmlcov"]);
 
 /** Report folders Qualnexa asked the framework to write in the execution's reports directory. */
 function executionReportSources(
@@ -130,92 +147,49 @@ async function pathExists(
   }
 }
 
-async function listFilesRecursively(
-  root: string,
-  current: string,
-  collected: ExecutionArtifact[],
-): Promise<void> {
+/** Records the framework's report files that exist before an execution. */
+export async function snapshotArtifacts(
+  workspaceRoot: string,
+  frameworkIds: string[],
+  buildToolType?: string,
+): Promise<FileSnapshot> {
 
-  if (
-    collected.length >=
-    MAX_ARTIFACT_FILES
-  ) {
-    return;
-  }
+  const snapshot: FileSnapshot = new Map();
 
-  const stats =
-    await stat(current).catch(
-      () => undefined,
-    );
-
-  if (stats?.isFile()) {
-    collected.push({
-      name:
-        current.split(/[\\/]/).pop() ??
-        current,
-
-      relativePath:
-        relative(root, current),
-
-      sizeBytes:
-        stats.size,
-    });
-
-    return;
-  }
-
-  let entries;
-
-  try {
-    entries =
-      await readdir(
-        current,
-        {
-          withFileTypes: true,
-        },
+  for (const frameworkId of new Set(frameworkIds)) {
+    for (const pattern of patternsForFramework(frameworkId, buildToolType)) {
+      await addToSnapshot(
+        snapshot,
+        await listFiles(join(workspaceRoot, pattern)),
       );
-  } catch {
-    return;
+    }
   }
 
-  for (const entry of entries) {
-    if (
-      collected.length >=
-      MAX_ARTIFACT_FILES
-    ) {
-      return;
+  return snapshot;
+}
+
+/** The files of a report folder that belong to the execution. */
+async function filesOfExecution(
+  source: string,
+  baseline: FileSnapshot | undefined,
+): Promise<string[]> {
+
+  const files = await listFiles(source);
+  const changed = new Set<string>();
+
+  for (const file of files) {
+    if (await changedSince(baseline, file)) {
+      changed.add(file);
     }
-
-    const fullPath =
-      join(current, entry.name);
-
-    if (entry.isDirectory()) {
-      await listFilesRecursively(
-        root,
-        fullPath,
-        collected,
-      );
-
-      continue;
-    }
-
-    if (!entry.isFile()) {
-      continue;
-    }
-
-    const entryStats =
-      await stat(fullPath);
-
-    collected.push({
-      name: entry.name,
-
-      relativePath:
-        relative(root, fullPath),
-
-      sizeBytes:
-        entryStats.size,
-    });
   }
+
+  if (changed.size === 0) {
+    return [];
+  }
+
+  return INCREMENTAL_REPORTS.has(basename(source))
+    ? files
+    : files.filter((file) => changed.has(file) || STATIC_ASSET.test(file));
 }
 
 function countHtmlArtifacts(
@@ -270,39 +244,24 @@ export async function harvestArtifacts(
 
   for (const { source: sourcePath, destination: pattern } of sources) {
 
-    if (!(await pathExists(sourcePath))) {
-      continue;
-    }
+    for (const file of await filesOfExecution(sourcePath, options.baseline)) {
+      const destination =
+        join(destinationRoot, pattern, relative(sourcePath, file));
 
-    const destinationPath =
-      join(
-        destinationRoot,
-        pattern,
-      );
+      try {
+        await mkdir(dirname(destination), { recursive: true });
+        await copyFile(file, destination);
 
-    try {
-      await mkdir(
-        destinationRoot,
-        {
-          recursive: true,
-        },
-      );
-
-      await cp(
-        sourcePath,
-        destinationPath,
-        {
-          recursive: true,
-        },
-      );
-
-      await listFilesRecursively(
-        destinationRoot,
-        destinationPath,
-        collectedFiles,
-      );
-    } catch {
-      // Best-effort harvesting; skip sources that cannot be copied.
+        if (collectedFiles.length < MAX_ARTIFACT_FILES) {
+          collectedFiles.push({
+            name: basename(destination),
+            relativePath: relative(destinationRoot, destination).split(sep).join("/"),
+            sizeBytes: (await stat(destination)).size,
+          });
+        }
+      } catch {
+        // Best-effort harvesting; skip files that cannot be copied.
+      }
     }
   }
 

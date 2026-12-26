@@ -1,57 +1,53 @@
 import {
-  mkdtempSync,
-  rmSync,
-} from "node:fs";
-
-import {
-  tmpdir,
-} from "node:os";
-
-import {
-  join,
-} from "node:path";
-
-import {
   closeDatabase,
   openDatabase,
+  run,
 } from "../infrastructure/persistence/database.js";
 
+import {
+  forgetSettings,
+} from "../core/settings/settings-store.js";
+
+let ready: Promise<void> | undefined;
+
 /**
- * Opens a throwaway database for a test. `reopen()` closes and opens the
- * same file again, simulating a backend restart.
+ * An empty database for a test: PostgreSQL in memory, or the server of
+ * TEST_DATABASE_URL in a schema of its own. It is created once per test file
+ * and emptied each time, because creating one takes about a second.
  */
-export function useTempDatabase(): {
-  path: string;
-  reopen: () => void;
-  dispose: () => void;
-} {
+export async function useTempDatabase(): Promise<{ dispose: () => Promise<void> }> {
+  ready ??= open();
+  await ready;
+  await empty();
+  return { dispose: empty };
+}
 
-  const directory =
-    mkdtempSync(
-      join(tmpdir(), "qualnexa-test-"),
-    );
+async function open(): Promise<void> {
+  const url = process.env.TEST_DATABASE_URL;
 
-  const path =
-    join(directory, "qualnexa.db");
+  if (!url) {
+    await openDatabase({ memory: true });
+    return;
+  }
 
-  openDatabase(path);
+  const { default: pg } = await import("pg");
+  const schema = `test_${process.pid}_${Date.now()}`;
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  await client.query(`CREATE SCHEMA ${schema}`);
+  await client.end();
+  await openDatabase({ url, schema });
+}
 
-  return {
-    path,
+async function empty(): Promise<void> {
+  await run(`TRUNCATE projects, execution_preferences, executions, execution_logs, ai_analyses, ai_conversations,
+    ingest_tokens, users, user_identities, sessions, auth_tokens, settings,
+    notification_channels, notification_rules, notification_deliveries RESTART IDENTITY`);
+  forgetSettings();
+}
 
-    reopen: () => {
-      openDatabase(path);
-    },
-
-    dispose: () => {
-      closeDatabase();
-      rmSync(
-        directory,
-        {
-          recursive: true,
-          force: true,
-        },
-      );
-    },
-  };
+/** For tests that open databases themselves. */
+export async function closeTempDatabase(): Promise<void> {
+  ready = undefined;
+  await closeDatabase();
 }

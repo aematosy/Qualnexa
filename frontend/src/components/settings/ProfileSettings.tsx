@@ -34,10 +34,10 @@ import {
   relativeTime,
 } from "./settings-ui";
 
-const input = "h-9 w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] outline-none focus:border-[var(--accent-strong)] disabled:bg-[var(--fill-quinary)] disabled:text-[var(--text-tertiary)]";
+const input = "h-9 w-full rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] outline-none focus:border-[var(--accent-strong)] disabled:bg-[var(--fill-quinary)] disabled:text-[var(--text-tertiary)]";
 
 function Message({ ok, text }: { ok: boolean; text: string }) {
-  return <div className={`mt-3 rounded-[10px] px-3 py-2 text-[12px] ${ok ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{text}</div>;
+  return <div className={`mt-3 rounded-control px-3 py-2 text-[12px] ${ok ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{text}</div>;
 }
 
 /** Settings → Profile: own name, password, sign-in methods and sessions. */
@@ -92,7 +92,7 @@ export function ProfileSettings({ user, onUserChange, onSignOut }: { user: Curre
 
   return (
     <div className="space-y-4">
-      <Panel icon={<User size={17} />} title="Your account" description={`Member since ${new Date(user.createdAt).toLocaleDateString()} · last sign-in ${relativeTime(user.lastLoginAt)}`}>
+      <Panel icon={<User size={17} />} title="Your account" description={`Member since ${new Date(user.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · last sign-in ${relativeTime(user.lastLoginAt)}`}>
         <form onSubmit={saveName} className="grid gap-4 md:grid-cols-2">
           <label className="block">
             <span className="mb-1 block text-[11.5px] font-semibold text-[var(--text-secondary)]">Name</span>
@@ -113,9 +113,9 @@ export function ProfileSettings({ user, onUserChange, onSignOut }: { user: Curre
 
       <Panel icon={<KeyRound size={17} />} title="Sign-in methods" description={user.hasPassword ? "Change your password. Your other sessions are signed out." : "You sign in with a provider. Set a password to also sign in with email."}>
         <div className="mb-4 flex flex-wrap gap-2">
-          <span className={`inline-flex items-center gap-2 rounded-[10px] border px-3 py-1.5 text-[12px] font-medium ${user.hasPassword ? "border-[var(--hairline-strong)]" : "border-dashed border-[var(--hairline-strong)] text-[var(--text-quaternary)]"}`}><KeyRound size={13} />Password{user.hasPassword ? "" : " · not set"}</span>
-          {user.providers.includes("google") && <span className="inline-flex items-center gap-2 rounded-[10px] border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-medium"><GoogleMark size={13} />Google</span>}
-          {user.providers.includes("github") && <span className="inline-flex items-center gap-2 rounded-[10px] border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-medium"><GitHubMark size={13} />GitHub</span>}
+          <span className={`inline-flex items-center gap-2 rounded-control border px-3 py-1.5 text-[12px] font-medium ${user.hasPassword ? "border-[var(--hairline-strong)]" : "border-dashed border-[var(--hairline-strong)] text-[var(--text-quaternary)]"}`}><KeyRound size={13} />Password{user.hasPassword ? "" : " · not set"}</span>
+          {user.providers.includes("google") && <span className="inline-flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-medium"><GoogleMark size={13} />Google</span>}
+          {user.providers.includes("github") && <span className="inline-flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-medium"><GitHubMark size={13} />GitHub</span>}
         </div>
         <form onSubmit={changePassword} className="grid gap-3 md:grid-cols-3">
           {user.hasPassword && <input className={input} type="password" autoComplete="current-password" placeholder="Current password" value={current} onChange={(event) => setCurrent(event.target.value)} required />}

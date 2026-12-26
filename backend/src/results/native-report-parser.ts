@@ -1,10 +1,16 @@
 import {
   readFile,
+  readdir,
 } from "node:fs/promises";
 
 import {
   join,
 } from "node:path";
+
+import {
+  changedSince,
+  type FileSnapshot,
+} from "./file-snapshot.js";
 
 export interface NativeReportStep {
   prefix?: string;
@@ -35,39 +41,38 @@ export interface NativeReportData {
   scenarios: NativeReportScenario[];
 }
 
+/** Where Karate writes one HTML page per feature, with Maven and Gradle. */
+export function karateFeatureReportDirectories(
+  workspaceRoot: string,
+): string[] {
+  return ["target", "build"].map((output) =>
+    join(workspaceRoot, output, "karate-reports", "feature-html"));
+}
+
+/** The native report of the execution; files unchanged since `baseline` are not its own. */
 export async function parseNativeReport(
   workspaceRoot: string,
   frameworkIds: string[],
+  baseline?: FileSnapshot | undefined,
 ): Promise<NativeReportData | undefined> {
 
   if (!frameworkIds.includes("karate")) {
     return undefined;
   }
 
-  const candidatePaths = [
-    join(
-      workspaceRoot,
-      "target",
-      "karate-reports",
-      "feature-html",
-    ),
-    join(
-      workspaceRoot,
-      "build",
-      "karate-reports",
-      "feature-html",
-    ),
-  ];
-
-  for (const directory of candidatePaths) {
+  for (const directory of karateFeatureReportDirectories(workspaceRoot)) {
     try {
-      const entries = await import("node:fs/promises").then((fs) =>
-        fs.readdir(directory),
-      );
+      let htmlFile: string | undefined;
 
-      const htmlFile = entries.find((entry) =>
-        entry.toLowerCase().endsWith(".html"),
-      );
+      for (const entry of await readdir(directory)) {
+        if (
+          entry.toLowerCase().endsWith(".html") &&
+          await changedSince(baseline, join(directory, entry))
+        ) {
+          htmlFile = entry;
+          break;
+        }
+      }
 
       if (!htmlFile) {
         continue;

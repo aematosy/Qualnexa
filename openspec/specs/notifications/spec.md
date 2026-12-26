@@ -56,6 +56,11 @@ Al terminar una ejecución (lanzada desde Qualnexa o publicada desde CI) el sist
 - **WHEN** la ejecución anterior de `checkout-web` en `staging`/`main` pasó "pays" y la nueva publicada desde CI lo falla
 - **THEN** las reglas de regresión que coinciden envían un aviso que nombra "pays" y su mensaje de fallo
 
+#### Scenario: Ejecución sin resultados
+
+- **WHEN** una ejecución termina en `NO_RESULTS`
+- **THEN** se notifica como ejecución fallida si el framework generó un reporte con 0 tests o con todos omitidos, y no se notifica si no hubo ningún reporte
+
 #### Scenario: Un error en la notificación no afecta a la ejecución
 
 - **WHEN** el webhook de Slack responde con error

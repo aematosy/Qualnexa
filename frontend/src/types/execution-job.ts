@@ -77,6 +77,8 @@ export type ExecutionJobStatus =
   | "RUNNING"
   | "PASSED"
   | "FAILED"
+  /** The process ended well but no test results prove that tests ran. */
+  | "NO_RESULTS"
   | "ERROR"
   | "CANCELLED"
   | "TIMEOUT";
@@ -161,6 +163,8 @@ export interface ExecutionJob {
   result?: ExecutionResult;
 
   artifacts: ExecutionArtifact[];
+  /** Its files were deleted for their age. */
+  filesExpiredAt?: string;
   nativeReport?: NativeReportReference;
 }
 
@@ -182,6 +186,8 @@ export interface ExecutionLogPage {
   lastSeq: number;
   hasMore: boolean;
   finished: boolean;
+  /** The log was deleted for its age. */
+  expired?: boolean;
 }
 
 export interface CustomCommandConfig {
@@ -245,7 +251,8 @@ export interface ExecutionSummary {
   finishedAt?: string;
   durationMs?: number;
   exitCode?: number;
-  result?: ExecutionResult;
+  /** Counts only: the tests and failures come with the execution itself. */
+  result?: Omit<ExecutionResult, "tests" | "failures">;
   error?: string;
   artifactCount: number;
 }

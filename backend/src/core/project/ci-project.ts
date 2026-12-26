@@ -25,7 +25,7 @@ export function ciSlug(name: string): string {
  * executions arrive from pipelines. Identity is `ci://<slug>`, so the same
  * name always maps to the same project.
  */
-export function registerCiProject(name: string): ProjectManifest {
+export function registerCiProject(name: string): Promise<ProjectManifest> {
   const slug = ciSlug(name);
 
   if (!slug) {

@@ -126,6 +126,7 @@ export function DailyOutcomeChart({ daily, height = 220 }: { daily: DailyPoint[]
 
             return (
               <g key={point.date} opacity={dimmed ? 0.4 : 1} style={{ transition: "opacity 120ms" }}>
+                <g className="qn-grow-y" style={{ animationDelay: `${index * 12}ms` }}>
                 {segments.map((segment, segmentIndex) => {
                   const yTop = y(base + segment.value);
                   const yBottom = y(base);
@@ -142,6 +143,7 @@ export function DailyOutcomeChart({ daily, height = 220 }: { daily: DailyPoint[]
                     />
                   );
                 })}
+                </g>
 
                 {(index % labelEvery === (daily.length - 1) % labelEvery || isLast) && (
                   <text
@@ -172,7 +174,7 @@ export function DailyOutcomeChart({ daily, height = 220 }: { daily: DailyPoint[]
 
       {hoveredPoint && hovered !== null && (
         <div
-          className="pointer-events-none absolute z-10 w-[188px] rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2.5 text-[11.5px] shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
+          className="pointer-events-none absolute z-10 w-[188px] rounded-control border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2.5 text-[11.5px] shadow-pop"
           style={{
             // Beside the column, never over it: right of it, or left near the edge.
             left: (() => {
@@ -221,7 +223,7 @@ export function DailyOutcomeChart({ daily, height = 220 }: { daily: DailyPoint[]
 
 /** Ring of execution outcomes with the pass rate in the middle. */
 export function OutcomeDonut({ values, passRate, size = 148 }: { values: Record<OutcomeKey, number>; passRate: number | null; size?: number }) {
-  const stroke = 14;
+  const stroke = 11;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const total = OUTCOMES.reduce((sum, outcome) => sum + values[outcome.key], 0);
@@ -256,8 +258,8 @@ export function OutcomeDonut({ values, passRate, size = 148 }: { values: Record<
         })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[26px] font-semibold tracking-tight tabular-nums">{formatPercent(passRate)}</span>
-        <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--text-quaternary)]">pass rate</span>
+        <span className="text-[22px] font-semibold tracking-tight tabular-nums">{formatPercent(passRate)}</span>
+        <span className="text-[11px] text-[var(--text-quaternary)]">of runs passed</span>
       </div>
     </div>
   );
@@ -287,14 +289,14 @@ export function Sparkline({ values, width = 112, height = 32, color = "var(--acc
   return (
     <svg width={width} height={height} aria-hidden className="overflow-visible">
       <path d={area} fill={color} opacity={0.1} />
-      <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+      <path className="qn-draw" pathLength={1} d={line} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={x(last.index)} cy={y(last.value)} r={3.5} fill={color} stroke="var(--chart-surface)" strokeWidth={2} />
     </svg>
   );
 }
 
 /** Horizontal meter for a rate: the fill carries the severity. */
-export function RateMeter({ rate, width = 72, color: fixedColor }: { rate: number | null; width?: number; color?: string }) {
+export function RateMeter({ rate, width = 72, color: fixedColor }: { rate: number | null; width?: number | string; color?: string }) {
   const color = fixedColor ?? (rate === null
     ? "var(--fill-secondary)"
     : rate >= 0.9
@@ -305,7 +307,7 @@ export function RateMeter({ rate, width = 72, color: fixedColor }: { rate: numbe
 
   return (
     <span className="relative inline-block h-1.5 overflow-hidden rounded-full bg-[var(--fill-secondary)]" style={{ width }} aria-hidden>
-      {rate !== null && <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(4, rate * 100)}%`, background: color }} />}
+      {rate !== null && <span className="qn-grow-x absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(4, rate * 100)}%`, background: color }} />}
     </span>
   );
 }
@@ -373,6 +375,7 @@ export function DailyStackedChart({ points, series, ariaLabel, height = 230 }: {
 
             return (
               <g key={point.date} opacity={hovered !== null && hovered !== index ? 0.4 : 1} style={{ transition: "opacity 120ms" }}>
+                <g className="qn-grow-y" style={{ animationDelay: `${index * 12}ms` }}>
                 {segments.map((segment, segmentIndex) => {
                   const yTop = y(base + segment.value);
                   const yBottom = y(base);
@@ -380,6 +383,7 @@ export function DailyStackedChart({ points, series, ariaLabel, height = 230 }: {
                   const gap = segmentIndex > 0 ? 2 : 0;
                   return <path key={segment.key} d={columnPath(x, yTop, barWidth, Math.max(1, yBottom - yTop - gap), segmentIndex === segments.length - 1)} fill={segment.color} />;
                 })}
+                </g>
                 {(index % labelEvery === (points.length - 1) % labelEvery || isLast) && (
                   <text x={x + barWidth / 2} y={height - 8} textAnchor="middle" className={`text-[10.5px] ${isLast ? "fill-[var(--text-secondary)] font-semibold" : "fill-[var(--text-quaternary)]"}`}>
                     {isLast ? "Today" : formatDay(point.date)}
@@ -394,7 +398,7 @@ export function DailyStackedChart({ points, series, ariaLabel, height = 230 }: {
 
       {hoveredPoint && hovered !== null && (
         <div
-          className="pointer-events-none absolute z-10 w-[188px] rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2.5 text-[11.5px] shadow-[0_12px_32px_rgba(0,0,0,0.16)]"
+          className="pointer-events-none absolute z-10 w-[188px] rounded-control border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2.5 text-[11.5px] shadow-pop"
           style={{
             left: (() => {
               const center = margin.left + hovered * slot + slot / 2;

@@ -3,7 +3,7 @@
 > Documento vivo y versionado. Se lee al **empezar cada sesión** y se actualiza al **terminar cada cambio**.
 > Reglas permanentes del proyecto: [`CLAUDE.md`](CLAUDE.md). Comportamiento acordado del sistema: [`openspec/specs/`](openspec/specs).
 
-**Última actualización:** 2026-12-08 · **Rama de trabajo:** `feat/execution-status-error-timeout`
+**Última actualización:** 2026-12-25 · **Rama de trabajo:** `fix/false-green-results` (desde `feat/execution-status-error-timeout`)
 
 ---
 
@@ -22,6 +22,7 @@ Validaciones antes de cerrar un cambio:
 
 ```bash
 npm --prefix backend run typecheck
+npm --prefix backend run lint            # promesas sin await
 npm --prefix backend test
 npm --prefix frontend test
 npm --prefix frontend run build
@@ -50,9 +51,10 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 | Dominio | `backend/src/core/{project,inspection,execution}` | `ExecutionPlanner`, `ExecutionService`, `execution-outcome.ts` (clasificación de estados). |
 | Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Playwright, Pytest. Ejecución: Maven, Gradle, Custom Command. |
 | Proceso | `backend/src/infrastructure/process/node-process-executor.ts` | `spawn` sin shell, grupo de procesos, timeout y kill de árbol. |
-| Resultados | `backend/src/results/` | Solo JUnit XML (surefire/failsafe/Gradle). Artifacts → `backend/.data/artifacts/<jobId>`. |
+| Resultados | `backend/src/results/` | Solo JUnit XML (surefire/failsafe/Gradle). Artifacts → almacén de archivos. |
 | Entorno | `backend/src/environment/` | Doctor, discovery y selección de JDK. |
-| Persistencia | `backend/src/infrastructure/persistence/database.ts` (`node:sqlite`) | Proyectos, preferencias y ejecuciones en `<QUALNEXA_DATA_DIR>/qualnexa.db` (por defecto `backend/.data/`). Planes, usuarios y sesiones siguen en memoria. |
+| Persistencia | `backend/src/infrastructure/persistence/database.ts` (PostgreSQL) | Todo en PostgreSQL: el servidor de `DATABASE_URL` o, sin ella, uno embebido (PGlite) en `<QUALNEXA_DATA_DIR>/postgres`, de un solo proceso. Solo los planes de ejecución siguen en memoria. |
+| Archivos | `backend/src/infrastructure/storage/`, `backend/src/core/storage/` | Carpeta de datos o S3/R2 (`QUALNEXA_S3_*`). Con S3, `<datos>/artifacts` es la sala de espera de lo no subido. Logs terminados en `logs/<id>.jsonl.gz`. Repaso cada 10 min (`storage-keeper.ts`). |
 
 Flujo: `POST /api/projects/inspect` → `POST /api/executions/plan` → `POST /api/executions/jobs` (202, background) → polling `GET /api/executions/jobs/:id` + `GET /api/executions/jobs/:id/logs?after=<seq>` (1,2 s) → estado final + resultado + artifacts.
 
@@ -136,8 +138,25 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - **E2E:** `e2e/full_e2e.py` crea el primer `ADMIN` en un backend nuevo (contraseña aleatoria, activación por el buzón local); contra un backend existente usar `QUALNEXA_E2E_ADMIN_EMAIL` / `QUALNEXA_E2E_ADMIN_PASSWORD`.
 
 
+## 5c. Qualnexa en la nube
+
+Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren en el CI de cada equipo. Plan completo en `docs/PLAN_NUBE.md`: PostgreSQL → archivos en la nube → espacios de equipo → publicación → Run en CI. Fase 1 (PostgreSQL) hecha en 1.14.0, change archivado `2026-12-25-postgres-persistence`; falta crear la cuenta de Neon y poner `DATABASE_URL`. Fase 2 (archivos) hecha en 1.15.0, change archivado `2026-12-25-artifact-storage`; falta el bucket (ahora en Neon) y poner `QUALNEXA_S3_*`. Fase 4 (publicación, para un solo equipo) preparada en 1.16.0, change archivado `2026-12-25-hosted-mode`; falta publicarla con las cuentas del usuario siguiendo `docs/PUBLICAR.md`, lo que exige subir el código a GitHub cuando lo decida. Las fases 3 (espacios de equipo) y 5 (Run en CI) no se empiezan sin que las pida.
+
+**Requisito permanente:** Qualnexa debe funcionar en macOS, Linux y Windows, y nadie debe instalar una base de datos para usarla.
+
+- **Modo nube** (`QUALNEXA_HOSTED=true`): `config/hosted.ts` valida el arranque, `api/hosted-guard.ts` tiene la lista de rutas que responden (**una ruta nueva está cerrada hasta añadirla ahí**), `api/web-routes.ts` sirve `frontend/dist` y las cabeceras, `core/storage/backup.ts` hace la copia diaria. La interfaz lo sabe por `<meta name="qualnexa-mode">` (`lib/platform.ts`).
+- **Al publicar, comprobar:** que `cf-connecting-ip` llega de Render y que un valor falso enviado por el visitante no aparece en `remoteAddress` de los logs. Render no documenta esa cabecera.
+- Probar los tests contra un PostgreSQL real: `TEST_DATABASE_URL=postgresql://… npm --prefix backend test` (crea esquemas `test_*`; usar una base desechable).
+- Copia de seguridad local: parar el backend y copiar `backend/.data` entero. Con servicios externos, copiar la base **y** el bucket: los logs terminados ya no están en la base.
+
 ## 6. Limitaciones conocidas
 
+- Modo nube: no se ha publicado todavía. Probado con los comandos de `render.yaml` en macOS, PostgreSQL y S3 locales y un Resend simulado; sin probar Render, Neon, R2 ni Resend reales. Para un solo equipo y una sola instancia (límites de intentos en memoria). La copia es diaria y solo mientras el servidor está despierto. La copia y los archivos comparten cuenta. Sin dominio en Resend, los invitados no pueden recuperar la contraseña por correo.
+
+- PostgreSQL: Neon no se ha probado todavía (sí un PostgreSQL local, con y sin 120 ms de latencia añadida). Cada petición con sesión hace dos consultas antes de la suya, así que el backend publicado debe estar en la misma región que la base.
+- Archivos: R2 real sin probar (sí un servidor S3 local, con las firmas comprobadas por la librería oficial de AWS). Volver de S3 a la carpeta no trae los archivos de vuelta. Los XML originales de `<datos>/reports` no se suben (su resultado sí está en la base); con R2 se quedan en el servidor hasta que vencen o se pierde el disco. Máximo 5 GB por archivo. Un corte del almacén al descargar se ve como un mensaje JSON.
+- Windows: los comandos `.cmd`/`.bat` se lanzan con `cross-spawn`, pero no se ha ejecutado Qualnexa en un Windows real. `ci/qualnexa-publish.sh` necesita bash (Git Bash).
+- Cola de ejecuciones en memoria (2 a la vez, `QUALNEXA_MAX_CONCURRENT_EXECUTIONS`; una por carpeta): al reiniciar, lo que esperaba termina en `ERROR`. El límite solo se cambia por variable de entorno, con reinicio. No protege de tests lanzados fuera de Qualnexa sobre la misma carpeta.
 - Los planes de ejecución siguen en memoria (se pierden al reiniciar). Usuarios y sesiones ya son persistentes; el límite de intentos de login es en memoria (una instancia).
 - Proyectos subidos como zip viven en el `tmpdir` del sistema; tras reiniciar el equipo sus ejecuciones terminan en `ERROR`.
 - Si el backend muere, los procesos de tests lanzados pueden seguir vivos (no se guarda el `pid`).
@@ -145,6 +164,8 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 - El diálogo de configuración no permite editar las variables de entorno del Custom Command (se conservan las guardadas por API).
 - El diálogo de logs muestra como máximo las últimas 5.000 líneas; el log completo está en `GET /api/executions/jobs/:id/logs`.
 - Enlace de resultados con el catálogo (`catalogTestId`): solo cuando la correspondencia es única entre los tests planificados; dos tests de Playwright con el mismo título en un spec, o scenarios repetidos sin feature identificable en Cucumber, quedan sin enlazar. Las ejecuciones anteriores a 0.9.0 no tienen enlace.
+- Las ejecuciones guardadas antes de 1.12.0 con todos los tests omitidos siguen en `PASSED` (no se reescribe el histórico).
+- Ingesta CI: un XML dañado se avisa y evita el verde; un JSON que no se puede leer se nombra en el log como ignorado, y un `*-result.json` de Allure dañado se ignora sin avisar.
 - El provider genérico de Maven usa `karate.env` como propiedad de environment por defecto (lógica de framework en el núcleo).
 - Un Custom Command cuyos tests fallan sin generar JUnit XML termina en `ERROR` (decisión deliberada: no inventar `FAILED` sin pruebas).
 - Catálogo de Playwright: no ve tests generados en bucles ni declarados con un `test` renombrado (`test.extend`); los proyectos Playwright registrados antes de 0.8.0 deben re-analizarse (botón Re-scan) para tener ids `ruta:línea` y etiquetas con `@` (mientras tanto, la selección de tests cae a `--grep` por título).
@@ -185,10 +206,10 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 | 2026-12-05 | Se usa OpenSpec para todo cambio de comportamiento; este archivo resume estado y bitácora. |
 | 2026-12-05 | Persistencia con SQLite integrado en Node (`node:sqlite`): sin dependencias nativas (problema de `._*` en exFAT), API síncrona que mantiene las firmas de los stores. Esquema híbrido: columnas para consultar, JSON para el resto. Journal `DELETE`, no WAL. |
 | 2026-12-05 | Re-registrar la misma ubicación conserva el `id` del proyecto. Logs a disco cada ≤2 s; al arrancar, ejecuciones `QUEUED`/`RUNNING` → `ERROR`. |
-| 2026-12-06 | `status` canónico (PASSED/FAILED/ERROR/CANCELLED/TIMEOUT); `lifecycleStatus`/`testResultStatus` de la rama fusionada se derivan de él, nunca se fijan aparte. |
-| 2026-12-06 | El histórico mejora las pantallas existentes del usuario (History, panel de ejecuciones del proyecto) en vez de crear otras. History usa `GET /api/executions` (paginado); Executions/Reports siguen con `GET /api/executions/jobs` (500 más recientes); el Dashboard usa `GET /api/analytics/dashboard` (desde 1.0.0). |
+| 2026-12-06 | `status` canónico (PASSED/FAILED/ERROR/CANCELLED/TIMEOUT; desde 1.10.1 también NO_RESULTS); `lifecycleStatus`/`testResultStatus` de la rama fusionada se derivan de él, nunca se fijan aparte. |
+| 2026-12-06 | El histórico mejora las pantallas existentes del usuario (History, panel de ejecuciones del proyecto) en vez de crear otras. History usa `GET /api/executions` (paginado); los listados traen solo totales y `GET /api/executions/jobs` devuelve los mismos resúmenes (desde 1.12.0); el Dashboard usa `GET /api/analytics/dashboard` (desde 1.0.0). |
 | 2026-12-06 | Selección Cucumber/Serenity con `cucumber.features`; si un framework no puede aplicar la selección, el plan queda `BLOCKED` (o `WARNING` con Custom Command) en vez de ejecutar todo. Entorno de Serenity con `-Denvironment`. |
-| 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto `mtimeMs:size` previa), no por ventana de tiempo. |
+| 2026-12-06 | Resultados: se busca también en el `<build><directory>` de Maven (interpolado al inspeccionar) y solo cuentan los reportes creados o reescritos por la ejecución (foto previa de fecha, cambio y tamaño), no por ventana de tiempo. |
 | 2026-12-05 | Logs como entradas (`seq`, `timestamp`, `stream` stdout/stderr/system, una línea) en la tabla `execution_logs`; lectura incremental por `after`; el job ya no lleva `stdout`/`stderr`. Límites: 200.000 líneas de salida y 16 KB por línea. Los mensajes `system` nunca incluyen valores de variables de entorno. Se mantiene polling (sin SSE). |
 | 2026-12-06 | Playwright y Pytest: Qualnexa pide JUnit XML en `<dataDir>/reports/<jobId>` (Playwright `--reporter=list,junit,html` + `PLAYWRIGHT_JUNIT_OUTPUT_FILE`; Pytest `python -m pytest --junitxml`, intérprete de `.venv`/`venv` o `python3`) sin tocar la config del proyecto. El entorno llega como `QUALNEXA_ENVIRONMENT` y, en Playwright, como `--project` solo si coincide con un project de la config. |
 | 2026-12-06 | Catálogo de Playwright con parser ligero propio (sin ejecutar `playwright --list` ni el compilador de TS): tests con título literal, id `ruta:línea`, etiquetas con `@` (título, `{ tag }`, describes); un test concreto se ejecuta por `ruta:línea` en vez de `--grep` por título. |
@@ -205,8 +226,69 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 | 2026-12-07 | Proveedores de IA como catálogo declarativo (URL, clave, formato estructurado, herramientas, cómo listar modelos) sobre dos implementaciones: SDK de Anthropic y protocolo OpenAI Chat Completions (Azure solo cambia URL y cabecera `api-key`). Copilot excluido por no tener API pública; se ofrece GitHub Models. |
 | 2026-12-08 | Landing pública en `#/` sin sesión, solo con contenido estático y la política de registro pública (`/api/auth/providers`); nada del workspace. La sesión caducada va al formulario, no a la landing. Enrutado por hash con una función pura (`lib/public-route.ts`), sin react-router. Sin capturas ni cifras: ilustración esquemática. La lista de funcionalidades es estática: revisarla al añadir capacidades. |
 | 2026-12-08 | Re-scan de proyectos con endpoint propio por `id` (`POST /api/projects/:id/rescan`) que reutiliza la inspección y `saveProject`, en vez de que la interfaz vuelva a llamar a `/api/projects/inspect`; el resumen de altas y bajas se calcula en el backend comparando ids del catálogo. Sin re-análisis automático (ni al ejecutar ni con watcher). Un fallo de inspección no guarda nada; un resultado `UNSUPPORTED` sí. |
+| 2026-12-25 | Interfaz: rutas por hash con funciones puras (`lib/app-route.ts`) y `React.lazy` por pantalla, sin router ni librería de componentes o animación. El color de estado solo se usa para resultados; las cifras no se animan porque un número intermedio sería falso. |
+| 2026-12-25 | Cola en memoria con límite global y una ejecución por carpeta (comparando carpetas, también anidadas): dos procesos en la misma carpeta se pisan los reportes y ninguna foto previa lo arregla. Repetir un plan devuelve su ejecución (`200`) en vez de un error. |
+| 2026-12-25 | Ningún verde sin verificación: todos los tests omitidos → `NO_RESULTS`; con algún XML dañado → `ERROR`, o `FAILED` si los demás muestran fallos. |
+| 2026-12-25 | **PostgreSQL en todas partes, sin SQLite** (pedido del usuario; sustituye la decisión del 2026-12-05): `pg` con `DATABASE_URL`, PGlite embebido sin ella. Un solo dialecto. La transacción viaja por `AsyncLocalStorage`; lo que debe ocurrir una vez usa bloqueos consultivos o índices únicos. Un corte de la base es 503, nunca sesión caducada ni lista vacía. |
+| 2026-12-25 | Almacén de archivos con dos implementaciones (carpeta y S3) y `aws4fetch` para firmar, sin el SDK de AWS. Credenciales solo en el entorno. Lo que queda en la carpeta local es lo pendiente de subir, sin otra lista. Un fallo del almacén nunca cambia un resultado: 503 al leer y reintento al guardar. Conservación desactivada por defecto; al vencer se borran archivos o log, nunca la ejecución. |
+| 2026-12-25 | Modo nube con interruptor propio (`QUALNEXA_HOSTED`, no `NODE_ENV`) y lista de rutas permitidas, no prohibidas. Render sin Docker: se prueba lo mismo que se despliega. Direcciones configurables solo públicas, comprobadas al conectar. IP del visitante solo de la cabecera que se configure. Las guardas deciden por la ruta que va a responder (`request.routeOptions.url`), nunca por el texto de la dirección. |
 
 ## 9. Bitácora (versionada)
+
+### 1.16.1 — 2026-12-25
+- **Archivos en Neon Object Storage** en vez de Cloudflare R2, que pide tarjeta (decisión del usuario). El listado de archivos avanza con `continuation-token`, porque Neon no documenta `start-after`. `render.yaml` fija `QUALNEXA_S3_REGION=us-east-1`. R2 sigue sirviendo.
+- El usuario ya creó el proyecto de Neon (N. Virginia) y guardó la dirección de conexión, que lleva `-pooler`: quitarlo al ponerla en Render. Datos y copias quedan en la misma cuenta: descargar una copia de vez en cuando.
+- Sin probar todavía contra Neon real.
+- Rama `fix/false-green-results` guardada y subida a GitHub (repositorio público) para publicar en Render, con permiso del usuario. `main` y el PR siguen igual.
+
+### 1.16.0 — 2026-12-25
+- **Fallo de seguridad corregido, también en local:** escribir la dirección codificada (`/%61pi/projects`) saltaba el inicio de sesión y la comprobación de origen en toda la API. Existía desde que hay cuentas.
+- **Modo nube** (fase 4 de `docs/PLAN_NUBE.md`, un solo equipo): sin ejecución local, carpetas, subidas ni edición; la interfaz guía hacia el CI y abre en el acceso, sin landing. Un servicio sirve web y API con cabeceras de seguridad. No arranca si falta configuración y dice cuál.
+- **Invitaciones:** se conservan aunque el correo falle y dan un enlace para copiar.
+- **CI:** límite de 30 publicaciones por minuto y proyecto en la nube; el script reintenta cerca de 3 minutos sin duplicar.
+- **Copias:** una al día en el almacén, las 7 últimas; `npm --prefix backend run restore` restaura en una base vacía.
+- `render.yaml` y guía `docs/PUBLICAR.md`. Dependencia nueva: `@fastify/static`.
+- Verificado: 264 tests con la base embebida y con PostgreSQL real (uno de IA fallaba a veces por un cruce del propio test; corregido); instalación limpia con los comandos de Render y recorrido de 37 comprobaciones (77 rutas como administrador, invitación, CI con el servidor apagado, disco perdido, restauración); navegador. Change archivado `2026-12-25-hosted-mode`.
+
+### 1.15.0 — 2026-12-25
+- **Archivos en la nube** (fase 2 de `docs/PLAN_NUBE.md`): reportes, evidencias y logs en la carpeta de datos o en Cloudflare R2 / S3. Al configurar R2, lo que ya había se sube solo. Descargas siempre por Qualnexa y con sesión.
+- **Logs:** al terminar se comprimen y salen de la base; se leen igual, por páginas.
+- **Cortes del almacén:** la ejecución conserva su resultado, los archivos se sirven desde el servidor y se suben después. Una publicación de CI espera al intento de subida.
+- **Settings → Storage:** dónde están los archivos, aviso si hay algo pendiente y días de conservación (vacío: siempre).
+- Verificado: tests con la base embebida y con PostgreSQL real; contra un servidor S3 local: borrar el disco del servidor y descargar los mismos reportes byte a byte, corte del almacén, arranque durante el corte, instalación previa; navegador; E2E de Playwright, Pytest e ingesta. Sin probar: R2 real, Windows y Linux. Change archivado `2026-12-25-artifact-storage`.
+
+### 1.14.0 — 2026-12-25
+- **PostgreSQL** (fase 1 de `docs/PLAN_NUBE.md`): cuentas, proyectos, ejecuciones, logs y ajustes en PostgreSQL. Con `DATABASE_URL` usa un servidor; sin ella, uno embebido que llega con `npm install`. SQLite deja de usarse; `import:sqlite` trae una vez los datos anteriores.
+- **Cortes:** 503 con mensaje, recuperación sin reiniciar; una ejecución en marcha conserva resultado y logs. La pantalla de entrada espera y reintenta en vez de mostrar la landing.
+- **Peticiones simultáneas:** un solo primer `ADMIN`, tokens de un uso, un plan crea una ejecución, un análisis de IA no se paga dos veces y un estado final no vuelve atrás.
+- **Cierre ordenado** con `SIGINT`/`SIGTERM`. **Windows:** `npx.cmd`, `mvn.cmd` y `gradlew.bat` se lanzan con `cross-spawn` (sin probar en un Windows real).
+- Verificado: 223 tests con la base embebida y otros tantos con PostgreSQL real; corte de la base a mitad de una ejecución; `kill -9`; navegador; E2E de Playwright, Pytest, ingesta y Compare, y parte de la de cuentas. El resto (Karate, Serenity, configuración, ciclo de vida) necesita proyectos que no están en este equipo. Change archivado `2026-12-25-postgres-persistence`.
+
+### 1.13.0 — 2026-12-25
+- **Interfaz con más presencia** (solo frontend, sin dependencias nuevas): menú oscuro en ambos temas, fondo con color, tarjetas con relieve y títulos mayores. Animaciones visibles en CSS al entrar en cada pantalla, en filas, tarjetas, botones y menú; se respetan las preferencias de "reducir movimiento".
+- **Projects en tarjetas** en lugar de tabla; sin proyectos, Projects y Dashboard muestran una ilustración animada (esquemática, sin cifras) y el siguiente paso.
+- Verificado en navegador en claro, oscuro y 375 px. Change archivado `2026-12-25-enliven-interface`.
+
+### 1.12.0 — 2026-12-25
+- **Resultados aislados:** artifacts, reporte nativo y pasos de Karate solo incluyen archivos creados o reescritos por la propia ejecución.
+- **Cola:** 2 ejecuciones a la vez por defecto y nunca dos en la misma carpeta; las que esperan se ven en `QUEUED` y se pueden cancelar. Repetir un plan por la API devuelve la misma ejecución.
+- **Sin verdes engañosos:** todos los tests omitidos → `NO_RESULTS` (y avisa como los reportes con 0 tests); un XML dañado se nombra en el log y la ejecución no sale en verde. También en la ingesta CI.
+- **API:** Settings informa de los valores en vigor; los listados traen solo totales (**BREAKING** menor: sin `result.tests`/`failures`; `GET /api/executions/jobs` devuelve 50 resúmenes por defecto, 200 como máximo). Descargas con cualquier nombre de archivo. Un fallo al preparar el comando ahora también notifica.
+- Verificado en un backend aislado con Playwright, Pytest, Custom Command e ingesta CI, y la cola en el navegador. Karate solo con tests automáticos; Serenity no se probó. 210 tests de backend, 35 de frontend. Change archivado `2026-12-25-isolate-and-queue-executions`.
+
+### 1.11.0 — 2026-12-25
+- **Rediseño de toda la interfaz** (solo frontend, sin dependencias nuevas): sistema visual común en claro y oscuro, menú lateral por grupos con las últimas ejecuciones, cifras en una sola franja, landing y acceso nuevos. Animaciones breves en CSS que respetan "reducir movimiento".
+- **Dirección por pantalla:** secciones, proyectos, ejecuciones y pestañas de Settings se pueden recargar, compartir y recorrer con atrás/adelante. Un enlace sin sesión pide iniciar sesión y vuelve a él.
+- **Carga por pantalla:** el JavaScript deja de ir en un único archivo de 664 kB; la landing no descarga la aplicación. `doctor` y el resumen de Settings (≈0,8 s cada uno) solo se piden en sus pantallas.
+- **Correcciones:** doble clic en Execute lanzaba dos ejecuciones; un error al guardar la configuración no detenía la ejecución; confirmar antes de cargar las preferencias borraba el comando guardado; un comando propio sin programa ejecutaba el detectado; filtros rápidos podían mostrar resultados anteriores; el explorador de carpetas se atascaba con una ruta inexistente; Integrations decía que no había login; Settings mostraba límites de concurrencia que nadie aplica.
+- Quitadas del alta de proyectos las opciones GitHub y Bitbucket: clonar repositorios no está implementado.
+- Verificado en navegador con Playwright, Pytest e ingesta CI a 1440, 1024 y 375 px. Karate, Serenity, los proveedores de IA y el envío de avisos no se probaron. 194 tests de backend, 35 de frontend. Change archivado `2026-12-25-redesign-interface`.
+
+### 1.10.1 — 2026-12-25
+- **Sin falsos verdes en JUnit:** un test con `<failure>`/`<error>` cuenta como fallido aunque el nodo tenga solo texto, esté vacío o se repita (antes salía `PASSED`), y se leen las suites anidadas.
+- **Nuevo estado `NO_RESULTS`** (ciclo de vida `COMPLETED`): exit code 0 sin resultados (antes `PASSED`) o con un reporte de 0 tests (antes `ERROR`), también en la ingesta CI. No cuenta en el pass rate; se ve aparte en Dashboard y se filtra en History, Reports y Runs. Las alertas se comportan igual que antes.
+- Verificado con un backend aislado: Playwright, Pytest, Custom Command e ingesta CI. Karate y Serenity no se probaron (sus proyectos no están disponibles en este equipo).
+- 194 tests de backend, 30 de frontend. Change archivado `2026-12-25-fix-false-green-results`.
 
 ### 1.10.0 — 2026-12-08
 - **Re-scan de proyectos:** botón "Re-scan" en la página del proyecto (junto a "Run all tests") que vuelve a analizar la carpeta y actualiza catálogo de tests, frameworks, entornos y perfiles conservando `id`, nombre, histórico y preferencias. Muestra el resumen (`3 → 4 tests · +2 · −1`) o el error, y en ese caso mantiene el catálogo anterior. Deshabilitado en proyectos subidos (hay que volver a subirlos) y oculto en los solo-CI.

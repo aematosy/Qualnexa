@@ -7,12 +7,8 @@ import {
 import {
   ArrowRight,
   ArrowRightLeft,
-  GitBranch,
-  GitCompareArrows,
   History,
-  Layers,
   Loader2,
-  TriangleAlert,
 } from "lucide-react";
 
 import type {
@@ -37,6 +33,12 @@ import {
 import {
   RateMeter,
 } from "../dashboard/charts";
+
+import {
+  Alert,
+  PageHeader,
+  Segmented,
+} from "../ui";
 
 import {
   JobStatusPill,
@@ -94,17 +96,17 @@ function DailyBars({ daily }: { daily: DimensionValue["daily"] }) {
 
 function SideCard({ label, kpis, dimension, accent, onOpenReport }: { label: string; kpis: SideKpis; dimension: ComparisonDimension; accent: string; onOpenReport: (id: string) => void }) {
   return (
-    <div className="rounded-[16px] border border-[var(--hairline)] bg-[var(--surface)] p-4">
+    <div className="rounded-control border border-[var(--hairline)] bg-[var(--surface)] p-4">
       <div className="mb-3 flex items-center gap-2">
-        <span className="flex h-6 w-6 items-center justify-center rounded-[7px] text-[11px] font-bold text-white" style={{ background: accent }}>{label}</span>
+        <span className="flex h-6 w-6 items-center justify-center rounded-chip text-[11px] font-bold text-[var(--surface)]" style={{ background: accent }}>{label}</span>
         <span className="truncate text-[14px] font-semibold">{dimensionLabel(kpis.value, dimension)}</span>
         {kpis.lastExecutionId && <button type="button" onClick={() => onOpenReport(kpis.lastExecutionId as string)} className="ml-auto text-[11px] font-semibold text-[var(--accent-strong)]">Last run ↗</button>}
       </div>
       <div className="grid grid-cols-4 gap-2 text-[11px] text-[var(--text-tertiary)]">
-        <div><div className="text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">{percent(kpis.passRate)}</div>pass rate</div>
-        <div><div className="text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">{kpis.executions}</div>runs</div>
-        <div><div className="text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">{kpis.tests}</div>tests</div>
-        <div><div className="text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">{duration(kpis.avgDurationMs)}</div>avg run</div>
+        <div><div className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">{percent(kpis.passRate)}</div>pass rate</div>
+        <div><div className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">{kpis.executions}</div>runs</div>
+        <div><div className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">{kpis.tests}</div>tests</div>
+        <div><div className="text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">{duration(kpis.avgDurationMs)}</div>avg run</div>
       </div>
     </div>
   );
@@ -186,37 +188,23 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
   };
 
   return (
-    <>
-      <section className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="flex items-center gap-2.5 text-[28px] font-semibold tracking-tight"><GitCompareArrows size={24} className="text-[var(--accent-strong)]" />Compare</h2>
-          <p className="mt-1.5 text-[13px] text-[var(--text-tertiary)]">What fails in one environment or branch and not in another, from local and CI runs.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] p-1">
-            {([["environment", "Environments", <Layers key="e" size={14} />], ["branch", "Branches", <GitBranch key="b" size={14} />]] as const).map(([id, label, icon]) => (
-              <button key={id} type="button" onClick={() => setDimension(id)} className={`inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12.5px] font-semibold transition ${dimension === id ? "bg-[var(--accent-strong)] text-white" : "text-[var(--text-secondary)] hover:bg-[var(--fill-quinary)]"}`}>{icon}{label}</button>
-            ))}
-          </div>
-          <select value={projectId} onChange={(event) => setProjectId(event.target.value)} className="h-9 rounded-[11px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px]">
-            <option value="">All projects</option>
-            {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-          </select>
-          <div className="flex rounded-[11px] border border-[var(--hairline-strong)] bg-[var(--surface)] p-0.5">
-            {PERIODS.map((period) => (
-              <button key={period} type="button" onClick={() => setDays(period)} className={`rounded-[9px] px-2.5 py-1.5 text-[12px] font-semibold ${days === period ? "bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]" : "text-[var(--text-tertiary)]"}`}>{period}d</button>
-            ))}
-          </div>
-        </div>
-      </section>
+    <div className="qn-page">
+      <PageHeader title="Compare" description="What fails in one environment or branch and not in another">
+        <Segmented label="Compare by" value={dimension} options={[{ value: "environment", label: "Environments" }, { value: "branch", label: "Branches" }]} onChange={setDimension} />
+        <select aria-label="Project" value={projectId} onChange={(event) => setProjectId(event.target.value)} className="qn-input w-auto">
+          <option value="">All projects</option>
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+        <Segmented label="Period" value={days} options={PERIODS.map((period) => ({ value: period, label: `${period} days` }))} onChange={setDays} />
+      </PageHeader>
 
-      {error && <div className="mb-4 flex items-center gap-2 rounded-[14px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{error}</div>}
+      {error && <Alert>{error}</Alert>}
 
-      <section className="mb-6 glass-panel overflow-hidden rounded-[22px] border border-[var(--hairline)]">
-        <div className="flex items-center justify-between border-b border-[var(--hairline)] px-5 py-3.5">
+      <section className="mb-6 panel overflow-hidden rounded-panel border border-[var(--hairline)]">
+        <div className="flex items-center justify-between border-b border-[var(--hairline)] px-4 py-2.5">
           <div>
             <h3 className="text-[15px] font-semibold tracking-tight">{dimension === "environment" ? "Environments" : "Branches"}</h3>
-            <p className="text-[11.5px] text-[var(--text-quaternary)]">{data ? `${data.period.from} → ${data.period.to}` : ""} · click two rows to compare (A, then B)</p>
+            <p className="text-[11.5px] text-[var(--text-quaternary)]">{values.length >= 2 ? "Click two rows to compare them" : "At least two are needed to compare"}</p>
           </div>
           {loading && <Loader2 size={15} className="animate-spin text-[var(--text-quaternary)]" />}
         </div>
@@ -226,7 +214,7 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-[12.5px]">
               <thead>
-                <tr className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--text-quaternary)]">
+                <tr className="text-[10.5px] text-[var(--text-quaternary)]">
                   <th className="px-5 py-2 font-semibold">{dimension === "environment" ? "Environment" : "Branch"}</th>
                   <th className="px-3 py-2 font-semibold">Runs</th>
                   <th className="px-3 py-2 font-semibold">Pass rate</th>
@@ -242,7 +230,7 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
                     <tr key={value.value} onClick={() => pick(value.value)} className={`cursor-pointer transition hover:bg-[var(--fill-quinary)] ${role ? "bg-[var(--accent-soft-surface)]/50" : ""}`}>
                       <td className="px-5 py-2.5">
                         <span className="flex items-center gap-2">
-                          <span className={`flex h-5 w-5 items-center justify-center rounded-[6px] text-[10px] font-bold ${role ? "text-white" : "border border-[var(--hairline-strong)] text-transparent"}`} style={role ? { background: role === "A" ? "#5e5ce6" : "#0a84ff" } : undefined}>{role ?? "·"}</span>
+                          <span className={`flex h-5 w-5 items-center justify-center rounded-chip text-[10px] font-bold ${role ? "text-[var(--surface)]" : "border border-[var(--hairline-strong)] text-transparent"}`} style={role ? { background: role === "A" ? "var(--text-secondary)" : "var(--accent-fill)" } : undefined}>{role ?? "·"}</span>
                           <span className="font-semibold">{dimensionLabel(value.value, dimension)}</span>
                         </span>
                       </td>
@@ -263,32 +251,32 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
       {values.length >= 2 && (
         <section className="mb-4 flex flex-wrap items-center gap-2 text-[12.5px]">
           <span className="font-semibold">Compare</span>
-          <select value={a} onChange={(event) => setA(event.target.value)} className="h-9 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3"><option value="">A (baseline)…</option>{values.map((value) => <option key={value.value} value={value.value} disabled={value.value === b}>{dimensionLabel(value.value, dimension)}</option>)}</select>
+          <select value={a} onChange={(event) => setA(event.target.value)} className="qn-input w-auto"><option value="">A (baseline)…</option>{values.map((value) => <option key={value.value} value={value.value} disabled={value.value === b}>{dimensionLabel(value.value, dimension)}</option>)}</select>
           <ArrowRight size={15} className="text-[var(--text-quaternary)]" />
-          <select value={b} onChange={(event) => setB(event.target.value)} className="h-9 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3"><option value="">B (target)…</option>{values.map((value) => <option key={value.value} value={value.value} disabled={value.value === a}>{dimensionLabel(value.value, dimension)}</option>)}</select>
-          <button type="button" disabled={!a || !b} onClick={() => { setA(b); setB(a); }} title="Swap A and B" className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 font-semibold disabled:opacity-40"><ArrowRightLeft size={13} />Swap</button>
+          <select value={b} onChange={(event) => setB(event.target.value)} className="qn-input w-auto"><option value="">B (target)…</option>{values.map((value) => <option key={value.value} value={value.value} disabled={value.value === a}>{dimensionLabel(value.value, dimension)}</option>)}</select>
+          <button type="button" disabled={!a || !b} onClick={() => { setA(b); setB(a); }} title="Swap A and B" className="inline-flex h-9 items-center gap-1.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 font-semibold disabled:opacity-40"><ArrowRightLeft size={13} />Swap</button>
         </section>
       )}
 
       {comparison && (
         <>
           <section className="mb-4 grid gap-3 lg:grid-cols-[1fr_auto_1fr]">
-            <SideCard label="A" kpis={comparison.a} dimension={dimension} accent="#5e5ce6" onOpenReport={onOpenReport} />
-            <div className="flex flex-row items-center justify-center gap-4 rounded-[16px] border border-[var(--hairline)] bg-[var(--surface)] px-5 py-3 lg:flex-col">
+            <SideCard label="A" kpis={comparison.a} dimension={dimension} accent="var(--text-secondary)" onOpenReport={onOpenReport} />
+            <div className="flex flex-row items-center justify-center gap-4 rounded-control border border-[var(--hairline)] bg-[var(--surface)] px-4 py-2 lg:flex-col">
               <div className="text-center">
                 <div className={`text-[20px] font-semibold tabular-nums ${deltaRate === null ? "" : deltaRate < 0 ? "text-[var(--badge-red-text)]" : deltaRate > 0 ? "text-[var(--badge-green-text)]" : ""}`}>{deltaRate === null ? "—" : `${deltaRate > 0 ? "+" : ""}${Math.round(deltaRate * 100)} pts`}</div>
-                <div className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--text-quaternary)]">pass rate B vs A</div>
+                <div className="text-[10.5px] text-[var(--text-quaternary)]">pass rate B vs A</div>
               </div>
               <div className="text-center">
                 <div className={`text-[15px] font-semibold tabular-nums ${deltaDuration !== null && deltaDuration > 0 ? "text-[var(--badge-orange-text)]" : ""}`}>{deltaDuration === null ? "—" : `${deltaDuration > 0 ? "+" : deltaDuration < 0 ? "−" : ""}${duration(Math.abs(deltaDuration))}`}</div>
-                <div className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--text-quaternary)]">avg run time</div>
+                <div className="text-[10.5px] text-[var(--text-quaternary)]">avg run time</div>
               </div>
             </div>
-            <SideCard label="B" kpis={comparison.b} dimension={dimension} accent="#0a84ff" onOpenReport={onOpenReport} />
+            <SideCard label="B" kpis={comparison.b} dimension={dimension} accent="var(--accent-fill)" onOpenReport={onOpenReport} />
           </section>
 
-          <section className="glass-panel overflow-hidden rounded-[22px] border border-[var(--hairline)]">
-            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--hairline)] px-5 py-3.5">
+          <section className="panel overflow-hidden rounded-panel border border-[var(--hairline)]">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--hairline)] px-4 py-2.5">
               <h3 className="mr-2 text-[15px] font-semibold tracking-tight">Tests</h3>
               {ORDER.map((verdict) => {
                 const count = comparison.counts[verdict];
@@ -303,10 +291,10 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
                       if (verdict === "UNCHANGED" && !showUnchanged) setShowUnchanged(true);
                       setFilter(active ? null : verdict);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition ${VERDICTS[verdict].tone} ${active ? "ring-2 ring-[var(--accent-strong)]/40" : filter ? "opacity-50" : ""}`}
+                    className={`inline-flex items-center gap-1.5 rounded-control border px-2.5 py-1 text-[11.5px] font-semibold transition ${VERDICTS[verdict].tone} ${active ? "ring-2 ring-[var(--accent-strong)]/40" : filter ? "opacity-50" : ""}`}
                   >
                     <span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[verdict].dot }} />
-                    {count} {VERDICTS[verdict].label.toLowerCase()}
+                    {count} {VERDICTS[verdict].label.charAt(0).toLowerCase() + VERDICTS[verdict].label.slice(1)}
                   </button>
                 );
               })}
@@ -319,7 +307,7 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
                 <table className="w-full min-w-[860px] table-fixed text-left">
                   <colgroup><col className="w-[130px]" /><col /><col className="w-[260px]" /><col className="w-[260px]" /><col className="w-[44px]" /></colgroup>
                   <thead>
-                    <tr className="text-[10.5px] uppercase tracking-[0.1em] text-[var(--text-quaternary)]">
+                    <tr className="text-[10.5px] text-[var(--text-quaternary)]">
                       <th className="px-5 py-2 font-semibold">Verdict</th>
                       <th className="px-3 py-2 font-semibold">Test</th>
                       <th className="px-3 py-2 font-semibold">A · {dimensionLabel(comparison.a.value, dimension)}</th>
@@ -330,7 +318,7 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
                   <tbody className="divide-y divide-[var(--hairline)]">
                     {tests.map((test: ComparedTest) => (
                       <tr key={`${test.projectId}|${test.testKey}`} onClick={() => onOpenTestHistory({ projectId: test.projectId, testKey: test.testKey, name: test.name })} className="cursor-pointer align-top transition hover:bg-[var(--fill-quinary)]">
-                        <td className="px-5 py-2.5"><span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${VERDICTS[test.verdict].tone}`}><span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[test.verdict].dot }} />{VERDICTS[test.verdict].label}</span></td>
+                        <td className="px-5 py-2.5"><span className={`inline-flex items-center gap-1.5 rounded-chip border px-2 py-0.5 text-[11px] font-semibold ${VERDICTS[test.verdict].tone}`}><span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[test.verdict].dot }} />{VERDICTS[test.verdict].label}</span></td>
                         <td className="px-3 py-2.5">
                           <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{test.name}</span>
                           <span className="block truncate text-[11px] text-[var(--text-tertiary)]">{projectId ? "" : `${test.projectName} · `}{test.suite}</span>
@@ -347,6 +335,6 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
           </section>
         </>
       )}
-    </>
+    </div>
   );
 }

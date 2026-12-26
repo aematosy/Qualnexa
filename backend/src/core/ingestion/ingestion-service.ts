@@ -1,4 +1,8 @@
 import {
+  isUniqueViolation,
+} from "../../infrastructure/persistence/database.js";
+
+import {
   copyFile,
   mkdir,
   readdir,
@@ -41,6 +45,12 @@ import {
 } from "../execution/execution-events.js";
 
 import {
+  allTestsSkipped,
+  describeSkippedTests,
+  describeUnreadableReports,
+} from "../execution/execution-outcome.js";
+
+import {
   linkTestResults,
 } from "../execution/result-linking.js";
 
@@ -59,6 +69,10 @@ import {
 import {
   artifactsDirectoryFor,
 } from "../../config/artifacts-dir.js";
+
+import {
+  storeExecutionFiles,
+} from "../storage/storage-keeper.js";
 
 import {
   parseJunitXmlResults,
@@ -151,7 +165,7 @@ export interface IngestOutcome {
 
 /** Triage hook (AI Insights); optional so ingestion works without it. */
 export interface TriageStarter {
-  startExecutionTriage(executionId: string): { id: string; status: string };
+  startExecutionTriage(executionId: string): Promise<{ id: string; status: string }>;
 }
 
 const PROVIDER_LABEL: Record<CiProvider, string> = {
@@ -223,8 +237,8 @@ export class IngestionService {
   ) {}
 
   /** Returns the execution an earlier publication with this external id created. */
-  existing(projectId: string, externalId: string | undefined): ExecutionJob | undefined {
-    return externalId ? findExecutionByExternalId(projectId, externalId) : undefined;
+  async existing(projectId: string, externalId: string | undefined): Promise<ExecutionJob | undefined> {
+    return externalId ? await findExecutionByExternalId(projectId, externalId) : undefined;
   }
 
   /** A new execution id and the directory where its uploaded files go. */
@@ -253,7 +267,7 @@ export class IngestionService {
 
   /** Parses the files already written in the execution's ingest directory and stores the execution. */
   async complete(projectId: string, executionId: string, metadata: IngestMetadata): Promise<IngestOutcome> {
-    const project = getProject(projectId);
+    const project = await getProject(projectId);
 
     if (!project) {
       throw new IngestionError("The token's project no longer exists.");
@@ -272,8 +286,12 @@ export class IngestionService {
         : "No result files: send JUnit XML (*.xml), Allure results (*-result.json), Cucumber JSON or Playwright JSON.");
     }
 
+    const unreadable = new Map<string, string>();
+
     const parsed = merge([
-      xmlFiles.length > 0 ? await parseJunitXmlResults([], undefined, [directory]).catch(() => undefined) : undefined,
+      xmlFiles.length > 0
+        ? await parseJunitXmlResults([], undefined, [directory], (file, reason) => unreadable.set(file, reason))
+        : undefined,
       await parseAllureResults(directory),
       parseCucumberJson(json.cucumber),
       parsePlaywrightJson(json.playwright),
@@ -287,14 +305,22 @@ export class IngestionService {
       ? linkTestResults(parsed, catalogTests(project), frameworkIds, this.linkers)
       : undefined;
 
-    // Same rules as local runs: failing tests -> FAILED; nothing readable -> ERROR.
-    const status: ExecutionJob["status"] = !result || result.total === 0
-      ? "ERROR"
-      : result.failed > 0 ? "FAILED" : "PASSED";
+    // Same rules as local runs: failing tests -> FAILED; reports without
+    // tests, or with every test skipped -> NO_RESULTS; nothing readable, or
+    // only part of it -> ERROR.
+    const status: ExecutionJob["status"] = result && result.failed > 0
+      ? "FAILED"
+      : !result || unreadable.size > 0
+        ? "ERROR"
+        : result.total === 0 || allTestsSkipped(result) ? "NO_RESULTS" : "PASSED";
 
-    const error = status === "ERROR"
-      ? (result ? "The published reports contain no tests." : "No test results could be read from the published files.")
-      : undefined;
+    const error = unreadable.size > 0
+      ? describeUnreadableReports([...unreadable.keys()])
+      : !result
+        ? "No test results could be read from the published files."
+        : status === "NO_RESULTS"
+          ? result.total === 0 ? "The published reports contain no tests." : describeSkippedTests(result)
+          : undefined;
 
     const artifacts: ExecutionArtifact[] = [];
 
@@ -346,6 +372,7 @@ export class IngestionService {
       ...(metadata.pipelineUrl ? [{ stream: "system" as const, text: `Pipeline: ${metadata.pipelineUrl}` }] : []),
       { stream: "system", text: `Files: ${resultFiles.length} result file(s), ${archives.length} artifact(s).` },
       ...json.ignored.map((file) => ({ stream: "system" as const, text: `Ignored ${file}: not a recognised report format (JUnit XML, Allure, Cucumber JSON, Playwright JSON).` })),
+      ...[...unreadable].map(([file, reason]) => ({ stream: "system" as const, text: `Damaged result file ${file}: ${reason}.` })),
       {
         stream: "system",
         text: result
@@ -356,10 +383,11 @@ export class IngestionService {
     ]);
 
     try {
-      saveExecutionJob(job);
+      await saveExecutionJob(job);
     } catch (cause) {
       // Two publications with the same external id raced: keep the first one.
-      const winner = this.existing(project.id, metadata.externalId);
+      if (!isUniqueViolation(cause)) throw cause;
+      const winner = await this.existing(project.id, metadata.externalId);
       if (winner) {
         await this.discard(executionId);
         return this.outcomeOf(winner, true);
@@ -367,6 +395,8 @@ export class IngestionService {
       throw cause;
     }
 
+    // The disk of the server may not survive a deploy: the pipeline waits for its files.
+    await storeExecutionFiles(job);
     emitExecutionFinished(job);
 
     let analysis: IngestOutcome["analysis"];
@@ -376,7 +406,7 @@ export class IngestionService {
         analysis = { status: "UNAVAILABLE", message: "AI analysis is not available." };
       } else {
         try {
-          const started = this.triage.startExecutionTriage(executionId);
+          const started = await this.triage.startExecutionTriage(executionId);
           analysis = { id: started.id, status: started.status };
         } catch (cause) {
           analysis = { status: "NOT_STARTED", message: cause instanceof Error ? cause.message : "AI analysis could not start." };

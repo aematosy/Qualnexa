@@ -3,42 +3,33 @@ import type {
 } from "./model.js";
 
 import {
-  getDatabase,
+  one,
+  run,
 } from "../../infrastructure/persistence/database.js";
 
-export function getExecutionPreferences(
+export async function getExecutionPreferences(
   projectId: string,
-): ExecutionPreferences | undefined {
+): Promise<ExecutionPreferences | undefined> {
 
   const row =
-    getDatabase()
-      .prepare(
-        "SELECT data FROM execution_preferences WHERE project_id = ?",
-      )
-      .get(projectId) as { data: string } | undefined;
+    await one("SELECT data FROM execution_preferences WHERE project_id = ?", projectId) as { data: string } | undefined;
 
   return row
     ? JSON.parse(row.data) as ExecutionPreferences
     : undefined;
 }
 
-export function saveExecutionPreferences(
+export async function saveExecutionPreferences(
   value: ExecutionPreferences,
-): ExecutionPreferences {
+): Promise<ExecutionPreferences> {
 
-  getDatabase()
-    .prepare(
-      `INSERT INTO execution_preferences (project_id, data, updated_at)
+  await run(`INSERT INTO execution_preferences (project_id, data, updated_at)
        VALUES (?, ?, ?)
        ON CONFLICT (project_id) DO UPDATE SET
          data = excluded.data,
-         updated_at = excluded.updated_at`,
-    )
-    .run(
-      value.projectId,
+         updated_at = excluded.updated_at`, value.projectId,
       JSON.stringify(value),
-      new Date().toISOString(),
-    );
+      new Date().toISOString());
 
   return value;
 }

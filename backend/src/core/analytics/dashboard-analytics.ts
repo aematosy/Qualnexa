@@ -35,13 +35,14 @@ export interface DashboardOptions {
 /** Rates are `null` when there is nothing to divide by: no invented 0 %. */
 export interface PeriodKpis {
   executions: number;
-  /** Terminal and not cancelled: the base of every execution rate. */
+  /** Terminal with a verdict (not cancelled nor without results): the base of every execution rate. */
   finished: number;
   passed: number;
   failed: number;
   /** ERROR + TIMEOUT: the execution could not complete for a technical reason. */
   errors: number;
   cancelled: number;
+  noResults: number;
   passRate: number | null;
   failureRate: number | null;
   errorRate: number | null;
@@ -60,6 +61,7 @@ export interface DailyPoint {
   failed: number;
   errors: number;
   cancelled: number;
+  noResults: number;
   testsPassed: number;
   testsFailed: number;
   /** Average duration of the day's finished executions, null without any. */
@@ -204,6 +206,7 @@ function kpisOf(executions: StoredExecution[]): PeriodKpis {
     failed,
     errors,
     cancelled: jobs.filter((job) => job.status === "CANCELLED").length,
+    noResults: jobs.filter((job) => job.status === "NO_RESULTS").length,
     passRate: ratio(passed, finished.length),
     failureRate: ratio(failed, finished.length),
     errorRate: ratio(errors, finished.length),
@@ -256,7 +259,7 @@ function dailySeries(
 
   for (let index = 0; index < days; index += 1) {
     const date = new Date(first + index * DAY_MS).toISOString().slice(0, 10);
-    points.set(date, { date, executions: 0, passed: 0, failed: 0, errors: 0, cancelled: 0, testsPassed: 0, testsFailed: 0, avgDurationMs: null });
+    points.set(date, { date, executions: 0, passed: 0, failed: 0, errors: 0, cancelled: 0, noResults: 0, testsPassed: 0, testsFailed: 0, avgDurationMs: null });
   }
 
   for (const { job, createdAt } of executions) {
@@ -272,6 +275,7 @@ function dailySeries(
     else if (job.status === "FAILED") point.failed += 1;
     else if (isError(job.status)) point.errors += 1;
     else if (job.status === "CANCELLED") point.cancelled += 1;
+    else if (job.status === "NO_RESULTS") point.noResults += 1;
 
     point.testsPassed += job.result?.passed ?? 0;
     point.testsFailed += job.result?.failed ?? 0;

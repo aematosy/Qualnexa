@@ -1,4 +1,12 @@
 import {
+  outboundFetch,
+} from "../net/outbound-fetch.js";
+
+import {
+  whenAvailable,
+} from "../../infrastructure/persistence/database.js";
+
+import {
   createHash,
 } from "node:crypto";
 
@@ -26,6 +34,7 @@ import {
 import {
   detectEvents,
   eventsForRule,
+  isFailingExecution,
   type DetectedEvents,
 } from "./event-detector.js";
 
@@ -66,15 +75,15 @@ const TIMEOUT_MS = 10_000;
 
 /** What the service needs from AI Insights (kept narrow for tests). */
 export interface TriageSource {
-  status(): { ready: boolean };
-  startExecutionTriage(executionId: string): { id: string; status: string };
-  getAnalysis(id: string): { status: string; result?: unknown; error?: string | undefined };
+  status(): Promise<{ ready: boolean }>;
+  startExecutionTriage(executionId: string): Promise<{ id: string; status: string }>;
+  getAnalysis(id: string): Promise<{ status: string; result?: unknown; error?: string | undefined }>;
 }
 
 export interface NotificationServiceOptions {
   fetchImpl?: typeof fetch;
   ai?: TriageSource | undefined;
-  config?: () => AccountConfig;
+  config?: () => AccountConfig | Promise<AccountConfig>;
   /** Waits before retry 1, 2 and 3. */
   retryDelaysMs?: number[];
   aiPollMs?: number;
@@ -95,14 +104,14 @@ class SendError extends Error {
  */
 export class NotificationService {
   private readonly fetchImpl: typeof fetch;
-  private readonly config: () => AccountConfig;
+  private readonly config: () => AccountConfig | Promise<AccountConfig>;
   private readonly retryDelaysMs: number[];
   private readonly aiPollMs: number;
   private readonly aiTimeoutMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(private readonly options: NotificationServiceOptions = {}) {
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl ?? outboundFetch;
     this.config = options.config ?? (() => readAccountConfig());
     this.retryDelaysMs = options.retryDelaysMs ?? [2_000, 10_000, 30_000];
     this.aiPollMs = options.aiPollMs ?? 10_000;
@@ -110,21 +119,21 @@ export class NotificationService {
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
-  static allowAnyHost(): boolean {
-    return effectiveEnv().QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST?.trim().toLowerCase() === "true";
+  static async allowAnyHost(): Promise<boolean> {
+    return (await effectiveEnv()).QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST?.trim().toLowerCase() === "true";
   }
 
   /** Entry point for finished executions; resolves when every alert (not the AI follow-up) was handled. */
   async handleExecutionFinished(job: ExecutionJob): Promise<DeliveryRecord[]> {
-    if (!FAILING.has(job.status) && job.status !== "PASSED") return [];
+    if (!isFailingExecution(job) && job.status !== "PASSED") return [];
 
-    const rules = listRules().filter((rule) => rule.enabled);
+    const rules = (await listRules()).filter((rule) => rule.enabled);
     if (rules.length === 0) return [];
 
-    const history = listProjectExecutionsSince(job.projectId, new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString());
+    const history = await listProjectExecutionsSince(job.projectId, new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString());
     const detected = detectEvents(job, history);
-    const channels = new Map(listChannels().map((channel) => [channel.id, channel]));
-    const frontendUrl = this.config().frontendUrl;
+    const channels = new Map((await listChannels()).map((channel) => [channel.id, channel]));
+    const frontendUrl = (await this.config()).frontendUrl;
     const work: Array<Promise<DeliveryRecord>> = [];
     const aiTargets = new Map<string, { rule: NotificationRule; channel: ChannelTarget }>();
 
@@ -154,9 +163,9 @@ export class NotificationService {
 
   /** Sends an example message through one channel. */
   async testChannel(channelId: string): Promise<DeliveryRecord> {
-    const channel = getChannel(channelId);
+    const channel = await getChannel(channelId);
     if (!channel) throw new NotificationError(404, "Channel not found.");
-    return this.deliver({ channel, event: "TEST", kind: "TEST", message: testMessage(channel.name, this.config().frontendUrl) });
+    return this.deliver({ channel, event: "TEST", kind: "TEST", message: testMessage(channel.name, (await this.config()).frontendUrl) });
   }
 
   private dedupKey(rule: NotificationRule, channel: ChannelTarget, event: NotificationEvent, job: ExecutionJob, detected: DetectedEvents): string {
@@ -186,28 +195,29 @@ export class NotificationService {
       dedupKey: input.dedupKey,
     };
 
-    if (input.dedupKey && wasSentSince(input.dedupKey, new Date(Date.now() - DEDUP_WINDOW_MS).toISOString())) {
+    if (input.dedupKey && await wasSentSince(input.dedupKey, new Date(Date.now() - DEDUP_WINDOW_MS).toISOString())) {
       return recordDelivery({ ...base, status: "SUPPRESSED", attempts: 0, error: "Same alert already sent in the last 6 hours." });
     }
 
     let attempts = 0;
-    let lastError = "";
 
     for (;;) {
       attempts += 1;
       try {
         await this.send(input.channel, input.message);
-        return recordDelivery({ ...base, status: "SENT", attempts, sentAt: new Date().toISOString() });
+        break;
       } catch (error) {
         const failure = error instanceof SendError ? error : new SendError(error instanceof Error ? error.message : "Delivery failed.", false);
-        lastError = failure.message;
         const delay = this.retryDelaysMs[attempts - 1];
-        if (!failure.retryable || delay === undefined) break;
+        if (!failure.retryable || delay === undefined) {
+          return whenAvailable(() => recordDelivery({ ...base, status: "FAILED", attempts, error: failure.message.slice(0, 500) }));
+        }
         await this.sleep(failure.retryAfterMs !== undefined ? Math.min(failure.retryAfterMs, 60_000) : delay);
       }
     }
 
-    return recordDelivery({ ...base, status: "FAILED", attempts, error: lastError.slice(0, 500) });
+    const sentAt = new Date().toISOString();
+    return whenAvailable(() => recordDelivery({ ...base, status: "SENT", attempts, sentAt }));
   }
 
   private async send(channel: ChannelTarget, message: NotificationMessage): Promise<void> {
@@ -217,7 +227,7 @@ export class NotificationService {
       const content = emailContent(message);
       for (const to of recipients) {
         try {
-          await sendMail({ to, ...content }, this.config(), this.fetchImpl);
+          await sendMail({ to, ...content }, await this.config(), this.fetchImpl);
         } catch (error) {
           throw new SendError(error instanceof Error ? error.message : "Email delivery failed.", false);
         }
@@ -250,39 +260,39 @@ export class NotificationService {
   }
 
   private async followUpWithAi(job: ExecutionJob, targets: Array<{ rule: NotificationRule; channel: ChannelTarget }>): Promise<void> {
-    const skip = (reason: string) => {
+    const skip = async (reason: string) => {
       for (const { rule, channel } of targets) {
-        recordDelivery({ ruleId: rule.id, channelId: channel.id, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", projectId: job.projectId, executionId: job.id, status: "SKIPPED", attempts: 0, error: reason, summary: `AI analysis · ${job.projectName}` });
+        await recordDelivery({ ruleId: rule.id, channelId: channel.id, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", projectId: job.projectId, executionId: job.id, status: "SKIPPED", attempts: 0, error: reason, summary: `AI analysis · ${job.projectName}` });
       }
     };
 
     const ai = this.options.ai;
-    if (!ai || !ai.status().ready) {
-      skip("No AI provider is ready.");
+    if (!ai || !(await ai.status()).ready) {
+      await skip("No AI provider is ready.");
       return;
     }
 
     let analysis: { id: string; status: string };
     try {
-      analysis = ai.startExecutionTriage(job.id);
+      analysis = await ai.startExecutionTriage(job.id);
     } catch (error) {
-      skip(error instanceof Error ? error.message : "The AI analysis could not start.");
+      await skip(error instanceof Error ? error.message : "The AI analysis could not start.");
       return;
     }
 
     const deadline = Date.now() + this.aiTimeoutMs;
-    let current = ai.getAnalysis(analysis.id);
+    let current = await ai.getAnalysis(analysis.id);
     while (current.status === "RUNNING" && Date.now() < deadline) {
       await this.sleep(this.aiPollMs);
-      current = ai.getAnalysis(analysis.id);
+      current = await ai.getAnalysis(analysis.id);
     }
 
     if (current.status !== "COMPLETED" || !current.result) {
-      skip(current.status === "RUNNING" ? "The AI analysis did not finish in time." : `The AI analysis failed${current.error ? `: ${current.error}` : "."}`);
+      await skip(current.status === "RUNNING" ? "The AI analysis did not finish in time." : `The AI analysis failed${current.error ? `: ${current.error}` : "."}`);
       return;
     }
 
-    const message = buildAiMessage(job, current.result as Parameters<typeof buildAiMessage>[1], this.config().frontendUrl);
+    const message = buildAiMessage(job, current.result as Parameters<typeof buildAiMessage>[1], (await this.config()).frontendUrl);
     await Promise.all(targets.map(({ rule, channel }) => this.deliver({ rule, channel, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", job, message })));
   }
 }

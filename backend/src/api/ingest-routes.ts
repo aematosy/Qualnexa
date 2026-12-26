@@ -1,4 +1,8 @@
 import {
+  DatabaseUnavailableError,
+} from "../infrastructure/persistence/database.js";
+
+import {
   requireAdmin,
 } from "./auth-guard.js";
 
@@ -32,6 +36,14 @@ import {
 } from "zod";
 
 import {
+  isHosted,
+} from "../config/hosted.js";
+
+import {
+  RateLimiter,
+} from "./auth-routes.js";
+
+import {
   createIngestToken,
   listIngestTokens,
   revokeIngestToken,
@@ -58,6 +70,8 @@ import {
 
 export const MAX_INGEST_BYTES = 50 * 1024 * 1024;
 export const MAX_INGEST_FILES = 200;
+/** Per project, when Qualnexa is published. */
+export const MAX_INGEST_PER_MINUTE = 30;
 
 const text = (max: number) => z.string().trim().min(1).max(max).optional();
 
@@ -100,13 +114,19 @@ export async function ingestRoutes(
   service: IngestionService,
 ): Promise<void> {
 
+  const perProject = new RateLimiter(MAX_INGEST_PER_MINUTE, 60_000);
+
   app.post("/api/ingest/v1/executions", async (request, reply) => {
     const header = request.headers.authorization ?? "";
     const token = /^Bearer\s+(\S+)$/i.exec(header)?.[1];
-    const tokenInfo = token ? verifyIngestToken(token) : undefined;
+    const tokenInfo = token ? await verifyIngestToken(token) : undefined;
 
     if (!tokenInfo) {
       return unauthorized(reply);
+    }
+
+    if (isHosted() && !perProject.allow(tokenInfo.projectId)) {
+      return reply.code(429).header("Retry-After", "60").send({ code: "rate_limited", message: `At most ${MAX_INGEST_PER_MINUTE} publications per minute and project. Try again in a minute.` });
     }
 
     if (!request.isMultipart()) {
@@ -150,7 +170,7 @@ export async function ingestRoutes(
       }
     } catch (error) {
       const tooLarge = error instanceof Error && /limit|too large/i.test(error.message);
-      return fail(tooLarge ? 413 : 400, tooLarge ? "The publication exceeds the size limits." : "The multipart body could not be read.");
+      return await fail(tooLarge ? 413 : 400, tooLarge ? "The publication exceeds the size limits." : "The multipart body could not be read.");
     }
 
     const metadata = metadataSchema.safeParse(fields);
@@ -160,7 +180,7 @@ export async function ingestRoutes(
       return fail(400, `Invalid ${issue?.path.join(".") || "metadata"}: ${issue?.message ?? "invalid value"}`);
     }
 
-    const previous = service.existing(tokenInfo.projectId, metadata.data.externalId);
+    const previous = await service.existing(tokenInfo.projectId, metadata.data.externalId);
 
     if (previous) {
       await service.discard(executionId);
@@ -173,7 +193,7 @@ export async function ingestRoutes(
       return reply.code(outcome.duplicate ? 200 : 201).send(outcome);
     } catch (error) {
       if (error instanceof IngestionError) {
-        return fail(400, error.message);
+        return await fail(400, error.message);
       }
       await service.discard(executionId);
       throw error;
@@ -187,15 +207,16 @@ export async function ingestRoutes(
     if (!parsed.success) return reply.code(400).send({ message: "name is required (max 120 characters)." });
 
     try {
-      return reply.code(201).send(registerCiProject(parsed.data.name));
+      return reply.code(201).send(await registerCiProject(parsed.data.name));
     } catch (error) {
+      if (error instanceof DatabaseUnavailableError) throw error;
       return reply.code(400).send({ message: error instanceof Error ? error.message : "Invalid project name." });
     }
   });
 
   app.get("/api/projects/:id/ingest-tokens", async (request, reply) => {
     const { id } = request.params as { id: string };
-    if (!getProject(id)) return reply.code(404).send({ message: "Project not found." });
+    if (!await getProject(id)) return reply.code(404).send({ message: "Project not found." });
     return listIngestTokens(id);
   });
 
@@ -203,23 +224,23 @@ export async function ingestRoutes(
     const { id } = request.params as { id: string };
     const parsed = z.object({ name: z.string().trim().min(1).max(80) }).safeParse(request.body);
 
-    if (!getProject(id)) return reply.code(404).send({ message: "Project not found." });
+    if (!await getProject(id)) return reply.code(404).send({ message: "Project not found." });
     if (!parsed.success) return reply.code(400).send({ message: "name is required (max 80 characters)." });
 
-    const { token, info } = createIngestToken(id, parsed.data.name);
+    const { token, info } = await createIngestToken(id, parsed.data.name);
     // The only response that ever contains the token value.
     return reply.code(201).header("Cache-Control", "no-store").send({ token, info });
   });
 
   app.delete("/api/ingest-tokens/:id", { preHandler: requireAdmin }, async (request, reply) => {
-    const revoked = revokeIngestToken((request.params as { id: string }).id);
+    const revoked = await revokeIngestToken((request.params as { id: string }).id);
     return revoked ? revoked : reply.code(404).send({ message: "Token not found." });
   });
 
   // Recent publications and filter values for the UI.
   app.get("/api/ingest/recent", async (request) => {
     const { projectId } = request.query as { projectId?: string };
-    return listExecutions({ trigger: "CI", projectId: projectId || undefined }, 20).items;
+    return (await listExecutions({ trigger: "CI", projectId: projectId || undefined }, 20)).items;
   });
 
   // The publish script, so pipelines can fetch it from this Qualnexa.

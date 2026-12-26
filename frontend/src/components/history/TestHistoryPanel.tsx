@@ -1,3 +1,4 @@
+import { formatDateTime } from "../../lib/execution-format";
 import {
   useEffect,
   useState,
@@ -6,10 +7,8 @@ import {
 import {
   ArrowUpRight,
   GitBranch,
-  History,
   Layers,
   Loader2,
-  TriangleAlert,
   Webhook,
   X,
 } from "lucide-react";
@@ -24,6 +23,13 @@ import type {
 import {
   dimensionLabel,
 } from "../../lib/test-key";
+
+import {
+  Alert,
+  Segmented,
+  StatRow,
+  useModal,
+} from "../ui";
 
 import {
   RateMeter,
@@ -47,25 +53,9 @@ function duration(ms: number | null | undefined): string {
   return ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
 }
 
-function when(value?: string): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-function Kpi({ label, value, detail, tone }: { label: string; value: string; detail?: string; tone?: string }) {
-  return (
-    <div className="rounded-[14px] border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-3">
-      <div className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[var(--text-quaternary)]">{label}</div>
-      <div className="mt-1 text-[20px] font-semibold tabular-nums tracking-tight" style={tone ? { color: tone } : undefined}>{value}</div>
-      {detail && <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">{detail}</div>}
-    </div>
-  );
-}
-
 function BreakdownList({ title, icon, rows, dimension }: { title: string; icon: React.ReactNode; rows: Breakdown[]; dimension: "environment" | "branch" }) {
   return (
-    <div className="rounded-[14px] border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
+    <div className="rounded-control border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
       <div className="mb-2.5 flex items-center gap-1.5 text-[12px] font-semibold">{icon}{title}</div>
       {rows.length === 0 ? <div className="text-[12px] text-[var(--text-quaternary)]">No runs.</div> : (
         <ul className="space-y-2">
@@ -107,52 +97,43 @@ export function TestHistoryPanel({ target, onClose, onOpenReport }: { target: Te
     return () => { cancelled = true; };
   }, [target.projectId, target.testKey, days]);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const panel = useModal<HTMLElement>(true, onClose);
 
   const stats = history?.stats;
   const oldestFirst = [...(history?.entries ?? [])].reverse();
   const streak = stats?.streak;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[var(--overlay-backdrop)] backdrop-blur-sm" onClick={onClose}>
-      <aside role="dialog" aria-label={`History of ${target.name}`} className="flex h-full w-full max-w-[720px] flex-col overflow-hidden border-l border-[var(--hairline-strong)] bg-[var(--surface-elevated,var(--surface))] shadow-[0_0_48px_rgba(0,0,0,0.25)]" onClick={(event) => event.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex justify-end qn-overlay" onClick={onClose}>
+      <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`History of ${target.name}`} className="qn-slide-in outline-none flex h-full w-full max-w-[720px] flex-col overflow-hidden border-l border-[var(--hairline-strong)] bg-[var(--surface-elevated,var(--surface))]" onClick={(event) => event.stopPropagation()}>
         <header className="flex items-start gap-3 border-b border-[var(--hairline)] px-6 py-4">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]"><History size={17} /></span>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--text-quaternary)]">Test history{history?.projectName ? ` · ${history.projectName}` : ""}</div>
+            <div className="text-[11px] text-[var(--text-quaternary)]">Test history{history?.projectName ? ` · ${history.projectName}` : ""}</div>
             <h2 className="truncate text-[17px] font-semibold tracking-tight" title={target.name}>{history?.test?.name ?? target.name}</h2>
             <div className="truncate text-[12px] text-[var(--text-tertiary)]">{history?.test?.suite}{history?.test?.catalogTestId ? ` · ${history.test.catalogTestId}` : ""}</div>
           </div>
-          <div className="flex rounded-[10px] border border-[var(--hairline)] p-0.5">
-            {PERIODS.map((period) => (
-              <button key={period} type="button" onClick={() => setDays(period)} className={`rounded-[8px] px-2.5 py-1 text-[11.5px] font-semibold ${days === period ? "bg-[var(--accent-soft-surface)] text-[var(--accent-strong)]" : "text-[var(--text-tertiary)]"}`}>{period}d</button>
-            ))}
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--fill-quaternary)]"><X size={17} /></button>
+          <Segmented label="Period" value={days} options={PERIODS.map((period) => ({ value: period, label: `${period} days` }))} onChange={setDays} />
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-control p-1.5 text-[var(--text-tertiary)] hover:bg-[var(--fill-quaternary)]"><X size={17} /></button>
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
-          {error && <div className="flex items-center gap-2 rounded-[12px] border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-3 py-2.5 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{error}</div>}
+          {error && <Alert className="">{error}</Alert>}
           {!history && !error && <div className="flex items-center gap-2 py-10 text-[13px] text-[var(--text-quaternary)]"><Loader2 size={15} className="animate-spin" />Loading history…</div>}
 
           {history && stats && history.entries.length === 0 && (
-            <div className="rounded-[14px] border border-dashed border-[var(--hairline-strong)] px-4 py-10 text-center text-[13px] text-[var(--text-tertiary)]">This test has no finished runs in the last {days} days.</div>
+            <div className="rounded-control border border-dashed border-[var(--hairline-strong)] px-4 py-10 text-center text-[13px] text-[var(--text-tertiary)]">This test has no finished runs in the last {days} days.</div>
           )}
 
           {history && stats && history.entries.length > 0 && (
             <>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <Kpi label="Pass rate" value={percent(stats.passRate)} detail={`${stats.runs} runs · ${stats.failed} failed`} />
-                <Kpi label="Flip rate" value={percent(stats.flipRate)} detail={stats.flakyMarks > 0 ? `${stats.flakyMarks} flaky mark${stats.flakyMarks === 1 ? "" : "s"}` : "Result changes between runs"} />
-                <Kpi label="Current streak" value={streak ? `${streak.count} ${streak.outcome === "FAIL" ? "fail" : streak.outcome === "PASS" ? "pass" : "skip"}${streak.count === 1 ? "" : streak.outcome === "PASS" ? "es" : "s"}` : "—"} tone={streak?.outcome === "FAIL" ? "var(--status-failed)" : streak?.outcome === "PASS" ? "var(--status-passed)" : undefined} detail={streak?.outcome === "FAIL" && stats.lastPassedAt ? `last passed ${when(stats.lastPassedAt)}` : undefined} />
-                <Kpi label="Duration" value={duration(stats.avgDurationMs)} detail={`p95 ${duration(stats.p95DurationMs)}`} />
-              </div>
+              <StatRow className="" stats={[
+                { label: "Passed", value: percent(stats.passRate), detail: `${stats.runs} runs, ${stats.failed} failed` },
+                { label: "Changes of result", value: percent(stats.flipRate), detail: stats.flakyMarks > 0 ? `${stats.flakyMarks} passed on retry` : "Between consecutive runs" },
+                { label: "Now", value: streak ? `${streak.count} ${streak.outcome === "FAIL" ? "failed" : streak.outcome === "PASS" ? "passed" : "skipped"}` : "–", detail: "In a row", tone: streak?.outcome === "FAIL" ? "failed" : streak?.outcome === "PASS" ? "passed" : undefined },
+                { label: "Duration", value: duration(stats.avgDurationMs), detail: `95% under ${duration(stats.p95DurationMs)}` },
+              ]} />
 
-              <div className="rounded-[14px] border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
+              <div className="rounded-control border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
                 <div className="mb-2 flex items-center justify-between text-[12px]">
                   <span className="font-semibold">Outcomes, oldest → newest</span>
                   <span className="flex flex-wrap gap-3 text-[11px] text-[var(--text-tertiary)]">
@@ -167,13 +148,13 @@ export function TestHistoryPanel({ target, onClose, onOpenReport }: { target: Te
                       key={entry.executionId}
                       type="button"
                       onClick={() => onOpenReport(entry.executionId)}
-                      title={`${when(entry.at)} · ${STATUS[entry.status].label}${entry.environment ? ` · ${entry.environment}` : ""}${entry.branch ? ` · ${entry.branch}` : ""}`}
+                      title={`${formatDateTime(entry.at)} · ${STATUS[entry.status].label}${entry.environment ? ` · ${entry.environment}` : ""}${entry.branch ? ` · ${entry.branch}` : ""}`}
                       className="h-6 w-3 rounded-[3px] transition hover:scale-y-110 hover:opacity-80"
                       style={{ background: STATUS[entry.status].color }}
                     />
                   ))}
                 </div>
-                <div className="mt-2 flex justify-between text-[10.5px] text-[var(--text-quaternary)]"><span>First seen {when(stats.firstSeenAt)}</span><span>{stats.lastFailedAt ? `Last failure ${when(stats.lastFailedAt)}` : "Never failed in this period"}</span></div>
+                <div className="mt-2 flex justify-between text-[10.5px] text-[var(--text-quaternary)]"><span>First seen {formatDateTime(stats.firstSeenAt)}</span><span>{stats.lastFailedAt ? `Last failure ${formatDateTime(stats.lastFailedAt)}` : "Never failed in this period"}</span></div>
               </div>
 
               <div className="grid gap-2.5 sm:grid-cols-2">
@@ -182,12 +163,12 @@ export function TestHistoryPanel({ target, onClose, onOpenReport }: { target: Te
               </div>
 
               {history.failureGroups.length > 0 && (
-                <div className="rounded-[14px] border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
+                <div className="rounded-control border border-[var(--hairline)] bg-[var(--surface)] p-3.5">
                   <div className="mb-2 text-[12px] font-semibold">Failures, grouped by message</div>
                   <ul className="space-y-2">
                     {history.failureGroups.map((group) => (
                       <li key={group.signature} className="flex items-start gap-2.5 text-[12px]">
-                        <span className="mt-0.5 rounded-full bg-[var(--danger-soft-surface)] px-2 py-px text-[10.5px] font-semibold tabular-nums text-[var(--badge-red-text)]">×{group.count}</span>
+                        <span className="mt-0.5 rounded-chip bg-[var(--danger-soft-surface)] px-2 py-px text-[10.5px] font-semibold tabular-nums text-[var(--badge-red-text)]">×{group.count}</span>
                         <span className="min-w-0 flex-1 break-words font-mono text-[11.5px] text-[var(--text-secondary)]">{group.message}</span>
                         <button type="button" onClick={() => onOpenReport(group.lastExecutionId)} className="shrink-0 text-[11px] font-semibold text-[var(--accent-strong)]">Last</button>
                       </li>
@@ -196,7 +177,7 @@ export function TestHistoryPanel({ target, onClose, onOpenReport }: { target: Te
                 </div>
               )}
 
-              <div className="rounded-[14px] border border-[var(--hairline)] bg-[var(--surface)]">
+              <div className="rounded-control border border-[var(--hairline)] bg-[var(--surface)]">
                 <div className="border-b border-[var(--hairline)] px-3.5 py-2.5 text-[12px] font-semibold">Runs</div>
                 <ul className="divide-y divide-[var(--hairline)]">
                   {history.entries.map((entry) => (
@@ -206,10 +187,10 @@ export function TestHistoryPanel({ target, onClose, onOpenReport }: { target: Te
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-1.5 text-[12px]">
                             <span className="font-semibold">{STATUS[entry.status].label}</span>
-                            <span className="text-[var(--text-tertiary)]">{when(entry.at)}</span>
-                            {entry.trigger === "CI" ? <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft-surface)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent-strong)]"><Webhook size={10} />{entry.ciProvider ?? "CI"}</span> : <span className="rounded-full bg-[var(--fill-tertiary)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--text-secondary)]">{entry.trigger.toLowerCase()}</span>}
+                            <span className="text-[var(--text-tertiary)]">{formatDateTime(entry.at)}</span>
+                            {entry.trigger === "CI" ? <span className="inline-flex items-center gap-1 rounded-chip bg-[var(--accent-soft-surface)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--accent-strong)]"><Webhook size={10} />{entry.ciProvider ?? "CI"}</span> : <span className="rounded-chip bg-[var(--fill-tertiary)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--text-secondary)]">{entry.trigger.toLowerCase()}</span>}
                             {entry.branch && <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-[var(--text-secondary)]"><GitBranch size={10} />{entry.branch}</span>}
-                            {entry.environment && <span className="rounded-full border border-[var(--hairline-strong)] px-1.5 py-px text-[10.5px]">{entry.environment}</span>}
+                            {entry.environment && <span className="rounded-chip border border-[var(--hairline-strong)] px-1.5 py-px text-[10.5px]">{entry.environment}</span>}
                           </span>
                           {entry.message && <span className="mt-0.5 block truncate font-mono text-[11px] text-[var(--badge-red-text)]" title={entry.message}>{entry.message}</span>}
                         </span>

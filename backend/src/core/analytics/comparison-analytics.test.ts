@@ -87,13 +87,14 @@ test("values per environment: executions, pass rate, last status and the no-envi
     run(4, { environment: "qa", tests: [result("pays", "PASSED")] }),
     run(5, { tests: [result("pays", "PASSED")] }),
     run(6, { environment: "qa", status: "CANCELLED", tests: [] }),
+    run(6, { environment: "qa", status: "NO_RESULTS", tests: [] }),
     run(24 * 30, { environment: "qa", tests: [result("pays", "FAILED")] }),
   ];
 
   const overview = buildComparison(executions, options);
   const byValue = Object.fromEntries(overview.values.map((item) => [item.value, item]));
   assert.deepEqual(Object.keys(byValue).sort(), [NO_VALUE, "qa", "staging"].sort());
-  assert.equal(byValue.qa?.executions, 2, "cancelled and out-of-period runs ignored");
+  assert.equal(byValue.qa?.executions, 2, "cancelled, without results and out-of-period runs ignored");
   assert.equal(byValue.qa?.passRate, 1);
   assert.equal(byValue.staging?.passRate, 0.5);
   assert.equal(byValue.staging?.lastStatus, "FAILED");

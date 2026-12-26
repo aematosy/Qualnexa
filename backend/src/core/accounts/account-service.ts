@@ -69,6 +69,14 @@ export interface InvitationView {
   expiresAt: string;
 }
 
+/** `link` lets anyone join as that person: it is shown once to who invites, never stored. */
+export interface SentInvitation {
+  invitation: InvitationView;
+  link: string;
+  delivery: DeliveryMode | "failed";
+  problem?: string | undefined;
+}
+
 function validEmail(raw: unknown): string {
   const email = typeof raw === "string" ? normaliseEmail(raw) : "";
   if (!EMAIL.test(email) || email.length > 254) throw new AccountError(400, "invalid_email", "Enter a valid email address.");
@@ -99,11 +107,11 @@ function domainOf(email: string): string {
  */
 export class AccountService {
   constructor(
-    private readonly configOf: () => AccountConfig = () => readAccountConfig(),
+    private readonly configOf: () => AccountConfig | Promise<AccountConfig> = () => readAccountConfig(),
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  config(): AccountConfig {
+  async config(): Promise<AccountConfig> {
     return this.configOf();
   }
 
@@ -116,11 +124,11 @@ export class AccountService {
    * a pending invitation → its role; nobody yet (and allowed by
    * QUALNEXA_ADMIN_EMAILS) → ADMIN; allowed domain or open sign-up → MEMBER.
    */
-  private decide(email: string, config: AccountConfig): { role: Role; invitation?: OneTimeToken | undefined } {
-    const invitation = pendingInvitationFor(email);
+  private async decide(email: string, config: AccountConfig): Promise<{ role: Role; invitation?: OneTimeToken | undefined }> {
+    const invitation = await pendingInvitationFor(email);
     if (invitation) return { role: invitation.role ?? "MEMBER", invitation };
 
-    if (countUsers() === 0) {
+    if (await countUsers() === 0) {
       if (config.adminEmails.length === 0 || config.adminEmails.includes(email)) return { role: "ADMIN" };
       throw new AccountError(403, "not_invited", "This instance is reserved for its configured administrators.");
     }
@@ -130,22 +138,22 @@ export class AccountService {
   }
 
   /** Whether the next account created will be the first one (shown on the sign-up screen). */
-  isFirstAccount(): boolean {
-    return countUsers() === 0;
+  async isFirstAccount(): Promise<boolean> {
+    return await countUsers() === 0;
   }
 
   async register(input: { name?: unknown; email?: unknown; password?: unknown }): Promise<{ account: Account; delivery: DeliveryMode }> {
     const name = validName(input.name);
     const email = validEmail(input.email);
     const password = validPassword(input.password);
-    const config = this.config();
+    const config = await this.config();
     if (deliveryModeOf(config) === "unavailable") {
       throw new AccountError(503, "mail_unavailable", "Email delivery is not configured: an administrator must set it up in Settings → Email.");
     }
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-    const account = inTransaction(() => {
-      const existing = findAccountByEmail(email);
+    const account = await inTransaction(async () => {
+      const existing = await findAccountByEmail(email);
 
       if (existing) {
         // An abandoned sign-up can be restarted; a real account cannot be taken over.
@@ -153,13 +161,13 @@ export class AccountService {
         return updateProfile(existing.id, { name, passwordHash });
       }
 
-      const decision = this.decide(email, config);
-      const created = createAccount({ email, name, role: decision.role, passwordHash, verified: false });
-      if (decision.invitation) markTokenUsed(decision.invitation.id);
+      const decision = await this.decide(email, config);
+      const created = await createAccount({ email, name, role: decision.role, passwordHash, verified: false });
+      if (decision.invitation) await markTokenUsed(decision.invitation.id);
       return created;
     });
 
-    const { token } = issueToken({ kind: "VERIFY", email, userId: account.id, ttlMs: VERIFY_TTL });
+    const { token } = await issueToken({ kind: "VERIFY", email, userId: account.id, ttlMs: VERIFY_TTL });
     const delivery = await sendMail(verificationMail(email, name, this.link(config, "verify", token)), config, this.fetchImpl);
     return { account, delivery };
   }
@@ -167,44 +175,47 @@ export class AccountService {
   async login(rawEmail: unknown, rawPassword: unknown): Promise<Account> {
     const email = typeof rawEmail === "string" ? normaliseEmail(rawEmail) : "";
     const password = typeof rawPassword === "string" ? rawPassword : "";
-    const account = email ? findAccountByEmail(email) : undefined;
-    const hash = account ? passwordHashOf(account.id) : undefined;
+    const account = email ? await findAccountByEmail(email) : undefined;
+    const hash = account ? await passwordHashOf(account.id) : undefined;
     const matches = await bcrypt.compare(password, hash ?? DUMMY_HASH);
 
     if (!account || !hash || !matches) throw new AccountError(401, "invalid_credentials", "Invalid email or password.");
     if (account.status !== "ACTIVE") throw new AccountError(403, "disabled", "This account is disabled. Ask an administrator.");
     if (!account.verified) throw new AccountError(403, "unverified", "Verify your email before signing in.");
 
-    recordLogin(account.id);
+    await recordLogin(account.id);
     return account;
   }
 
-  verifyEmail(token: unknown): Account {
-    const record = typeof token === "string" ? consumeToken("VERIFY", token) : undefined;
-    if (!record?.userId) throw new AccountError(400, "invalid_token", "This activation link is invalid or has expired. Request a new one.");
-    const account = updateProfile(record.userId, { verified: true });
+  async verifyEmail(token: unknown): Promise<Account> {
+    const account = await inTransaction(async () => {
+      const record = typeof token === "string" ? await consumeToken("VERIFY", token) : undefined;
+      if (!record?.userId) throw new AccountError(400, "invalid_token", "This activation link is invalid or has expired. Request a new one.");
+      return updateProfile(record.userId, { verified: true });
+    });
+
     if (account.status !== "ACTIVE") throw new AccountError(403, "disabled", "This account is disabled.");
-    recordLogin(account.id);
+    await recordLogin(account.id);
     return account;
   }
 
   /** Same answer whether or not the account exists. */
   async resendVerification(rawEmail: unknown): Promise<DeliveryMode | undefined> {
     const email = typeof rawEmail === "string" ? normaliseEmail(rawEmail) : "";
-    const account = email ? findAccountByEmail(email) : undefined;
+    const account = email ? await findAccountByEmail(email) : undefined;
     if (!account || account.verified || !account.hasPassword) return undefined;
-    const config = this.config();
-    const { token } = issueToken({ kind: "VERIFY", email, userId: account.id, ttlMs: VERIFY_TTL });
+    const config = await this.config();
+    const { token } = await issueToken({ kind: "VERIFY", email, userId: account.id, ttlMs: VERIFY_TTL });
     return sendMail(verificationMail(email, account.name, this.link(config, "verify", token)), config, this.fetchImpl);
   }
 
   /** Same answer whether or not the account exists; delivery errors are only logged by the caller. */
   async requestPasswordReset(rawEmail: unknown): Promise<DeliveryMode | undefined> {
     const email = typeof rawEmail === "string" ? normaliseEmail(rawEmail) : "";
-    const account = email ? findAccountByEmail(email) : undefined;
+    const account = email ? await findAccountByEmail(email) : undefined;
     if (!account || account.status !== "ACTIVE" || !account.hasPassword) return undefined;
-    const config = this.config();
-    const { token } = issueToken({ kind: "RESET", email, userId: account.id, ttlMs: RESET_TTL });
+    const config = await this.config();
+    const { token } = await issueToken({ kind: "RESET", email, userId: account.id, ttlMs: RESET_TTL });
     return sendMail(passwordResetMail(email, this.link(config, "reset", token)), config, this.fetchImpl);
   }
 
@@ -212,21 +223,21 @@ export class AccountService {
     const password = validPassword(rawPassword);
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-    const account = inTransaction(() => {
-      const record = typeof token === "string" ? consumeToken("RESET", token) : undefined;
+    const account = await inTransaction(async () => {
+      const record = typeof token === "string" ? await consumeToken("RESET", token) : undefined;
       if (!record?.userId) throw new AccountError(400, "invalid_token", "This reset link is invalid or has expired. Request a new one.");
-      const updated = updateProfile(record.userId, { passwordHash, verified: true });
-      revokeUserSessions(updated.id);
+      const updated = await updateProfile(record.userId, { passwordHash, verified: true });
+      await revokeUserSessions(updated.id);
       return updated;
     });
 
     if (account.status !== "ACTIVE") throw new AccountError(403, "disabled", "This account is disabled.");
-    recordLogin(account.id);
+    await recordLogin(account.id);
     return account;
   }
 
-  invitation(token: unknown): InvitationView {
-    const record = typeof token === "string" ? peekToken("INVITE", token) : undefined;
+  async invitation(token: unknown): Promise<InvitationView> {
+    const record = typeof token === "string" ? await peekToken("INVITE", token) : undefined;
     if (!record) throw new AccountError(404, "invalid_invitation", "This invitation is not valid anymore. Ask for a new one.");
     return this.viewOf(record);
   }
@@ -236,14 +247,14 @@ export class AccountService {
     const password = validPassword(rawPassword);
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-    const account = inTransaction(() => {
-      const record = typeof token === "string" ? consumeToken("INVITE", token) : undefined;
+    const account = await inTransaction(async () => {
+      const record = typeof token === "string" ? await consumeToken("INVITE", token) : undefined;
       if (!record) throw new AccountError(404, "invalid_invitation", "This invitation is not valid anymore. Ask for a new one.");
-      if (findAccountByEmail(record.email)) throw new AccountError(409, "exists", "An account with this email already exists. Sign in instead.");
+      if (await findAccountByEmail(record.email)) throw new AccountError(409, "exists", "An account with this email already exists. Sign in instead.");
       return createAccount({ email: record.email, name, role: record.role ?? "MEMBER", passwordHash, verified: true });
     });
 
-    recordLogin(account.id);
+    await recordLogin(account.id);
     return account;
   }
 
@@ -253,104 +264,106 @@ export class AccountService {
    * same email is linked (and activated, dropping an unverified password),
    * or a new one is created if the sign-up rules allow it.
    */
-  signInWithProvider(profile: OAuthProfile): Account {
+  async signInWithProvider(profile: OAuthProfile): Promise<Account> {
     if (!profile.emailVerified || !EMAIL.test(profile.email)) {
       throw new AccountError(403, "oauth_email", "Your account at the provider has no verified email.");
     }
 
     const email = normaliseEmail(profile.email);
-    const config = this.config();
+    const config = await this.config();
 
-    const account = inTransaction(() => {
-      const known = findAccountByIdentity(profile.provider, profile.subject) ?? findAccountByEmail(email);
+    const account = await inTransaction(async () => {
+      const known = await findAccountByIdentity(profile.provider, profile.subject) ?? await findAccountByEmail(email);
 
       if (known) {
-        linkIdentity(known.id, profile.provider, profile.subject, email);
+        await linkIdentity(known.id, profile.provider, profile.subject, email);
         if (!known.verified) return updateProfile(known.id, { passwordHash: null, verified: true });
-        return getAccount(known.id) as Account;
+        return await getAccount(known.id) as Account;
       }
 
-      const decision = this.decide(email, config);
-      const created = createAccount({ email, name: profile.name?.trim() || email.split("@")[0] || email, role: decision.role, verified: true });
-      linkIdentity(created.id, profile.provider, profile.subject, email);
-      if (decision.invitation) markTokenUsed(decision.invitation.id);
-      return getAccount(created.id) as Account;
+      const decision = await this.decide(email, config);
+      const created = await createAccount({ email, name: profile.name?.trim() || email.split("@")[0] || email, role: decision.role, verified: true });
+      await linkIdentity(created.id, profile.provider, profile.subject, email);
+      if (decision.invitation) await markTokenUsed(decision.invitation.id);
+      return await getAccount(created.id) as Account;
     });
 
     if (account.status !== "ACTIVE") throw new AccountError(403, "disabled", "This account is disabled. Ask an administrator.");
-    recordLogin(account.id);
+    await recordLogin(account.id);
     return account;
   }
 
   // ------------------------------------------------------------ invitations (ADMIN)
 
-  private viewOf(record: OneTimeToken): InvitationView {
+  private async viewOf(record: OneTimeToken): Promise<InvitationView> {
     return {
       id: record.id,
       email: record.email,
       role: record.role ?? "MEMBER",
-      invitedBy: record.invitedBy ? getAccount(record.invitedBy)?.name : undefined,
+      invitedBy: record.invitedBy ? (await getAccount(record.invitedBy))?.name : undefined,
       createdAt: record.createdAt,
       expiresAt: record.expiresAt,
     };
   }
 
-  listInvitations(): InvitationView[] {
-    return listInvitations().map((record) => this.viewOf(record));
+  async listInvitations(): Promise<InvitationView[]> {
+    return Promise.all((await listInvitations()).map((record) => this.viewOf(record)));
   }
 
-  async invite(admin: Account, rawEmail: unknown, rawRole: unknown): Promise<{ invitation: InvitationView; delivery: DeliveryMode }> {
+  async invite(admin: Account, rawEmail: unknown, rawRole: unknown): Promise<SentInvitation> {
     const email = validEmail(rawEmail);
     const role: Role = rawRole === "ADMIN" ? "ADMIN" : "MEMBER";
-    if (findAccountByEmail(email)) throw new AccountError(409, "exists", "This person already has an account.");
+    if (await findAccountByEmail(email)) throw new AccountError(409, "exists", "This person already has an account.");
     return this.sendInvitation(admin, email, role);
   }
 
-  async resendInvitation(admin: Account, id: string): Promise<{ invitation: InvitationView; delivery: DeliveryMode }> {
-    const record = getTokenRecord(id);
+  async resendInvitation(admin: Account, id: string): Promise<SentInvitation> {
+    const record = await getTokenRecord(id);
     if (!record || record.kind !== "INVITE" || record.usedAt || record.cancelledAt) throw new AccountError(404, "invalid_invitation", "Invitation not found.");
     return this.sendInvitation(admin, record.email, record.role ?? "MEMBER");
   }
 
-  private async sendInvitation(admin: Account, email: string, role: Role): Promise<{ invitation: InvitationView; delivery: DeliveryMode }> {
-    const config = this.config();
-    const { token, record } = issueToken({ kind: "INVITE", email, role, invitedBy: admin.id, ttlMs: INVITE_TTL });
+  private async sendInvitation(admin: Account, email: string, role: Role): Promise<SentInvitation> {
+    const config = await this.config();
+    const { token, record } = await issueToken({ kind: "INVITE", email, role, invitedBy: admin.id, ttlMs: INVITE_TTL });
+
+    const link = this.link(config, "invite", token);
+    const invitation = await this.viewOf(record);
 
     try {
-      const delivery = await sendMail(invitationMail(email, admin.name, role, this.link(config, "invite", token)), config, this.fetchImpl);
-      return { invitation: this.viewOf(record), delivery };
+      return { invitation, link, delivery: await sendMail(invitationMail(email, admin.name, role, link), config, this.fetchImpl) };
     } catch (error) {
-      cancelToken(record.id);
-      throw error;
+      // The invitation stays: whoever invites can send the link another way.
+      return { invitation, link, delivery: "failed", problem: error instanceof AccountError ? error.message : "The email service did not answer." };
     }
   }
 
-  cancelInvitation(id: string): void {
-    const record = getTokenRecord(id);
+  async cancelInvitation(id: string): Promise<void> {
+    const record = await getTokenRecord(id);
     if (!record || record.kind !== "INVITE") throw new AccountError(404, "invalid_invitation", "Invitation not found.");
-    cancelToken(id);
+    await cancelToken(id);
   }
 
   // ------------------------------------------------------------ own profile
 
   async changePassword(userId: string, current: unknown, next: unknown, keepSession?: string): Promise<{ closedSessions: number }> {
     const password = validPassword(next);
-    const existing = passwordHashOf(userId);
+    const existing = await passwordHashOf(userId);
 
     if (existing && !(typeof current === "string" && await bcrypt.compare(current, existing))) {
       throw new AccountError(400, "wrong_password", "The current password is not correct.");
     }
 
-    updateProfile(userId, { passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS) });
-    return { closedSessions: revokeUserSessions(userId, keepSession) };
+    await updateProfile(userId, { passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS) });
+    return { closedSessions: await revokeUserSessions(userId, keepSession) };
   }
 
-  rename(userId: string, rawName: unknown): Account {
+  rename(userId: string, rawName: unknown): Promise<Account> {
     return updateProfile(userId, { name: validName(rawName) });
   }
 
   async sendTestMail(to: string): Promise<DeliveryMode> {
-    const config = this.config();
+    const config = await this.config();
     return sendMail(testMail(to, config.frontendUrl), config, this.fetchImpl);
   }
 }

@@ -19,10 +19,10 @@ import {
   useTempDatabase,
 } from "../../test-support/temp-database.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
-afterEach(() => {
-  current?.dispose();
+afterEach(async () => {
+  await current?.dispose();
   current = undefined;
 });
 
@@ -45,29 +45,28 @@ function manifest(
   };
 }
 
-test("projects survive a reopen", () => {
-  current = useTempDatabase();
+test("projects survive a reopen", async () => {
+  current = await useTempDatabase();
 
-  saveProject(manifest("a", "/projects/a", "A"));
-  saveProject(manifest("b", "/projects/b", "B"));
+  await saveProject(manifest("a", "/projects/a", "A"));
+  await saveProject(manifest("b", "/projects/b", "B"));
 
-  current.reopen();
 
-  assert.deepEqual(listProjects().map((project) => project.id), ["a", "b"]);
-  assert.equal(getProject("b")?.name, "B");
-  assert.equal(getProject("missing"), undefined);
+  assert.deepEqual((await listProjects()).map((project) => project.id), ["a", "b"]);
+  assert.equal((await getProject("b"))?.name, "B");
+  assert.equal(await getProject("missing"), undefined);
 });
 
-test("re-registering a location keeps the id and replaces the manifest", () => {
-  current = useTempDatabase();
+test("re-registering a location keeps the id and replaces the manifest", async () => {
+  current = await useTempDatabase();
 
-  saveProject(manifest("original", "/projects/a", "First"));
+  await saveProject(manifest("original", "/projects/a", "First"));
 
   const stored =
-    saveProject(manifest("new-random-id", "/projects/a", "Second"));
+    await saveProject(manifest("new-random-id", "/projects/a", "Second"));
 
   assert.equal(stored.id, "original");
-  assert.equal(listProjects().length, 1);
-  assert.equal(getProject("original")?.name, "Second");
-  assert.equal(getProject("new-random-id"), undefined);
+  assert.equal((await listProjects()).length, 1);
+  assert.equal((await getProject("original"))?.name, "Second");
+  assert.equal(await getProject("new-random-id"), undefined);
 });

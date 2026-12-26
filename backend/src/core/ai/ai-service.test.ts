@@ -52,12 +52,12 @@ import type {
   AiConfig,
 } from "./config.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
-afterEach(() => {
+afterEach(async () => {
   resetExecutionMemory();
   resetLogMemory();
-  current?.dispose();
+  await current?.dispose();
   current = undefined;
 });
 
@@ -75,9 +75,9 @@ function fakeProvider(completions: Partial<AiCompletion>[], requests: AiCompleti
   };
 }
 
-async function until<T>(read: () => T, done: (value: T) => boolean): Promise<T> {
+async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    const value = read();
+    const value = await read();
     if (done(value)) return value;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -108,14 +108,14 @@ const triageAnswer = JSON.stringify({
 });
 
 test("execution triage runs in the background, with redacted context, and is stored", async () => {
-  current = useTempDatabase();
-  saveExecutionJob(failedJob());
+  current = await useTempDatabase();
+  await saveExecutionJob(failedJob());
   appendLogEntries("exec-1", [{ stream: "stdout", text: "Authorization: Bearer abc.def.ghi" }, { stream: "stdout", text: "1 failed, 1 passed" }]);
 
   const requests: AiCompletionRequest[] = [];
   const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: triageAnswer }] }], requests));
 
-  const started = service.startExecutionTriage("exec-1");
+  const started = await service.startExecutionTriage("exec-1");
   assert.equal(started.status, "RUNNING");
 
   const finished = await until(() => getAnalysis(started.id), (record) => record?.status !== "RUNNING");
@@ -129,28 +129,28 @@ test("execution triage runs in the background, with redacted context, and is sto
   assert.ok(!prompt.includes("hunter2") && !prompt.includes("abc.def.ghi"), "secrets must be redacted");
   assert.ok(requests[0]?.responseSchema, "structured output requested");
 
-  assert.equal(service.latest("execution", ["exec-1"])[0]?.id, started.id);
+  assert.equal((await service.latest("execution", ["exec-1"]))[0]?.id, started.id);
 });
 
-test("requests that cannot be analyzed fail fast and nothing is stored", () => {
-  current = useTempDatabase();
+test("requests that cannot be analyzed fail fast and nothing is stored", async () => {
+  current = await useTempDatabase();
   const service = new AiService(() => readyConfig, () => fakeProvider([]));
-  assert.throws(() => service.startFlakyAnalysis(7, 0), /No unstable tests/);
-  assert.throws(() => service.startBriefing(7, 0), /No executions/);
+  await assert.rejects(() => service.startFlakyAnalysis(7, 0), /No unstable tests/);
+  await assert.rejects(() => service.startBriefing(7, 0), /No executions/);
 
-  saveExecutionJob({ ...failedJob(), id: "ok", status: "PASSED" });
-  assert.throws(() => service.startExecutionTriage("ok"), AiRequestError);
-  assert.throws(() => service.startExecutionTriage("missing"), /not found/);
+  await saveExecutionJob({ ...failedJob(), id: "ok", status: "PASSED" });
+  await assert.rejects(() => service.startExecutionTriage("ok"), AiRequestError);
+  await assert.rejects(() => service.startExecutionTriage("missing"), /not found/);
 
   const notConfigured = new AiService(() => ({ ...readyConfig, ready: false, detail: "Set QUALNEXA_AI_MODEL" }), () => { throw new AiNotConfiguredError("Set QUALNEXA_AI_MODEL"); });
-  saveExecutionJob(failedJob());
-  assert.throws(() => notConfigured.startExecutionTriage("exec-1"), AiNotConfiguredError);
-  assert.deepEqual(notConfigured.latest("execution", ["exec-1"]), []);
+  await saveExecutionJob(failedJob());
+  await assert.rejects(() => notConfigured.startExecutionTriage("exec-1"), AiNotConfiguredError);
+  assert.deepEqual(await notConfigured.latest("execution", ["exec-1"]), []);
 });
 
 test("the assistant answers with tools, keeps the trace and continues the conversation", async () => {
-  current = useTempDatabase();
-  saveExecutionJob(failedJob());
+  current = await useTempDatabase();
+  await saveExecutionJob(failedJob());
 
   const requests: AiCompletionRequest[] = [];
   const provider = fakeProvider([
@@ -160,7 +160,7 @@ test("the assistant answers with tools, keeps the trace and continues the conver
   ], requests);
   const service = new AiService(() => readyConfig, () => provider);
 
-  const conversation = service.ask("¿Qué falló?");
+  const conversation = await service.ask("¿Qué falló?");
   const first = await until(() => getConversation(conversation.id), (value) => value?.status === "IDLE");
   const [turn] = first?.turns ?? [];
   assert.equal(turn?.status, "COMPLETED", turn?.error);
@@ -168,16 +168,48 @@ test("the assistant answers with tools, keeps the trace and continues the conver
   assert.deepEqual(turn?.steps.map((step) => [step.tool, step.ok]), [["list_executions", true]]);
   assert.match(turn?.steps[0]?.summary ?? "", /exec-1/);
 
-  service.ask("¿Y por qué?", conversation.id);
+  await service.ask("¿Y por qué?", conversation.id);
   const second = await until(() => getConversation(conversation.id), (value) => value?.status === "IDLE" && value.turns.length === 2);
   assert.equal(second?.turns[1]?.answer, "It is a product bug.");
   // The second turn carries the whole first exchange (question, tool call, result, answer).
   assert.equal(requests[2]?.messages.length, 5);
 });
 
-test("work left running by a previous backend is marked FAILED at startup", () => {
-  current = useTempDatabase();
-  saveAnalysis({ id: "a1", kind: "execution", subject: "x", status: "RUNNING", createdAt: new Date().toISOString(), provider: "ollama", model: "m" });
-  assert.equal(recoverInterruptedAiWork(), 1);
-  assert.deepEqual([getAnalysis("a1")?.status, getAnalysis("a1")?.error], ["FAILED", INTERRUPTED_AI_MESSAGE]);
+test("two questions sent at once to a conversation start a single turn", async () => {
+  current = await useTempDatabase();
+  const provider = fakeProvider([{ content: [{ type: "text", text: "Hi." }] }, { content: [{ type: "text", text: "Yes." }] }]);
+  const answer = provider.complete.bind(provider);
+  // The answer waits until both questions have been handled: otherwise the second could arrive after it.
+  let handled: Promise<unknown> = Promise.resolve();
+  provider.complete = async (request) => { await handled; return answer(request); };
+  const service = new AiService(() => readyConfig, () => provider);
+  const { id } = await service.ask("Hello");
+  await until(() => getConversation(id), (value) => value?.status === "IDLE");
+
+  let release = () => {};
+  handled = new Promise<void>((resolve) => { release = resolve; });
+  const both = await Promise.allSettled([service.ask("One?", id), service.ask("Two?", id)]);
+  release();
+  assert.deepEqual(both.map((item) => item.status).sort(), ["fulfilled", "rejected"]);
+  const after = await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  assert.equal(after?.turns.length, 2);
+});
+
+test("asking twice at once for the same analysis pays for one", async () => {
+  current = await useTempDatabase();
+  await saveExecutionJob(failedJob());
+  const requests: AiCompletionRequest[] = [];
+  const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: triageAnswer }] }], requests));
+
+  const [a, b] = await Promise.all([service.startExecutionTriage("exec-1"), service.startExecutionTriage("exec-1")]);
+  assert.equal(a.id, b.id);
+  await until(() => getAnalysis(a.id), (record) => record?.status !== "RUNNING");
+  assert.equal(requests.length, 1);
+});
+
+test("work left running by a previous backend is marked FAILED at startup", async () => {
+  current = await useTempDatabase();
+  await saveAnalysis({ id: "a1", kind: "execution", subject: "x", status: "RUNNING", createdAt: new Date().toISOString(), provider: "ollama", model: "m" });
+  assert.equal(await recoverInterruptedAiWork(), 1);
+  assert.deepEqual([(await getAnalysis("a1"))?.status, (await getAnalysis("a1"))?.error], ["FAILED", INTERRUPTED_AI_MESSAGE]);
 });

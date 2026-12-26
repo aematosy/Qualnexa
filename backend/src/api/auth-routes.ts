@@ -21,6 +21,10 @@ import {
 } from "../core/accounts/mailer.js";
 
 import {
+  clientIp,
+} from "./hosted-guard.js";
+
+import {
   clearSession,
   publicAccount,
   sendKnownError,
@@ -70,16 +74,16 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   const perIp = new RateLimiter(40);
 
   const limited = (request: FastifyRequest, scope: string, email?: unknown): boolean =>
-    !perIp.allow(`${scope}:${request.ip}`) || (email !== undefined && !perEmail.allow(`${scope}:${emailKey(email)}`));
+    !perIp.allow(`${scope}:${clientIp(request)}`) || (email !== undefined && !perEmail.allow(`${scope}:${emailKey(email)}`));
 
   const tooMany = { code: "rate_limited", message: "Too many attempts. Try again in 15 minutes." };
 
   app.get("/api/auth/providers", async () => {
-    const config = accounts.config();
+    const config = await accounts.config();
     return {
       google: Boolean(config.google),
       github: Boolean(config.github),
-      firstAccount: accounts.isFirstAccount(),
+      firstAccount: await accounts.isFirstAccount(),
       openSignup: config.openSignup,
       mail: deliveryModeOf(config),
     };
@@ -87,13 +91,13 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.get("/api/auth/me", async (request, reply) => {
     if (!request.account) return reply.code(401).send({ code: "unauthenticated", message: "Not signed in." });
-    return { user: publicAccount(request.account), sessions: countUserSessions(request.account.id) };
+    return { user: publicAccount(request.account), sessions: await countUserSessions(request.account.id) };
   });
 
   app.patch("/api/auth/me", async (request, reply) => {
     if (!request.account) return reply.code(401).send({ code: "unauthenticated", message: "Not signed in." });
     try {
-      return { user: publicAccount(accounts.rename(request.account.id, body(request).name)) };
+      return { user: publicAccount(await accounts.rename(request.account.id, body(request).name)) };
     } catch (error) {
       return sendKnownError(reply, error);
     }
@@ -112,7 +116,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.post("/api/auth/me/sessions/revoke-others", async (request, reply) => {
     if (!request.account) return reply.code(401).send({ code: "unauthenticated", message: "Not signed in." });
-    return { closedSessions: revokeUserSessions(request.account.id, request.sessionToken) };
+    return { closedSessions: await revokeUserSessions(request.account.id, request.sessionToken) };
   });
 
   app.post("/api/auth/register", async (request, reply) => {
@@ -136,7 +140,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
     if (limited(request, "login", input.email)) return reply.code(429).send(tooMany);
     try {
       const account = await accounts.login(input.email, input.password);
-      startSession(reply, request, account, accounts.config());
+      await startSession(reply, request, account, await accounts.config());
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -144,15 +148,15 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   });
 
   app.post("/api/auth/logout", async (request, reply) => {
-    if (request.sessionToken) revokeSession(request.sessionToken);
+    if (request.sessionToken) await revokeSession(request.sessionToken);
     clearSession(reply);
     return { ok: true };
   });
 
   app.post("/api/auth/verify-email", async (request, reply) => {
     try {
-      const account = accounts.verifyEmail(body(request).token);
-      startSession(reply, request, account, accounts.config());
+      const account = await accounts.verifyEmail(body(request).token);
+      await startSession(reply, request, account, await accounts.config());
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -187,7 +191,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   app.post("/api/auth/password-reset/confirm", async (request, reply) => {
     try {
       const account = await accounts.resetPassword(body(request).token, body(request).password);
-      startSession(reply, request, account, accounts.config());
+      await startSession(reply, request, account, await accounts.config());
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -196,7 +200,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.get("/api/auth/invitations/:token", async (request, reply) => {
     try {
-      const view = accounts.invitation((request.params as { token: string }).token);
+      const view = await accounts.invitation((request.params as { token: string }).token);
       return { email: view.email, role: view.role, invitedBy: view.invitedBy, expiresAt: view.expiresAt };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -206,7 +210,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   app.post("/api/auth/invitations/:token/accept", async (request, reply) => {
     try {
       const account = await accounts.acceptInvitation((request.params as { token: string }).token, body(request).name, body(request).password);
-      startSession(reply, request, account, accounts.config());
+      await startSession(reply, request, account, await accounts.config());
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -214,7 +218,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   });
 
   app.get("/api/auth/dev-mailbox", async (_request, reply) => {
-    if (accounts.config().production) return reply.code(404).send({ message: "Not found." });
+    if ((await accounts.config()).production) return reply.code(404).send({ message: "Not found." });
     return devMailboxMessages();
   });
 }

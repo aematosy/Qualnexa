@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { authPageFromHash, landingCtas, resolvePublicView } from "./public-route.ts";
+import { authPageFromHash, landingCtas, isAppLink,
+  resolvePublicView } from "./public-route.ts";
 
 test("a fresh visit without a session shows the landing page", () => {
   assert.deepEqual(resolvePublicView("", false, false), { view: "landing" });
   assert.deepEqual(resolvePublicView("#/", false, false), { view: "landing" });
-  assert.deepEqual(resolvePublicView("#/projects", false, false), { view: "landing" });
 });
 
 test("with a session the root and the login links open the app", () => {
@@ -60,4 +60,16 @@ test("calls to action follow the registration policy", () => {
   for (const unavailable of [null, undefined]) {
     assert.equal(landingCtas(unavailable).primary.label, "Sign in");
   }
+});
+
+test("a link to a screen asks for the session instead of showing the landing", () => {
+  assert.deepEqual(resolvePublicView("#/reports/abc", false, false), { view: "auth", page: { kind: "form", mode: "signin" } });
+  assert.deepEqual(resolvePublicView("#/reports/abc", true, false), { view: "app" });
+  assert.equal(isAppLink("#/projects"), true);
+  for (const hash of ["", "#", "#/", "#/login", "#/signup", "#/login?error=oauth_state", "#/auth/verify?token=x", "#/auth/mailbox", "#features"]) assert.equal(isAppLink(hash), false, hash);
+});
+
+test("published for a team, a fresh visit goes straight to the form", () => {
+  assert.deepEqual(resolvePublicView("", false, false, true), { view: "auth", page: { kind: "form" } });
+  assert.deepEqual(resolvePublicView("", true, false, true), { view: "app" });
 });

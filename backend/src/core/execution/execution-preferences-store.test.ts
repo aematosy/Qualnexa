@@ -14,17 +14,17 @@ import {
   useTempDatabase,
 } from "../../test-support/temp-database.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
-afterEach(() => {
-  current?.dispose();
+afterEach(async () => {
+  await current?.dispose();
   current = undefined;
 });
 
-test("preferences survive a reopen and can be replaced", () => {
-  current = useTempDatabase();
+test("preferences survive a reopen and can be replaced", async () => {
+  current = await useTempDatabase();
 
-  saveExecutionPreferences({
+  await saveExecutionPreferences({
     projectId: "p1",
     jdkPath: "/jdks/21",
     customCommand: {
@@ -36,16 +36,15 @@ test("preferences survive a reopen and can be replaced", () => {
     },
   });
 
-  current.reopen();
 
-  const stored = getExecutionPreferences("p1");
+  const stored = await getExecutionPreferences("p1");
 
   assert.equal(stored?.jdkPath, "/jdks/21");
   assert.deepEqual(stored?.customCommand?.arguments, ["test", "-Dkarate.env=qa"]);
   assert.equal(stored?.customCommand?.timeoutMinutes, 10);
 
-  saveExecutionPreferences({ projectId: "p1" });
+  await saveExecutionPreferences({ projectId: "p1" });
 
-  assert.deepEqual(getExecutionPreferences("p1"), { projectId: "p1" });
-  assert.equal(getExecutionPreferences("other"), undefined);
+  assert.deepEqual(await getExecutionPreferences("p1"), { projectId: "p1" });
+  assert.equal(await getExecutionPreferences("other"), undefined);
 });

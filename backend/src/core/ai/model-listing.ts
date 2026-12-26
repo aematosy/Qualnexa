@@ -4,6 +4,10 @@ import {
   createHash,
 } from "node:crypto";
 
+import {
+  outboundFetch,
+} from "../net/outbound-fetch.js";
+
 import type {
   AiConfig,
 } from "./config.js";
@@ -44,7 +48,7 @@ export async function listProviderModels(
   options: { fetchImpl?: typeof fetch; anthropic?: () => Pick<Anthropic, "models"> } = {},
 ): Promise<{ models: ModelOption[]; source: string }> {
   const { entry } = config;
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = options.fetchImpl ?? outboundFetch;
   const key = createHash("sha256").update([entry.id, config.baseUrl ?? "", config.apiKey ?? ""].join("|")).digest("hex");
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_MS) return { models: cached.models, source: entry.models };

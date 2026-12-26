@@ -44,21 +44,22 @@ import {
 
 import {
   ingestRoutes,
+  MAX_INGEST_PER_MINUTE,
 } from "./ingest-routes.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 let dataDir: string;
 const previousDataDir = process.env.QUALNEXA_DATA_DIR;
 
-beforeEach(() => {
+beforeEach(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "qualnexa-ingest-api-"));
   process.env.QUALNEXA_DATA_DIR = dataDir;
 });
 
-afterEach(() => {
+afterEach(async () => {
   resetExecutionMemory();
   resetLogMemory();
-  current?.dispose();
+  await current?.dispose();
   current = undefined;
   rmSync(dataDir, { recursive: true, force: true });
   if (previousDataDir === undefined) delete process.env.QUALNEXA_DATA_DIR;
@@ -77,8 +78,8 @@ function multipartBody(fields: Record<string, string>, files: { name: string; co
 const JUNIT = `<testsuite name="s" tests="2" failures="0" errors="0" skipped="0" time="1"><testcase classname="s" name="a"/><testcase classname="s" name="b"/></testsuite>`;
 
 async function setup() {
-  current = useTempDatabase();
-  saveProject({
+  current = await useTempDatabase();
+  await saveProject({
     id: "p1", name: "api-tests", source: { type: "LOCAL_PATH", location: "/p/api" }, runtimes: [], buildTools: [], frameworks: [],
     testCatalog: { containers: [], labels: [], selectors: [], testCount: 0 }, environments: [], executionProfiles: [], inspectionStatus: "INSPECTED",
   });
@@ -173,4 +174,18 @@ test("only administrators create or revoke ingest tokens", async () => {
   assert.equal(list.statusCode, 200);
   assert.equal((list.json() as Array<{ revokedAt?: string }>)[0]?.revokedAt, undefined);
   await app.close();
+});
+
+test("published, each project has a limit of publications per minute", async () => {
+  process.env.QUALNEXA_HOSTED = "true";
+  try {
+    const { app, token } = await setup();
+    const publish = () => app.inject({ method: "POST", url: "/api/ingest/v1/executions", headers: { authorization: `Bearer ${token}` } });
+    for (let index = 0; index < MAX_INGEST_PER_MINUTE; index += 1) assert.equal((await publish()).statusCode, 415);
+    const refused = await publish();
+    assert.equal(refused.statusCode, 429);
+    assert.equal(refused.headers["retry-after"], "60");
+  } finally {
+    delete process.env.QUALNEXA_HOSTED;
+  }
 });

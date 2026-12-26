@@ -3,287 +3,399 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-accent: #0a84ff;
-  --color-accent-dark: #0066cc;
-  --color-accent-soft: #e8f2ff;
+  --color-accent: #2b5ce6;
 
-  --color-system-green: #34c759;
-  --color-system-red: #ff3b30;
-  --color-system-orange: #ff9500;
-  --color-system-yellow: #ffcc00;
-  --color-system-gray: #8e8e93;
+  /* Three radii for the whole product: surfaces, controls, tags. */
+  --radius-panel: 14px;
+  --radius-control: 9px;
+  --radius-chip: 6px;
 
-  --color-canvas: #f2f2f7;
-  --color-panel: #ffffff;
+  --shadow-pop: 0 1px 2px rgb(10 20 35 / 0.08), 0 18px 48px -12px rgb(10 20 35 / 0.28);
 
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-    Inter, ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text",
+    "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
 }
 
+/*
+ * Color carries meaning: green, red and orange are reserved for results.
+ * Cobalt is the only interface color (actions, selection, running work).
+ */
 :root {
-  /* Execution status in charts (reserved: never used as a series color). */
-  --status-passed: #0aac23;
-  --status-failed: #dc3c3d;
-  --status-error: #f18a59;
-  --status-cancelled: #a1a1a6;
-  --status-running: #0a84ff;
-  --chart-grid: #e7e7e7;
-  --chart-axis: #c2c2c2;
+  --status-passed: #0e9f4f;
+  --status-failed: #d93a40;
+  --status-error: #e8833a;
+  --status-no-results: #7486a8;
+  --status-cancelled: #a5adb9;
+  --status-running: #2b5ce6;
+  --chart-grid: #e6eaef;
+  --chart-axis: #bcc5d0;
   --chart-surface: #ffffff;
 
-  --text-primary: #1d1d1f;
-  --text-secondary: #48484a;
-  --text-tertiary: #6e6e73;
-  --text-quaternary: #86868b;
-  --text-quinary: #aeaeb2;
-
+  --color-canvas: #eff2f8;
+  --ambient: radial-gradient(900px 420px at 78% -140px, rgb(43 92 230 / 0.17), transparent 70%), radial-gradient(620px 360px at 18% -160px, rgb(20 170 200 / 0.12), transparent 70%);
+  --shadow-panel: 0 1px 2px rgb(16 30 60 / 0.05), 0 10px 28px -14px rgb(16 30 60 / 0.16);
+  --shadow-lift: 0 2px 4px rgb(16 30 60 / 0.05), 0 22px 44px -18px rgb(24 54 140 / 0.34);
   --surface: #ffffff;
   --surface-elevated: #ffffff;
+  --code-surface: #101824;
 
-  --hairline: rgba(0, 0, 0, 0.05);
-  --hairline-strong: rgba(0, 0, 0, 0.1);
-  --hairline-heavy: rgba(0, 0, 0, 0.2);
+  --text-primary: #111b2a;
+  --text-secondary: #3a475a;
+  --text-tertiary: #566375;
+  --text-quaternary: #657285;
+  --text-quinary: #98a3b2;
 
-  --fill-quinary: rgba(0, 0, 0, 0.015);
-  --fill-quaternary: rgba(0, 0, 0, 0.03);
-  --fill-tertiary: rgba(0, 0, 0, 0.05);
-  --fill-secondary: rgba(0, 0, 0, 0.08);
+  --hairline: #e4e8ed;
+  --hairline-strong: #d3dae2;
+  --hairline-heavy: #aab5c2;
 
-  --glass-panel: rgba(255, 255, 255, 0.78);
-  --glass-sidebar: rgba(248, 248, 250, 0.72);
-  --sidebar-active-border: rgba(10, 132, 255, 0.22);
-  --accent-soft-surface: rgba(10, 132, 255, 0.1);
-  --accent-soft-border: rgba(10, 132, 255, 0.18);
-  --accent-strong: #0a84ff;
-  --accent-strong-hover: #0074e8;
-  --info-panel-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(245, 248, 255, 0.82));
-  --info-panel-border: rgba(10, 132, 255, 0.14);
-  --info-panel-text: #12314d;
-  --info-panel-muted: rgba(18, 49, 77, 0.72);
-  --overlay-backdrop: rgba(15, 23, 42, 0.16);
+  --fill-quinary: #f8f9fb;
+  --fill-quaternary: #f3f5f8;
+  --fill-tertiary: #ebeef3;
+  --fill-secondary: #dfe4eb;
 
-  --bg-glow-1: rgba(10, 132, 255, 0.07);
-  --bg-glow-2: rgba(175, 82, 222, 0.06);
+  --accent-strong: #2350d2;
+  --accent-fill: #2b5ce6;
+  --accent-fill-hover: #1f4bc9;
+  --accent-soft-surface: #ebf0fe;
+  --accent-soft-border: #b9caf9;
 
-  --badge-orange-text: #b9690a;
-  --badge-green-text: #1f9c43;
-  --badge-red-text: #d70015;
-  --badge-blue-text: #0066cc;
-  --success-soft-surface: rgba(52, 199, 89, 0.12);
-  --success-soft-border: rgba(52, 199, 89, 0.2);
-  --danger-soft-surface: rgba(255, 59, 48, 0.1);
-  --danger-soft-border: rgba(255, 59, 48, 0.18);
-  --warning-soft-surface: rgba(255, 149, 0, 0.12);
-  --warning-soft-border: rgba(255, 149, 0, 0.18);
+  --badge-orange-text: #a34f0c;
+  --badge-green-text: #0a7038;
+  --badge-red-text: #b9252c;
+  --success-soft-surface: #e6f6ed;
+  --success-soft-border: #b4e1c7;
+  --danger-soft-surface: #fdeced;
+  --danger-soft-border: #f3c0c3;
+  --warning-soft-surface: #fdf1e6;
+  --warning-soft-border: #f2d0ae;
+  --overlay: rgb(17 27 42 / 0.42);
+
+  /* One easing and three durations for all motion: visible, never in the way. */
+  --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --fast: 140ms;
+  --base: 380ms;
+  --slow: 800ms;
 
   color-scheme: light;
 }
 
 .dark {
-  --status-passed: #0aac23;
-  --status-failed: #dc3c3d;
-  --status-error: #f18a59;
-  --status-cancelled: #6e6e73;
-  --status-running: #5ac8fa;
-  --chart-grid: #303030;
-  --chart-axis: #474747;
-  --chart-surface: #1c1c1e;
+  --status-passed: #23b566;
+  --status-failed: #ea5257;
+  --status-error: #f0944f;
+  --status-no-results: #8697ba;
+  --status-cancelled: #667386;
+  --status-running: #7d9dff;
+  --chart-grid: #222c3a;
+  --chart-axis: #3b4759;
+  --chart-surface: #131b26;
 
-  --color-accent-soft: rgba(10, 132, 255, 0.16);
-  --color-canvas: #0b0b0d;
-  --color-panel: #1c1c1e;
+  --color-canvas: #0a1019;
+  --ambient: radial-gradient(900px 440px at 78% -140px, rgb(70 115 255 / 0.24), transparent 70%), radial-gradient(620px 360px at 18% -160px, rgb(30 180 210 / 0.12), transparent 70%);
+  --shadow-panel: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 14px 32px -18px rgb(0 0 0 / 0.8);
+  --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 24px 48px -18px rgb(0 0 0 / 0.9);
+  --surface: #131b26;
+  --surface-elevated: #1a2432;
+  --code-surface: #080d14;
 
-  --text-primary: #f5f5f7;
-  --text-secondary: #c7c7cc;
-  --text-tertiary: #98989d;
-  --text-quaternary: #8e8e93;
-  --text-quinary: #636366;
+  --text-primary: #e9eef5;
+  --text-secondary: #bcc6d3;
+  --text-tertiary: #9aa7b7;
+  --text-quaternary: #8996a7;
+  --text-quinary: #5e6b7d;
 
-  --surface: #1c1c1e;
-  --surface-elevated: #2c2c2e;
+  --hairline: #212b39;
+  --hairline-strong: #2e3a4b;
+  --hairline-heavy: #4a586c;
 
-  --hairline: rgba(255, 255, 255, 0.07);
-  --hairline-strong: rgba(255, 255, 255, 0.12);
-  --hairline-heavy: rgba(255, 255, 255, 0.22);
+  --fill-quinary: #161f2b;
+  --fill-quaternary: #1a2431;
+  --fill-tertiary: #202b3a;
+  --fill-secondary: #2a3647;
 
-  --fill-quinary: rgba(255, 255, 255, 0.03);
-  --fill-quaternary: rgba(255, 255, 255, 0.05);
-  --fill-tertiary: rgba(255, 255, 255, 0.07);
-  --fill-secondary: rgba(255, 255, 255, 0.1);
+  --accent-strong: #9ab3ff;
+  --accent-fill: #3c68ea;
+  --accent-fill-hover: #4f79f3;
+  --accent-soft-surface: #1a274a;
+  --accent-soft-border: #33498a;
 
-  --glass-panel: rgba(28, 28, 30, 0.78);
-  --glass-sidebar: rgba(20, 20, 22, 0.72);
-  --sidebar-active-border: rgba(90, 200, 250, 0.28);
-  --accent-soft-surface: rgba(90, 200, 250, 0.12);
-  --accent-soft-border: rgba(90, 200, 250, 0.24);
-  --accent-strong: #5ac8fa;
-  --accent-strong-hover: #38bdf8;
-  --info-panel-bg: linear-gradient(180deg, rgba(24, 28, 38, 0.86), rgba(17, 22, 31, 0.9));
-  --info-panel-border: rgba(90, 200, 250, 0.14);
-  --info-panel-text: #f5f9ff;
-  --info-panel-muted: rgba(222, 234, 247, 0.72);
-  --overlay-backdrop: rgba(0, 0, 0, 0.32);
+  --badge-orange-text: #f5b07a;
+  --badge-green-text: #5bd592;
+  --badge-red-text: #ff9296;
+  --success-soft-surface: #11301f;
+  --success-soft-border: #1d5435;
+  --danger-soft-surface: #381a1f;
+  --danger-soft-border: #69292f;
+  --warning-soft-surface: #38240f;
+  --warning-soft-border: #674120;
+  --overlay: rgb(3 7 13 / 0.64);
 
-  --bg-glow-1: rgba(10, 132, 255, 0.12);
-  --bg-glow-2: rgba(175, 82, 222, 0.1);
-
-  --badge-orange-text: #ffb340;
-  --badge-green-text: #32d74b;
-  --badge-red-text: #ff6961;
-  --badge-blue-text: #5ac8fa;
-  --success-soft-surface: rgba(50, 215, 75, 0.14);
-  --success-soft-border: rgba(50, 215, 75, 0.24);
-  --danger-soft-surface: rgba(255, 105, 97, 0.12);
-  --danger-soft-border: rgba(255, 105, 97, 0.24);
-  --warning-soft-surface: rgba(255, 179, 64, 0.14);
-  --warning-soft-border: rgba(255, 179, 64, 0.24);
+  --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.04), 0 22px 56px -10px rgb(0 0 0 / 0.7);
 
   color-scheme: dark;
 }
 
-:root {
-  font-family: var(--font-sans);
-  color: var(--text-primary);
-  background: var(--color-canvas);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  color: var(--text-primary);
-  background:
-    radial-gradient(circle at 15% 0%, var(--bg-glow-1), transparent 45%),
-    radial-gradient(circle at 85% 100%, var(--bg-glow-2), transparent 45%),
-    var(--color-canvas);
-  transition:
-    background-color 0.25s ease,
-    color 0.25s ease;
-}
-
-#root {
-  min-height: 100vh;
-}
-
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-
-button {
-  -webkit-tap-highlight-color: transparent;
-}
-
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--accent-soft-border);
-  outline-offset: 2px;
-}
-
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: var(--fill-secondary);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--hairline-heavy);
-  background-clip: content-box;
-}
-
-/* Frosted-glass surfaces, macOS/iOS style */
-.glass-panel {
-  background: var(--glass-panel);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-}
-
-.glass-sidebar {
-  background: var(--glass-sidebar);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
-}
-
-
-.sheet-grabber {
-  width: 36px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--hairline-heavy);
-  margin: 10px auto 0;
-}
-
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(6px);
+@layer base {
+  :root {
+    font-family: var(--font-sans);
+    color: var(--text-primary);
+    background: var(--color-canvas);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background: var(--color-canvas);
   }
-}
 
-.animate-pop-in {
-  animation: pop-in 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
+  #root { min-height: 100vh; }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
+  button, input, select, textarea { font: inherit; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  button:not(:disabled), [role="button"], select:not(:disabled) { cursor: pointer; }
+  h1, h2, h3 { text-wrap: balance; }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-fill);
+    outline-offset: 2px;
   }
-  to {
-    opacity: 1;
+
+  ::selection { background: var(--accent-soft-border); }
+
+  * { scrollbar-width: thin; scrollbar-color: var(--fill-secondary) transparent; }
+}
+
+@layer components {
+  .panel {
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    box-shadow: var(--shadow-panel);
   }
+
+  /* The menu keeps its own dark palette in both themes. */
+  .qn-side {
+    --surface: #0e1726;
+    --surface-elevated: #18243a;
+    --text-primary: #f1f5fb;
+    --text-secondary: #b6c3d8;
+    --text-tertiary: #94a3bb;
+    --text-quaternary: #8595ae;
+    --hairline: #1d2a40;
+    --hairline-strong: #2b3b57;
+    --fill-tertiary: #18243a;
+    --accent-fill: #3f6cf0;
+    --status-passed: #23b566;
+    --status-failed: #ea5257;
+    --status-error: #f0944f;
+    --status-no-results: #8697ba;
+    --status-cancelled: #667386;
+    --status-running: #7d9dff;
+    color: var(--text-primary);
+    background: radial-gradient(380px 260px at 0 0, rgb(63 108 240 / 0.26), transparent 72%), #0e1726;
+  }
+  .qn-side a:hover svg { transform: scale(1.14) rotate(-5deg); }
+  .qn-side a svg { transition: transform var(--base) var(--ease); }
+
+  .qn-canvas { background: var(--ambient) no-repeat; }
+
+  .qn-title { font-size: 27px; font-weight: 680; line-height: 34px; letter-spacing: -0.026em; }
+
+  /* Something that opens: it answers to the pointer. */
+  .qn-lift { transition: transform var(--base) var(--ease), box-shadow var(--base) var(--ease), border-color var(--fast); }
+  .qn-lift:hover, .qn-lift:focus-within { transform: translateY(-4px); border-color: var(--accent-soft-border); box-shadow: var(--shadow-lift); }
+
+  .qn-overlay {
+    background: var(--overlay);
+    animation: qn-fade var(--fast) linear backwards;
+  }
+
+  .qn-btn {
+    display: inline-flex;
+    height: 34px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    padding: 0 13px;
+    font-size: 13px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition: background-color var(--fast), border-color var(--fast), color var(--fast), transform var(--fast);
+  }
+  .qn-btn:active:not(:disabled) { transform: translateY(1px); }
+  .qn-btn:disabled { cursor: not-allowed; opacity: 0.5; }
+  .qn-btn-primary {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.14), transparent) var(--accent-fill);
+    color: #fff;
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.22) inset, 0 8px 18px -8px rgb(43 92 230 / 0.7);
+  }
+  .qn-btn-primary:hover:not(:disabled) { background-color: var(--accent-fill-hover); transform: translateY(-1px); }
+  .qn-btn-primary::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 45%;
+    background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.34), transparent);
+    transform: translateX(-130%);
+  }
+  .qn-btn-primary:hover:not(:disabled)::after { transform: translateX(330%); transition: transform 700ms var(--ease); }
+  .qn-btn-secondary { border-color: var(--hairline-strong); background: var(--surface); color: var(--text-primary); }
+  .qn-btn-secondary:hover:not(:disabled) { border-color: var(--hairline-heavy); background: var(--fill-quinary); }
+  .qn-btn-ghost { color: var(--text-secondary); }
+  .qn-btn-ghost:hover:not(:disabled) { background: var(--fill-tertiary); color: var(--text-primary); }
+  .qn-btn-danger { border-color: var(--danger-soft-border); background: var(--danger-soft-surface); color: var(--badge-red-text); }
+  .qn-btn-danger:hover:not(:disabled) { border-color: var(--badge-red-text); }
+  .qn-btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
+  .qn-btn-icon { width: 34px; padding: 0; }
+
+  .qn-input {
+    height: 34px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    padding: 0 10px;
+    font-size: 13px;
+    color: var(--text-primary);
+    transition: border-color var(--fast), box-shadow var(--fast);
+  }
+  .qn-input:hover:not(:disabled) { border-color: var(--hairline-heavy); }
+  .qn-input:focus, .qn-input:focus-within {
+    border-color: var(--accent-fill);
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-soft-surface);
+  }
+  .qn-input:disabled { opacity: 0.55; }
+
+  .qn-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+  .qn-table th {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--text-quaternary);
+  }
+  .qn-table td { padding: 10px 12px; border-bottom: 1px solid var(--hairline); vertical-align: middle; }
+  .qn-table tbody tr:last-child td { border-bottom: 0; }
+  .qn-table :is(th, td):first-child { padding-left: 16px; }
+  .qn-table :is(th, td):last-child { padding-right: 16px; }
+  .qn-table tbody tr[data-href] { cursor: pointer; transition: background-color var(--fast); }
+  .qn-table tbody tr[data-href]:hover { background: var(--fill-quinary); }
 }
 
-.animate-fade-in {
-  animation: fade-in 0.18s ease-out;
-}
-
+/*
+ * Motion. Everything runs in CSS, on transform and opacity wherever the effect
+ * allows it, plays once on mount and never delays content: `backwards` fills
+ * only the short stagger, and no script waits for an animation.
+ */
+@keyframes qn-fade { from { opacity: 0; } }
+@keyframes qn-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes qn-row { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes qn-float { 50% { transform: translateY(-6px); } }
+@keyframes qn-packet { from { stroke-dashoffset: 16; } 60%, to { stroke-dashoffset: -100; } }
+@keyframes qn-pop { from { opacity: 0; transform: translateY(16px) scale(0.95); } }
+@keyframes qn-slide { from { opacity: 0; transform: translateX(28px); } }
+@keyframes qn-grow-y { from { transform: scaleY(0); } }
+@keyframes qn-grow-x { from { transform: scaleX(0); } }
+@keyframes qn-draw { from { stroke-dashoffset: 1; } }
+@keyframes qn-sweep { from { stroke-dasharray: 0 1000; } }
+@keyframes qn-tick { from { transform: scaleY(0); opacity: 0; } }
+@keyframes qn-shimmer { to { transform: translateX(100%); } }
+@keyframes qn-track { to { transform: translateX(320%); } }
 @keyframes qn-pulse {
   0% { transform: scale(1); opacity: 0.55; }
   80%, 100% { transform: scale(2.4); opacity: 0; }
 }
+@keyframes qn-flow { to { stroke-dashoffset: -24; } }
 
-.qn-pulse-ring {
-  animation: qn-pulse 1.6s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+.qn-page > *, .qn-stagger > * { animation: qn-rise 480ms var(--ease) backwards; }
+.qn-page > .qn-stagger { animation: none; }
+:is(.qn-page, .qn-stagger) > :nth-child(2) { animation-delay: 60ms; }
+:is(.qn-page, .qn-stagger) > :nth-child(3) { animation-delay: 120ms; }
+:is(.qn-page, .qn-stagger) > :nth-child(4) { animation-delay: 180ms; }
+:is(.qn-page, .qn-stagger) > :nth-child(n + 5) { animation-delay: 240ms; }
+
+.qn-table tbody tr { animation: qn-row var(--base) var(--ease) backwards; }
+.qn-table tbody tr:nth-child(2) { animation-delay: 35ms; }
+.qn-table tbody tr:nth-child(3) { animation-delay: 70ms; }
+.qn-table tbody tr:nth-child(4) { animation-delay: 105ms; }
+.qn-table tbody tr:nth-child(5) { animation-delay: 140ms; }
+.qn-table tbody tr:nth-child(n + 6) { animation-delay: 175ms; }
+
+.qn-enter { animation: qn-rise 520ms var(--ease) backwards; }
+.qn-float { animation: qn-float 4.5s ease-in-out infinite; }
+/* A piece of work travelling along a line of length 100. */
+.qn-packet { stroke: var(--accent-fill); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 14 200; stroke-dashoffset: 16; animation: qn-packet 2.8s ease-in-out infinite; }
+
+.animate-pop-in { animation: qn-pop var(--base) var(--ease) backwards; }
+.animate-fade-in { animation: qn-fade var(--fast) linear backwards; }
+.qn-slide-in { animation: qn-slide var(--base) var(--ease) backwards; }
+
+.qn-grow-y { transform-box: fill-box; transform-origin: bottom; animation: qn-grow-y var(--slow) var(--ease) backwards; }
+.qn-grow-x { transform-origin: left; animation: qn-grow-x var(--slow) var(--ease) backwards; transition: width var(--base) var(--ease); }
+.qn-draw { stroke-dasharray: 1; animation: qn-draw 800ms var(--ease) backwards; }
+.qn-sweep { animation: qn-sweep 800ms var(--ease) backwards; transition: stroke-dasharray var(--base) var(--ease), stroke-dashoffset var(--base) var(--ease); }
+.qn-tick { transform-origin: bottom; animation: qn-tick var(--base) var(--ease) backwards; }
+
+/* Open/close without measuring the content in script. */
+.qn-collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--base) var(--ease); }
+.qn-collapse[data-open="true"] { grid-template-rows: 1fr; }
+.qn-collapse > div { min-height: 0; overflow: hidden; }
+
+.qn-pulse-ring { animation: qn-pulse 1.6s cubic-bezier(0.2, 0.6, 0.4, 1) infinite; }
+
+/* Work in progress: a light travelling along a 2px track. */
+.qn-track { position: relative; height: 2px; overflow: hidden; background: var(--accent-soft-surface); }
+.qn-track::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 32%;
+  background: var(--status-running);
+  transform: translateX(-100%);
+  animation: qn-track 1.5s ease-in-out infinite;
+}
+
+.qn-skeleton { position: relative; overflow: hidden; border-radius: var(--radius-control); background: var(--fill-tertiary); }
+.qn-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface), transparent);
+  opacity: 0.6;
+  transform: translateX(-100%);
+  animation: qn-shimmer 1.4s ease-in-out infinite;
+}
+/* A quick load never flashes a placeholder. */
+.qn-late { animation: qn-fade 160ms linear 160ms backwards; }
+
+.qn-flow { stroke-dasharray: 4 8; animation: qn-flow 1.4s linear infinite; }
+
+/* Landing: sections rise as they enter the viewport, without script. */
+@supports (animation-timeline: view()) {
+  .qn-in-view { animation: qn-rise linear backwards; animation-timeline: view(); animation-range: entry 0% entry 55%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .qn-pulse-ring { animation: none; }
-}
-
-/* Landing: data flowing along the illustration's connectors. */
-@keyframes qn-flow {
-  to { stroke-dashoffset: -24; }
-}
-
-.qn-flow {
-  stroke-dasharray: 4 8;
-  animation: qn-flow 1.4s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .qn-flow { animation: none; }
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .qn-track::after { transform: none; width: 100%; opacity: 0.5; animation: none; }
+  .qn-skeleton::after, .qn-float { animation: none; }
+  .qn-packet { animation: none; opacity: 0; }
 }

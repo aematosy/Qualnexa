@@ -3,7 +3,10 @@ import {
 } from "node:crypto";
 
 import {
-  getDatabase,
+  all,
+  one,
+  run,
+  transaction,
 } from "../../infrastructure/persistence/database.js";
 
 import {
@@ -35,10 +38,6 @@ interface DeliveryRow { id: string; rule_id: string | null; channel_id: string; 
 
 interface StoredConfig { url?: string | undefined; recipients?: string[] | undefined }
 
-function db() {
-  return getDatabase();
-}
-
 function target(row: ChannelRow): ChannelTarget {
   const config = JSON.parse(row.config) as StoredConfig;
   const url = config.url ? decryptSecret(config.url) : undefined;
@@ -61,42 +60,42 @@ export function viewOf(channel: ChannelTarget): ChannelView {
   return view;
 }
 
-export function listChannels(): ChannelTarget[] {
-  return (db().prepare("SELECT * FROM notification_channels ORDER BY created_at").all() as unknown as ChannelRow[]).map(target);
+export async function listChannels(): Promise<ChannelTarget[]> {
+  return (await all<ChannelRow>("SELECT * FROM notification_channels ORDER BY created_at")).map(target);
 }
 
-export function getChannel(id: string): ChannelTarget | undefined {
-  const row = db().prepare("SELECT * FROM notification_channels WHERE id = ?").get(id) as ChannelRow | undefined;
+export async function getChannel(id: string): Promise<ChannelTarget | undefined> {
+  const row = await one("SELECT * FROM notification_channels WHERE id = ?", id) as ChannelRow | undefined;
   return row ? target(row) : undefined;
 }
 
-export function saveChannel(input: { id?: string; type: ChannelType; name: string; enabled: boolean; url?: string | undefined; recipients?: string[] | undefined }, by: string, now = new Date()): ChannelTarget {
+export async function saveChannel(input: { id?: string; type: ChannelType; name: string; enabled: boolean; url?: string | undefined; recipients?: string[] | undefined }, by: string, now = new Date()): Promise<ChannelTarget> {
   const at = now.toISOString();
-  const existing = input.id ? db().prepare("SELECT * FROM notification_channels WHERE id = ?").get(input.id) as ChannelRow | undefined : undefined;
+  const existing = input.id ? await one("SELECT * FROM notification_channels WHERE id = ?", input.id) as ChannelRow | undefined : undefined;
   const previous = existing ? JSON.parse(existing.config) as StoredConfig : {};
   const config: StoredConfig = input.type === "EMAIL"
     ? { recipients: input.recipients ?? previous.recipients ?? [] }
     : { url: input.url ? encryptSecret(input.url) : previous.url };
 
   if (existing) {
-    db().prepare("UPDATE notification_channels SET name = ?, config = ?, enabled = ?, updated_at = ? WHERE id = ?")
-      .run(input.name, JSON.stringify(config), input.enabled ? 1 : 0, at, existing.id);
-    return getChannel(existing.id) as ChannelTarget;
+    await run("UPDATE notification_channels SET name = ?, config = ?, enabled = ?, updated_at = ? WHERE id = ?", input.name, JSON.stringify(config), input.enabled ? 1 : 0, at, existing.id);
+    return await getChannel(existing.id) as ChannelTarget;
   }
 
   const id = randomUUID();
-  db().prepare("INSERT INTO notification_channels (id, type, name, config, enabled, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, input.type, input.name, JSON.stringify(config), input.enabled ? 1 : 0, at, at, by);
-  return getChannel(id) as ChannelTarget;
+  await run("INSERT INTO notification_channels (id, type, name, config, enabled, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, input.type, input.name, JSON.stringify(config), input.enabled ? 1 : 0, at, at, by);
+  return await getChannel(id) as ChannelTarget;
 }
 
-export function deleteChannel(id: string): boolean {
-  const removed = Number(db().prepare("DELETE FROM notification_channels WHERE id = ?").run(id).changes) > 0;
-  // Rules keep working with their remaining channels.
-  for (const rule of listRules()) {
-    if (rule.channelIds.includes(id)) saveRule({ ...rule, channelIds: rule.channelIds.filter((channelId) => channelId !== id) }, "system");
-  }
-  return removed;
+export function deleteChannel(id: string): Promise<boolean> {
+  return transaction(async () => {
+    const removed = await run("DELETE FROM notification_channels WHERE id = ?", id) > 0;
+    // Rules keep working with their remaining channels.
+    for (const rule of await listRules()) {
+      if (rule.channelIds.includes(id)) await saveRule({ ...rule, channelIds: rule.channelIds.filter((channelId) => channelId !== id) }, "system");
+    }
+    return removed;
+  }, "notifications");
 }
 
 function rule(row: RuleRow): NotificationRule {
@@ -114,59 +113,62 @@ function rule(row: RuleRow): NotificationRule {
   };
 }
 
-export function listRules(): NotificationRule[] {
-  return (db().prepare("SELECT * FROM notification_rules ORDER BY created_at").all() as unknown as RuleRow[]).map(rule);
+export async function listRules(): Promise<NotificationRule[]> {
+  return (await all<RuleRow>("SELECT * FROM notification_rules ORDER BY created_at")).map(rule);
 }
 
-export function getRule(id: string): NotificationRule | undefined {
-  const row = db().prepare("SELECT * FROM notification_rules WHERE id = ?").get(id) as RuleRow | undefined;
+export async function getRule(id: string): Promise<NotificationRule | undefined> {
+  const row = await one("SELECT * FROM notification_rules WHERE id = ?", id) as RuleRow | undefined;
   return row ? rule(row) : undefined;
 }
 
-export function saveRule(input: Omit<NotificationRule, "id" | "createdAt" | "updatedAt"> & { id?: string | undefined }, by: string, now = new Date()): NotificationRule {
+export async function saveRule(input: Omit<NotificationRule, "id" | "createdAt" | "updatedAt"> & { id?: string | undefined }, by: string, now = new Date()): Promise<NotificationRule> {
   const at = now.toISOString();
   const values = [input.name, input.enabled ? 1 : 0, JSON.stringify(input.events), JSON.stringify(input.filters), input.passRateThreshold, JSON.stringify(input.channelIds), input.includeAi ? 1 : 0];
 
-  if (input.id && getRule(input.id)) {
-    db().prepare("UPDATE notification_rules SET name = ?, enabled = ?, events = ?, filters = ?, pass_rate_threshold = ?, channel_ids = ?, include_ai = ?, updated_at = ? WHERE id = ?")
-      .run(...values, at, input.id);
-    return getRule(input.id) as NotificationRule;
+  if (input.id && await getRule(input.id)) {
+    await run("UPDATE notification_rules SET name = ?, enabled = ?, events = ?, filters = ?, pass_rate_threshold = ?, channel_ids = ?, include_ai = ?, updated_at = ? WHERE id = ?", ...values, at, input.id);
+    return await getRule(input.id) as NotificationRule;
   }
 
   const id = randomUUID();
-  db().prepare("INSERT INTO notification_rules (id, name, enabled, events, filters, pass_rate_threshold, channel_ids, include_ai, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, ...values, at, at, by);
-  return getRule(id) as NotificationRule;
+  await run("INSERT INTO notification_rules (id, name, enabled, events, filters, pass_rate_threshold, channel_ids, include_ai, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, ...values, at, at, by);
+  return await getRule(id) as NotificationRule;
 }
 
-export function deleteRule(id: string): boolean {
-  return Number(db().prepare("DELETE FROM notification_rules WHERE id = ?").run(id).changes) > 0;
+export async function deleteRule(id: string): Promise<boolean> {
+  return await run("DELETE FROM notification_rules WHERE id = ?", id) > 0;
 }
 
-export function recordDelivery(input: Omit<DeliveryRecord, "id" | "createdAt" | "ruleName" | "channelName" | "channelType"> & { dedupKey?: string | undefined }, now = new Date()): DeliveryRecord {
+export async function recordDelivery(input: Omit<DeliveryRecord, "id" | "createdAt" | "ruleName" | "channelName" | "channelType"> & { dedupKey?: string | undefined }, now = new Date()): Promise<DeliveryRecord> {
   const id = randomUUID();
-  db().prepare(`
+  await run(`
     INSERT INTO notification_deliveries (id, rule_id, channel_id, event, kind, project_id, execution_id, dedup_key, status, attempts, error, summary, created_at, sent_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, input.ruleId ?? null, input.channelId, input.event, input.kind, input.projectId ?? null, input.executionId ?? null, input.dedupKey ?? null,
+  `, id, input.ruleId ?? null, input.channelId, input.event, input.kind, input.projectId ?? null, input.executionId ?? null, input.dedupKey ?? null,
     input.status, input.attempts, input.error ?? null, input.summary.slice(0, 500), now.toISOString(), input.sentAt ?? null);
 
-  db().prepare(`DELETE FROM notification_deliveries WHERE id NOT IN (SELECT id FROM notification_deliveries ORDER BY created_at DESC LIMIT ${KEEP_DELIVERIES})`).run();
-  return listDeliveries({ limit: 1 })[0] as DeliveryRecord;
+  await run(`DELETE FROM notification_deliveries WHERE id NOT IN (SELECT id FROM notification_deliveries ORDER BY created_at DESC LIMIT ${KEEP_DELIVERIES})`);
+  return (await views(await all<DeliveryRow>("SELECT * FROM notification_deliveries WHERE id = ?", id)))[0] as DeliveryRecord;
 }
 
 /** Whether the same alert was already sent after `sinceIso`. */
-export function wasSentSince(dedupKey: string, sinceIso: string): boolean {
-  return Boolean(db().prepare("SELECT 1 FROM notification_deliveries WHERE dedup_key = ? AND status = 'SENT' AND created_at >= ? LIMIT 1").get(dedupKey, sinceIso));
+export async function wasSentSince(dedupKey: string, sinceIso: string): Promise<boolean> {
+  return Boolean(await one("SELECT 1 FROM notification_deliveries WHERE dedup_key = ? AND status = 'SENT' AND created_at >= ? LIMIT 1", dedupKey, sinceIso));
 }
 
-export function listDeliveries(options: { status?: DeliveryStatus | undefined; limit?: number | undefined } = {}): DeliveryRecord[] {
+export async function listDeliveries(options: { status?: DeliveryStatus | undefined; limit?: number | undefined } = {}): Promise<DeliveryRecord[]> {
   const limit = Math.min(500, Math.max(1, options.limit ?? 100));
   const rows = (options.status
-    ? db().prepare(`SELECT * FROM notification_deliveries WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`).all(options.status)
-    : db().prepare(`SELECT * FROM notification_deliveries ORDER BY created_at DESC, rowid DESC LIMIT ${limit}`).all()) as unknown as DeliveryRow[];
-  const channels = new Map(listChannels().map((channel) => [channel.id, channel]));
-  const rules = new Map(listRules().map((item) => [item.id, item]));
+    ? await all(`SELECT * FROM notification_deliveries WHERE status = ? ORDER BY created_at DESC, position DESC LIMIT ${limit}`, options.status)
+    : await all(`SELECT * FROM notification_deliveries ORDER BY created_at DESC, position DESC LIMIT ${limit}`)) as unknown as DeliveryRow[];
+  return views(rows);
+}
+
+/** Deliveries with the current names of their rule and channel. */
+async function views(rows: DeliveryRow[]): Promise<DeliveryRecord[]> {
+  const channels = new Map((await listChannels()).map((channel) => [channel.id, channel]));
+  const rules = new Map((await listRules()).map((item) => [item.id, item]));
 
   return rows.map((row) => ({
     id: row.id,

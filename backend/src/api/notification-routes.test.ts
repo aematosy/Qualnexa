@@ -27,16 +27,16 @@ import {
   notificationRoutes,
 } from "./notification-routes.js";
 
-let current: ReturnType<typeof useTempDatabase> | undefined;
-afterEach(() => {
-  current?.dispose();
+let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
+afterEach(async () => {
+  await current?.dispose();
   current = undefined;
 });
 
 const SECRET_URL = "https://hooks.slack.com/services/T0/B0/topSecretPart1234";
 
 async function setup() {
-  current = useTempDatabase();
+  current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
   const sent: unknown[] = [];
   const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => { sent.push(JSON.parse(String(init?.body))); return new Response("ok"); }) as typeof fetch;

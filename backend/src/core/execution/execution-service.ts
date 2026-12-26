@@ -1,4 +1,8 @@
 import {
+  isHosted,
+} from "../../config/hosted.js";
+
+import {
   emitExecutionFinished,
 } from "./execution-events.js";
 
@@ -37,8 +41,20 @@ import type {
 
 import {
   getExecutionJob,
+  getLiveExecutionJob,
+  isActiveStatus,
   saveExecutionJob,
 } from "./execution-store.js";
+
+import {
+  DEFAULT_TIMEOUT_MS,
+  KILL_ESCALATION_MS,
+  maxConcurrentExecutions,
+} from "./execution-limits.js";
+
+import {
+  ExecutionQueue,
+} from "./execution-queue.js";
 
 import {
   appendLogEntries,
@@ -67,11 +83,16 @@ import {
 
 import {
   harvestArtifacts,
+  snapshotArtifacts,
 } from "../../results/artifact-harvester.js";
 
 import {
   linkTestResults,
 } from "./result-linking.js";
+
+import type {
+  FileSnapshot,
+} from "../../results/file-snapshot.js";
 
 import {
   parseJunitXmlResults,
@@ -81,11 +102,6 @@ import {
 import {
   parseNativeReport,
 } from "../../results/native-report-parser.js";
-
-const DEFAULT_TIMEOUT_MS =
-  30 * 60 * 1000;
-
-const CANCEL_KILL_ESCALATION_MS = 5000;
 
 // Names the selection with the framework's own words (feature, scenarios, tags...).
 function describeSelection(
@@ -148,6 +164,15 @@ export class ExecutionService {
   private readonly cancelledJobIds =
     new Set<string>();
 
+  /** Plan id → its execution: a plan is executed once. */
+  private readonly startedPlans =
+    new Map<string, Promise<ExecutionJob>>();
+
+  private readonly queue =
+    new ExecutionQueue(
+      () => this.concurrencyLimit(),
+    );
+
   constructor(
     private readonly recipeProviders:
       ExecutionRecipeProvider[],
@@ -160,18 +185,105 @@ export class ExecutionService {
 
     private readonly resultLinkers:
       TestResultLinker[] = [],
+
+    private readonly concurrencyLimit:
+      () => number = maxConcurrentExecutions,
   ) {}
 
-  requestCancellation(
+  /**
+   * Creates the plan's execution and queues it. Asking again for the same
+   * plan returns the execution it already has instead of a second one.
+   */
+  async start(
+    project: ProjectManifest,
+    plan: ExecutionPlan,
+    trigger: ExecutionTrigger,
+    preferences?:
+      ExecutionPreferences,
+  ): Promise<{ job: ExecutionJob; created: boolean }> {
+
+    // Whoever asks: a published Qualnexa starts no processes.
+    if (isHosted()) throw new Error("A published Qualnexa does not run projects.");
+
+    const earlier =
+      this.startedPlans.get(plan.id);
+
+    if (earlier) {
+      const created = await earlier;
+
+      return {
+        job: await getExecutionJob(created.id) ?? created,
+        created: false,
+      };
+    }
+
+    const creating =
+      this.createJob(
+        project,
+        plan,
+        trigger,
+      );
+
+    // Noted before waiting: a second request may arrive meanwhile.
+    this.startedPlans.set(
+      plan.id,
+      creating,
+    );
+
+    let job: ExecutionJob;
+
+    try {
+      job = await creating;
+    } catch (error) {
+      this.startedPlans.delete(plan.id);
+      throw error;
+    }
+
+    const startedNow =
+      this.queue.add(
+        job.id,
+        reportRoots(project),
+        () => this.run(job, project, plan, preferences),
+      );
+
+    if (!startedNow) {
+      logSystem(
+        job.id,
+        "Waiting for its turn: " +
+        `up to ${this.concurrencyLimit()} execution(s) run at once, and only one per project folder.`,
+      );
+    }
+
+    return {
+      job,
+      created: true,
+    };
+  }
+
+  /** Returns false when the execution is not waiting nor running here. */
+  async requestCancellation(
     jobId: string,
-  ): boolean {
+  ): Promise<boolean> {
+
+    const waiting =
+      this.queue.remove(jobId)
+        ? getLiveExecutionJob(jobId)
+        : undefined;
+
+    if (waiting) {
+      await this.finishCancelled(waiting);
+      return true;
+    }
 
     const handle =
       this.activeProcesses.get(
         jobId,
       );
 
-    if (!handle) {
+    // Not here, or already ended and only waiting to be stored.
+    const live = getLiveExecutionJob(jobId);
+
+    if (!handle && (!this.queue.isActive(jobId) || !live || !isActiveStatus(live.status))) {
       return false;
     }
 
@@ -183,6 +295,19 @@ export class ExecutionService {
       jobId,
       "Cancellation requested; stopping the process.",
     );
+
+    // Without a process yet, run() stops as soon as it sees the request.
+    if (handle) {
+      this.stopProcess(jobId, handle);
+    }
+
+    return true;
+  }
+
+  private stopProcess(
+    jobId: string,
+    handle: ProcessHandle,
+  ): void {
 
     handle.kill("SIGTERM");
 
@@ -196,10 +321,39 @@ export class ExecutionService {
           handle.kill("SIGKILL");
         }
       },
-      CANCEL_KILL_ESCALATION_MS,
+      KILL_ESCALATION_MS,
+    );
+  }
+
+  private async finish(
+    job: ExecutionJob,
+  ): Promise<void> {
+    this.cancelledJobIds.delete(job.id);
+    emitExecutionFinished(await saveExecutionJob(job));
+  }
+
+  /** Ends an execution cancelled before its process started. */
+  private async finishCancelled(
+    job: ExecutionJob,
+  ): Promise<void> {
+    const error = "Execution was stopped by the user before it started.";
+
+    logSystem(
+      job.id,
+      `Finished: CANCELLED — ${error}`,
     );
 
-    return true;
+    await this.finish({
+      ...job,
+
+      status:
+        "CANCELLED",
+
+      finishedAt:
+        new Date().toISOString(),
+
+      error,
+    });
   }
 
   /**
@@ -257,11 +411,11 @@ export class ExecutionService {
     };
   }
 
-  createJob(
+  async createJob(
     project: ProjectManifest,
     plan: ExecutionPlan,
     trigger: ExecutionTrigger,
-  ): ExecutionJob {
+  ): Promise<ExecutionJob> {
 
     const job: ExecutionJob = {
       id:
@@ -308,12 +462,12 @@ export class ExecutionService {
       `Queued (trigger ${trigger}).`,
     );
 
-    saveExecutionJob(job);
+    await saveExecutionJob(job);
 
     return job;
   }
 
-  async run(
+  private async run(
     job: ExecutionJob,
     project: ProjectManifest,
     plan: ExecutionPlan,
@@ -356,7 +510,7 @@ export class ExecutionService {
         `Finished: ERROR — ${message}`,
       );
 
-      saveExecutionJob({
+      await this.finish({
         ...job,
 
         lifecycleStatus:
@@ -406,20 +560,38 @@ export class ExecutionService {
       logSystem(job.id, `Java: ${javaHome}`);
     }
 
-    saveExecutionJob(running);
-
-    // Reports already on disk belong to earlier executions.
-    const reportBaseline =
-      await snapshotReports(
-        reportRoots(project),
-      ).catch(
-        () => undefined,
-      );
+    await saveExecutionJob(running);
 
     const splitter =
       new LogLineSplitter();
 
+    const frameworkIds =
+      project.frameworks.map(
+        (framework) => framework.id,
+      );
+
+    const buildToolType =
+      project.buildTools[0]?.type;
+
     try {
+      // Reports already on disk belong to earlier executions.
+      const baseline: FileSnapshot =
+        new Map([
+          ...await snapshotReports(
+            reportRoots(project),
+          ),
+          ...await snapshotArtifacts(
+            project.source.location,
+            frameworkIds,
+            buildToolType,
+          ),
+        ]);
+
+      if (this.cancelledJobIds.has(job.id)) {
+        await this.finishCancelled(running);
+        return;
+      }
+
       const result =
         await this.processExecutor.execute(
           specification,
@@ -440,6 +612,11 @@ export class ExecutionService {
             );
 
             logSystem(job.id, "Process started.");
+
+            // Cancelled while it was starting.
+            if (this.cancelledJobIds.has(job.id)) {
+              this.stopProcess(job.id, handle);
+            }
           },
         );
 
@@ -467,15 +644,19 @@ export class ExecutionService {
         new Date(finishedAt).getTime() -
         new Date(startedAt).getTime();
 
+      const unreadableReports: string[] = [];
+
       const parsedResult =
         wasCancelled
           ? undefined
           : await parseJunitXmlResults(
               reportRoots(project),
-              reportBaseline,
+              baseline,
               [reportsDirectory],
-            ).catch(
-              () => undefined,
+              (file, reason) => {
+                unreadableReports.push(file);
+                logSystem(job.id, `Damaged result file ${file}: ${reason}.`);
+              },
             );
 
       const executionResult =
@@ -483,9 +664,7 @@ export class ExecutionService {
         linkTestResults(
           parsedResult,
           plan.selectedTests,
-          project.frameworks.map(
-            (framework) => framework.id,
-          ),
+          frameworkIds,
           this.resultLinkers,
         );
 
@@ -494,9 +673,8 @@ export class ExecutionService {
           ? undefined
           : await parseNativeReport(
               project.source.location,
-              project.frameworks.map(
-                (framework) => framework.id,
-              ),
+              frameworkIds,
+              baseline,
             ).catch(
               () => undefined,
             );
@@ -508,14 +686,12 @@ export class ExecutionService {
             job.id,
           ),
 
-          project.frameworks.map(
-            (framework) =>
-              framework.id,
-          ),
+          frameworkIds,
 
-          project.buildTools[0]?.type,
+          buildToolType,
 
           {
+            baseline,
             reportsDirectory,
             projectName: project.name,
             startedAt: new Date(startedAt),
@@ -535,7 +711,9 @@ export class ExecutionService {
         executionResult
           ? `Results: ${executionResult.total} tests, ${executionResult.passed} passed, ${executionResult.failed} failed, ` +
             `${executionResult.skipped} skipped (${executionResult.source}).`
-          : "Results: no test reports found.",
+          : unreadableReports.length > 0
+            ? "Results: no test report could be read."
+            : "Results: no test reports found.",
       );
 
       logSystem(job.id, `Artifacts: ${artifacts.length} collected.`);
@@ -559,6 +737,8 @@ export class ExecutionService {
 
           plannedTestCount:
             plan.testCount,
+
+          unreadableReports,
         });
 
       logSystem(
@@ -566,7 +746,7 @@ export class ExecutionService {
         `Finished: ${outcome.status}${outcome.error ? ` — ${outcome.error}` : ""}`,
       );
 
-      saveExecutionJob({
+      await this.finish({
         ...running,
 
         status:
@@ -601,15 +781,8 @@ export class ExecutionService {
           outcome.error,
       });
 
-      const finished = getExecutionJob(job.id);
-      if (finished) emitExecutionFinished(finished);
-
     } catch (error) {
       this.activeProcesses.delete(
-        job.id,
-      );
-
-      this.cancelledJobIds.delete(
         job.id,
       );
 
@@ -630,7 +803,7 @@ export class ExecutionService {
         `Finished: ERROR — ${message}`,
       );
 
-      saveExecutionJob({
+      await this.finish({
         ...running,
 
         lifecycleStatus:
@@ -648,9 +821,6 @@ export class ExecutionService {
         error:
           message,
       });
-
-      const failed = getExecutionJob(job.id);
-      if (failed) emitExecutionFinished(failed);
     }
   }
 

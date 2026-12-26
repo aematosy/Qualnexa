@@ -1,6 +1,5 @@
-import {
-  spawn,
-} from "node:child_process";
+// On Windows, Node refuses to start .cmd and .bat files (npx, mvn, gradlew) by itself.
+import spawn from "cross-spawn";
 
 export interface ToolProbeResult {
   found: boolean;

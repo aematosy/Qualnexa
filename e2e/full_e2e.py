@@ -355,7 +355,8 @@ if section("config"):
     call("PUT", f"/api/projects/{pid}/execution-preferences", {"customCommand": {"executable": "python3", "arguments": ["-c", "import os,sys; print('ENV', os.environ.get('QN_FLAG')); sys.exit(0)"], "environment": {"QN_FLAG": "on"}}})
     value, job = run("pytest-demo", {"type": "ALL"})
     output = " ".join(entry["text"] for entry in logs_of(job["id"]))
-    check("custom environment variables reach the process", job["status"] == "PASSED" and "ENV on" in output, (summary(job), output[-300:]))
+    check("custom environment variables reach the process", "ENV on" in output, (summary(job), output[-300:]))
+    check("exit 0 without test reports -> NO_RESULTS, never PASSED", job["status"] == "NO_RESULTS" and job["lifecycleStatus"] == "COMPLETED", (summary(job), job.get("error")))
 
     status, cleared = call("PUT", f"/api/projects/{pid}/execution-preferences", {"customCommand": None})
     check("custom command removed", status == 200 and not cleared.get("customCommand"), cleared)

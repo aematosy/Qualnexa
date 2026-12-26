@@ -21,7 +21,7 @@ const PROVIDER_LABEL: Record<ExecutionCiOrigin["provider"], string> = {
 export function CiOriginBadge({ ci, compact = false }: { ci: ExecutionCiOrigin; compact?: boolean }) {
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--text-tertiary)]">
-      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft-surface)] px-2 py-0.5 font-semibold text-[var(--accent-strong)]">
+      <span className="inline-flex items-center gap-1 rounded-chip bg-[var(--accent-soft-surface)] px-2 py-0.5 font-semibold text-[var(--accent-strong)]">
         <Workflow size={11} />
         {PROVIDER_LABEL[ci.provider] ?? "CI"}{ci.buildNumber && !compact ? ` #${ci.buildNumber}` : ""}
       </span>

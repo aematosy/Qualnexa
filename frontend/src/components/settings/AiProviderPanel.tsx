@@ -89,7 +89,7 @@ function ModelPicker({ setting, value, onChange, provider, saved }: { setting: S
     <div className="relative">
       <div className="mb-1 flex items-center gap-2">
         <span className="text-[11.5px] font-semibold text-[var(--text-secondary)]">{provider.kind === "azure-openai" ? "Deployment (model)" : "Model"}</span>
-        {setting.locked && <span className="rounded-full bg-[var(--fill-tertiary)] px-2 py-px text-[10px] font-semibold text-[var(--text-tertiary)]">Set by environment</span>}
+        {setting.locked && <span className="rounded-chip bg-[var(--fill-tertiary)] px-2 py-px text-[10px] font-semibold text-[var(--text-tertiary)]">Set by environment</span>}
       </div>
       <div className="flex gap-2">
         <span className="relative flex-1">
@@ -99,7 +99,7 @@ function ModelPicker({ setting, value, onChange, provider, saved }: { setting: S
             onChange={(event) => onChange(event.target.value === "" ? (setting.set ? null : undefined) : event.target.value)}
             onFocus={() => models && setOpen(true)}
             placeholder={provider.defaultModel ? `Default: ${provider.defaultModel}` : provider.modelHint}
-            className="h-9 w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 pr-8 font-mono text-[12.5px] outline-none focus:border-[var(--accent-strong)] disabled:bg-[var(--fill-quinary)]"
+            className="h-9 w-full rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 pr-8 font-mono text-[12.5px] outline-none focus:border-[var(--accent-strong)] disabled:bg-[var(--fill-quinary)]"
           />
           {models && <button type="button" onClick={() => setOpen(!open)} aria-label="Show models" className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]"><ChevronDown size={14} /></button>}
         </span>
@@ -109,7 +109,7 @@ function ModelPicker({ setting, value, onChange, provider, saved }: { setting: S
             disabled={loading || !saved || setting.locked && false}
             onClick={() => void load()}
             title={saved ? "List the models available with the saved configuration" : "Save the provider and its key first"}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] font-semibold transition hover:bg-[var(--accent-soft-surface)] disabled:opacity-45"
+            className="inline-flex h-9 items-center gap-1.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px] font-semibold transition hover:bg-[var(--accent-soft-surface)] disabled:opacity-45"
           >
             {loading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}Load models
           </button>
@@ -118,7 +118,7 @@ function ModelPicker({ setting, value, onChange, provider, saved }: { setting: S
       {!saved && provider.models !== "none" && <p className="mt-1 text-[11px] text-[var(--text-quaternary)]">Save the provider and its key to load its models.</p>}
       {error && <p className="mt-1 text-[11.5px] text-[var(--badge-red-text)]">{error} You can still type the model name.</p>}
       {open && models && (
-        <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface)] shadow-[0_12px_32px_rgba(0,0,0,0.25)]">
+        <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)]">
           <div className="flex items-center gap-2 border-b border-[var(--hairline)] px-3 py-2">
             <Search size={13} className="text-[var(--text-quaternary)]" />
             <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${models.length} models…`} className="h-6 flex-1 bg-transparent text-[12.5px] outline-none" />
@@ -132,7 +132,7 @@ function ModelPicker({ setting, value, onChange, provider, saved }: { setting: S
                   <span className="w-3">{value === model.id && <Check size={12} className="text-[var(--accent-strong)]" />}</span>
                   <span className="min-w-0 flex-1 truncate font-mono">{model.id}</span>
                   {(model.label && model.label !== model.id) && <span className="truncate text-[11px] text-[var(--text-tertiary)]">{model.label}</span>}
-                  {model.owner && <span className="rounded-full bg-[var(--fill-tertiary)] px-1.5 py-px text-[10px] text-[var(--text-secondary)]">{model.owner}</span>}
+                  {model.owner && <span className="rounded-chip bg-[var(--fill-tertiary)] px-1.5 py-px text-[10px] text-[var(--text-secondary)]">{model.owner}</span>}
                 </button>
               </li>
             ))}
@@ -191,20 +191,20 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
 
   return (
     <Panel icon={<Bot size={17} />} title="AI provider" description="Model used by AI Insights: failure triage, unstable tests, briefings, Ask Qualnexa and AI notifications. Changes apply to the next analysis, without restarting." actions={actions}>
-      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--hairline)] bg-[var(--fill-quinary)] px-3 py-2.5 text-[12px]">
+      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-control border border-[var(--hairline)] bg-[var(--fill-quinary)] px-3 py-2.5 text-[12px]">
         <span className="font-semibold">Active now:</span>
         <span className="font-mono">{status.label ?? status.provider}{status.model ? ` · ${status.model}` : ""}</span>
         <StatusChip tone={status.ready ? "ok" : "warn"}>{status.ready ? "Ready" : "Not ready"}</StatusChip>
         <span className="text-[var(--text-tertiary)]">{status.detail}</span>
       </div>
 
-      <div className="mb-3 flex items-center gap-2 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface)] px-3">
+      <div className="mb-3 flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3">
         <Search size={13} className="text-[var(--text-quaternary)]" />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search providers: Gemini, local, open models, Copilot…" className="h-9 flex-1 bg-transparent text-[12.5px] outline-none" />
       </div>
 
       {looksForCopilot && copilotNote && (
-        <div className="mb-3 flex items-start gap-2 rounded-[12px] border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)] px-3 py-2.5 text-[12px] text-[var(--text-secondary)]">
+        <div className="mb-3 flex items-start gap-2 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)] px-3 py-2.5 text-[12px] text-[var(--text-secondary)]">
           <Info size={14} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />
           <span>{copilotNote} <button type="button" onClick={() => { onChange("QUALNEXA_AI_PROVIDER", "github"); setQuery(""); }} className="font-semibold text-[var(--accent-strong)]">Use GitHub Models</button></span>
         </div>
@@ -219,13 +219,13 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
               type="button"
               disabled={providerSetting?.locked}
               onClick={() => onChange("QUALNEXA_AI_PROVIDER", provider.id)}
-              className={`flex items-start gap-3 rounded-[14px] border p-3 text-left transition disabled:cursor-not-allowed ${active ? "border-[var(--accent-strong)] bg-[var(--accent-soft-surface)] shadow-[0_0_0_3px_var(--accent-soft-surface)]" : "border-[var(--hairline-strong)] hover:bg-[var(--fill-quinary)]"}`}
+              className={`flex items-start gap-3 rounded-control border p-3 text-left transition disabled:cursor-not-allowed ${active ? "border-[var(--accent-strong)] bg-[var(--accent-soft-surface)] shadow-[0_0_0_3px_var(--accent-soft-surface)]" : "border-[var(--hairline-strong)] hover:bg-[var(--fill-quinary)]"}`}
             >
-              <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${active ? "bg-[var(--accent-strong)] text-white" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>{provider.external ? <Cloud size={15} /> : <HardDrive size={15} />}</span>
+              <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-control ${active ? "bg-[var(--accent-fill)] text-white" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>{provider.external ? <Cloud size={15} /> : <HardDrive size={15} />}</span>
               <span className="min-w-0">
                 <span className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold">
                   {provider.label}
-                  {provider.badges.map((badge) => <span key={badge} className={`rounded-full px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.06em] ${badge === "Local" ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>{badge}</span>)}
+                  {provider.badges.map((badge) => <span key={badge} className={`rounded-chip px-1.5 py-px text-[9.5px] font-semibold ${badge === "Local" ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--fill-tertiary)] text-[var(--text-secondary)]"}`}>{badge}</span>)}
                 </span>
                 <span className="mt-0.5 block text-[11px] leading-4 text-[var(--text-tertiary)]">{provider.description}</span>
               </span>
@@ -235,7 +235,7 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
       </div>
 
       {selected && (
-        <div className="space-y-4 rounded-[14px] border border-[var(--hairline)] p-4">
+        <div className="space-y-4 rounded-control border border-[var(--hairline)] p-4">
           <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-tertiary)]">
             <span className="text-[13px] font-semibold text-[var(--text-primary)]">{selected.label}</span>
             <span>· Structured output: <strong className="text-[var(--text-secondary)]">{STRUCTURED_LABEL[selected.structured]}</strong></span>
