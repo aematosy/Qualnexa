@@ -38,7 +38,7 @@ Sin un dominio propio, Resend solo entrega correos a tu propia dirección. Basta
 ## 4. Servidor: Render
 
 1. Crea una cuenta en [render.com](https://render.com) y conéctala con GitHub, solo con el repositorio de Qualnexa.
-2. **New → Blueprint**, elige el repositorio y la rama. Render lee `render.yaml`.
+2. **New → Blueprint**, elige el repositorio y la rama `main`. Cada cambio que llegue a `main` se publica solo. Render lee `render.yaml`.
 3. Escribe los valores que pide: los de arriba y `QUALNEXA_ADMIN_EMAILS`, que es tu correo.
 4. Al terminar, abre la dirección que muestra Render y crea tu cuenta con ese correo.
 5. En Render, **Environment**, copia `QUALNEXA_SECRET_KEY` y guárdala en un gestor de contraseñas. Sin ella no se pueden leer las claves guardadas en Settings.

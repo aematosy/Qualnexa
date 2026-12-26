@@ -3,7 +3,7 @@
 > Documento vivo y versionado. Se lee al **empezar cada sesión** y se actualiza al **terminar cada cambio**.
 > Reglas permanentes del proyecto: [`CLAUDE.md`](CLAUDE.md). Comportamiento acordado del sistema: [`openspec/specs/`](openspec/specs).
 
-**Última actualización:** 2026-12-25 · **Rama de trabajo:** `fix/false-green-results` (desde `feat/execution-status-error-timeout`)
+**Última actualización:** 2026-12-26 · **Rama principal:** `main`, que es lo que se publica en Render. Los cambios se hacen en una rama aparte y pasan a `main` cuando están probados y el usuario lo aprueba.
 
 ---
 
@@ -140,7 +140,7 @@ Formatos aceptados: JUnit XML, Allure `*-result.json`, Cucumber JSON (Cucumber-J
 
 ## 5c. Qualnexa en la nube
 
-Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren en el CI de cada equipo. Plan completo en `docs/PLAN_NUBE.md`: PostgreSQL → archivos en la nube → espacios de equipo → publicación → Run en CI. Fase 1 (PostgreSQL) hecha en 1.14.0, change archivado `2026-12-25-postgres-persistence`; falta crear la cuenta de Neon y poner `DATABASE_URL`. Fase 2 (archivos) hecha en 1.15.0, change archivado `2026-12-25-artifact-storage`; falta el bucket (ahora en Neon) y poner `QUALNEXA_S3_*`. Fase 4 (publicación, para un solo equipo) preparada en 1.16.0, change archivado `2026-12-25-hosted-mode`; falta publicarla con las cuentas del usuario siguiendo `docs/PUBLICAR.md`, lo que exige subir el código a GitHub cuando lo decida. Las fases 3 (espacios de equipo) y 5 (Run en CI) no se empiezan sin que las pida.
+Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren en el CI de cada equipo. Plan completo en `docs/PLAN_NUBE.md`: PostgreSQL → archivos en la nube → espacios de equipo → publicación → Run en CI. Fase 1 (PostgreSQL) hecha en 1.14.0, change archivado `2026-12-25-postgres-persistence`; falta crear la cuenta de Neon y poner `DATABASE_URL`. Fase 2 (archivos) hecha en 1.15.0, change archivado `2026-12-25-artifact-storage`; falta el bucket (ahora en Neon) y poner `QUALNEXA_S3_*`. Fase 4 (publicación, para un solo equipo) preparada en 1.16.0, change archivado `2026-12-25-hosted-mode` y **publicada el 2026-12-26 en https://qualnexa.onrender.com** (Render, Neon para base y archivos, Resend sin dominio propio). Las fases 3 (espacios de equipo) y 5 (Run en CI) no se empiezan sin que las pida.
 
 **Requisito permanente:** Qualnexa debe funcionar en macOS, Linux y Windows, y nadie debe instalar una base de datos para usarla.
 
@@ -151,7 +151,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 6. Limitaciones conocidas
 
-- Modo nube: no se ha publicado todavía. Probado con los comandos de `render.yaml` en macOS, PostgreSQL y S3 locales y un Resend simulado; sin probar Render, Neon, R2 ni Resend reales. Para un solo equipo y una sola instancia (límites de intentos en memoria). La copia es diaria y solo mientras el servidor está despierto. La copia y los archivos comparten cuenta. Sin dominio en Resend, los invitados no pueden recuperar la contraseña por correo.
+- Modo nube: en Render responden la web, la API, el control de sesión y Neon; falta comprobar allí el guardado de archivos, el correo, la copia diaria y `cf-connecting-ip`. Antes de publicar se probó con los comandos de `render.yaml` en macOS, PostgreSQL y S3 locales y un Resend simulado. Para un solo equipo y una sola instancia (límites de intentos en memoria). La copia es diaria y solo mientras el servidor está despierto. La copia y los archivos comparten cuenta. Sin dominio en Resend, los invitados no pueden recuperar la contraseña por correo.
 
 - PostgreSQL: Neon no se ha probado todavía (sí un PostgreSQL local, con y sin 120 ms de latencia añadida). Cada petición con sesión hace dos consultas antes de la suya, así que el backend publicado debe estar en la misma región que la base.
 - Archivos: R2 real sin probar (sí un servidor S3 local, con las firmas comprobadas por la librería oficial de AWS). Volver de S3 a la carpeta no trae los archivos de vuelta. Los XML originales de `<datos>/reports` no se suben (su resultado sí está en la base); con R2 se quedan en el servidor hasta que vencen o se pierde el disco. Máximo 5 GB por archivo. Un corte del almacén al descargar se ve como un mensaje JSON.
@@ -239,7 +239,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - **Archivos en Neon Object Storage** en vez de Cloudflare R2, que pide tarjeta (decisión del usuario). El listado de archivos avanza con `continuation-token`, porque Neon no documenta `start-after`. `render.yaml` fija `QUALNEXA_S3_REGION=us-east-1`. R2 sigue sirviendo.
 - El usuario ya creó el proyecto de Neon (N. Virginia) y guardó la dirección de conexión, que lleva `-pooler`: quitarlo al ponerla en Render. Datos y copias quedan en la misma cuenta: descargar una copia de vez en cuando.
 - Sin probar todavía contra Neon real.
-- Rama `fix/false-green-results` guardada y subida a GitHub (repositorio público) para publicar en Render, con permiso del usuario. `main` y el PR siguen igual.
+- Código en GitHub (repositorio público). Primero se publicó desde `fix/false-green-results`; el 2026-12-26 el usuario pidió que todo salga de `main`.
 
 ### 1.16.0 — 2026-12-25
 - **Fallo de seguridad corregido, también en local:** escribir la dirección codificada (`/%61pi/projects`) saltaba el inicio de sesión y la comprobación de origen en toda la API. Existía desde que hay cuentas.
