@@ -163,5 +163,9 @@ export function niceTicks(
 export function displayTestName(
   name: string,
 ): string {
-  return name.replace(/^\[[\d.]+:\d+\]\s*/, "");
+  const reference = /^\[\d+(?:\.(\d+))?:\d+\]\s*/.exec(name);
+  if (!reference) return name;
+  // The examples of an outline share their title: the number tells them apart.
+  const title = name.slice(reference[0].length);
+  return reference[1] ? `${title} · example ${reference[1]}` : title || name;
 }

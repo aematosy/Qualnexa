@@ -39,6 +39,9 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
   const { containers, labels, testCount } = project.testCatalog;
   const rescan = rescanAvailability(project.source.type);
   const ciOnly = HOSTED || project.source.type === "CI";
+  // Without code here there are no tests to choose: its runs are the project.
+  const tabs = ciOnly ? TABS.filter((item) => item.id === "RUNS") : TABS;
+  const shownTab = ciOnly ? "RUNS" : tab;
   const projectId = project.id;
 
   useEffect(() => {
@@ -101,42 +104,40 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
 
       <div className="mb-5 mt-4 flex items-end justify-between gap-4 border-b border-[var(--hairline)]">
         <nav aria-label="Project" className="flex gap-5">
-          {TABS.map((item) => (
-            <a key={item.id} href={formatRoute({ view: "PROJECT", projectId: project.id, tab: item.id })} aria-current={tab === item.id ? "page" : undefined}
-              className={`relative pb-2.5 text-[13.5px] transition-colors ${tab === item.id ? "font-semibold" : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"}`}>
+          {tabs.map((item) => (
+            <a key={item.id} href={formatRoute({ view: "PROJECT", projectId: project.id, tab: item.id })} aria-current={shownTab === item.id ? "page" : undefined}
+              className={`relative pb-2.5 text-[13.5px] transition-colors ${shownTab === item.id ? "font-semibold" : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"}`}>
               {item.label}{item.id === "OVERVIEW" && <span className="ml-1.5 text-[12px] font-normal tabular-nums text-[var(--text-quaternary)]">{testCount}</span>}
-              {tab === item.id && <span className="qn-grow-x absolute inset-x-0 -bottom-px h-0.5 bg-[var(--accent-fill)]" />}
+              {shownTab === item.id && <span className="qn-grow-x absolute inset-x-0 -bottom-px h-0.5 bg-[var(--accent-fill)]" />}
             </a>
           ))}
         </nav>
         {recent.length > 0 && <span className="hidden items-center gap-2.5 pb-2.5 text-[12px] text-[var(--text-quaternary)] sm:flex">Last {recent.length} {recent.length === 1 ? "run" : "runs"}<StatusStrip statuses={recent.map((run) => run.status).reverse()} slots={recent.length} /></span>}
       </div>
 
-      {tab === "RUNS" ? <ExecutionList key={project.id} project={project} refreshKey={refreshKey} onOpen={onOpenRun} /> : (
+      {shownTab === "RUNS" ? <ExecutionList key={project.id} project={project} refreshKey={refreshKey} onOpen={onOpenRun} /> : (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
           <Section title={`${count(testCount, vocabulary.test)} in ${count(containers.length, vocabulary.container)}`} flush>
-            {containers.length > 0 && !HOSTED ? <TestTreePanel project={project} onSelectTest={onExecute} onProjectUpdated={onProjectUpdated} /> : (
-              <EmptyState icon={<FlaskConical size={24} />} title={ciOnly ? "This project has no code here" : "No tests found"}>
-                {ciOnly ? "Its runs arrive from your pipelines. Open Integrations for the token and the snippet." : "Qualnexa did not recognize test files. You can still run the project with your own command, from Run all tests."}
+            {containers.length > 0 ? <TestTreePanel project={project} onSelectTest={onExecute} onProjectUpdated={onProjectUpdated} /> : (
+              <EmptyState icon={<FlaskConical size={24} />} title="No tests found">
+                Qualnexa did not recognize test files. You can still run the project with your own command, from Run all tests.
               </EmptyState>
             )}
           </Section>
 
           <div className="space-y-5">
-            {labels.length > 0 && !HOSTED && (
+            {labels.length > 0 && (
               <Section title={`Run by ${vocabulary.label.toLowerCase()}`}>
                 <div className="flex max-h-60 flex-wrap gap-1.5 overflow-y-auto">
                   {labels.map((label) => <button key={label} type="button" title={`Run the tests with ${label}`} onClick={() => onExecute({ type: "LABELS", labels: [label], labelMatch: "ANY" })} className="h-7 rounded-chip border border-[var(--hairline-strong)] px-2.5 text-[12.5px] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-soft-border)] hover:bg-[var(--accent-soft-surface)] hover:text-[var(--accent-strong)]">{label}</button>)}
                 </div>
               </Section>
             )}
-            {!ciOnly && (
-              <Section title="What it uses">
-                <dl className="space-y-2.5 text-[13px]">
-                  {stack.map(([label, values]) => <div key={label}><dt className="text-[12px] text-[var(--text-quaternary)]">{label}</dt><dd className="break-words">{values.join(", ") || <span className="text-[var(--text-tertiary)]">Not detected</span>}</dd></div>)}
-                </dl>
-              </Section>
-            )}
+            <Section title="What it uses">
+              <dl className="space-y-2.5 text-[13px]">
+                {stack.map(([label, values]) => <div key={label}><dt className="text-[12px] text-[var(--text-quaternary)]">{label}</dt><dd className="break-words">{values.join(", ") || <span className="text-[var(--text-tertiary)]">Not detected</span>}</dd></div>)}
+              </dl>
+            </Section>
           </div>
         </div>
       )}

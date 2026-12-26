@@ -20,6 +20,7 @@ import type {
   TestStatus,
 } from "../../types/comparison";
 
+import { displayTestName } from "../../lib/analytics-format";
 import {
   dimensionLabel,
 } from "../../lib/test-key";
@@ -105,11 +106,11 @@ export function TestHistoryPanel({ target, onClose, onOpenReport }: { target: Te
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end qn-overlay" onClick={onClose}>
-      <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`History of ${target.name}`} className="qn-slide-in outline-none flex h-full w-full max-w-[720px] flex-col overflow-hidden border-l border-[var(--hairline-strong)] bg-[var(--surface-elevated,var(--surface))]" onClick={(event) => event.stopPropagation()}>
+      <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`History of ${displayTestName(target.name)}`} className="qn-slide-in outline-none flex h-full w-full max-w-[720px] flex-col overflow-hidden border-l border-[var(--hairline-strong)] bg-[var(--surface-elevated,var(--surface))]" onClick={(event) => event.stopPropagation()}>
         <header className="flex items-start gap-3 border-b border-[var(--hairline)] px-6 py-4">
           <div className="min-w-0 flex-1">
             <div className="text-[11px] text-[var(--text-quaternary)]">Test history{history?.projectName ? ` · ${history.projectName}` : ""}</div>
-            <h2 className="truncate text-[17px] font-semibold tracking-tight" title={target.name}>{history?.test?.name ?? target.name}</h2>
+            <h2 className="truncate text-[17px] font-semibold tracking-tight" title={target.name}>{displayTestName(history?.test?.name ?? target.name)}</h2>
             <div className="truncate text-[12px] text-[var(--text-tertiary)]">{history?.test?.suite}{history?.test?.catalogTestId ? ` · ${history.test.catalogTestId}` : ""}</div>
           </div>
           <Segmented label="Period" value={days} options={PERIODS.map((period) => ({ value: period, label: `${period} days` }))} onChange={setDays} />

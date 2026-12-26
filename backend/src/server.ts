@@ -251,6 +251,10 @@ import {
 } from "./infrastructure/process/node-process-executor.js";
 
 import {
+  reportRoutes,
+} from "./api/report-routes.js";
+
+import {
   environmentRoutes,
 } from "./api/environment-routes.js";
 import {
@@ -581,6 +585,8 @@ await executionRoutes(
   app,
   executionService,
 );
+
+await reportRoutes(app);
 
 await environmentRoutes(
   app,

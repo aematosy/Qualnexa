@@ -70,7 +70,7 @@ test("configuration: defaults, missing pieces and a status without secrets", () 
 
   const noCredentials = readAiConfig({ XDG_CONFIG_HOME: "/nonexistent" });
   assert.equal(noCredentials.ready, false);
-  assert.match(noCredentials.detail, /ant auth login|ANTHROPIC_API_KEY/);
+  assert.match(noCredentials.detail, /Settings → AI/);
 
   const ollama = readAiConfig({ QUALNEXA_AI_PROVIDER: "ollama" });
   assert.deepEqual([ollama.ready, ollama.model], [false, undefined]);

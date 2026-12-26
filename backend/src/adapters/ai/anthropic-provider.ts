@@ -104,13 +104,13 @@ export class AnthropicProvider implements AiProvider {
 
 /** Turns SDK errors into short, actionable messages. */
 export function describeAnthropicError(error: unknown): string | undefined {
-  if (error instanceof Anthropic.AuthenticationError) return "Anthropic rejected the credentials: run `ant auth login` or check ANTHROPIC_API_KEY.";
+  if (error instanceof Anthropic.AuthenticationError) return "Anthropic rejected the credentials: check the API key in Settings → AI.";
   if (error instanceof Anthropic.PermissionDeniedError) return "This Anthropic account cannot use the configured model.";
   if (error instanceof Anthropic.NotFoundError) return "The configured Claude model was not found (check QUALNEXA_AI_MODEL).";
   if (error instanceof Anthropic.RateLimitError) return "Anthropic rate limit reached; try again in a moment.";
   if (error instanceof Anthropic.BadRequestError) return `Anthropic rejected the request: ${error.message}`;
   if (error instanceof Anthropic.APIConnectionError) return "Could not reach the Anthropic API.";
   if (error instanceof Anthropic.APIError) return `Anthropic API error ${error.status ?? ""}: ${error.message}`.trim();
-  if (error instanceof Error && /credentials|api key|apiKey/i.test(error.message)) return "No Anthropic credentials: run `ant auth login` or set ANTHROPIC_API_KEY for the backend.";
+  if (error instanceof Error && /credentials|api key|apiKey/i.test(error.message)) return "No Anthropic credentials: add the API key in Settings → AI.";
   return undefined;
 }

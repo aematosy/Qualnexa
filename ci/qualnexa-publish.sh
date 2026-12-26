@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Publishes test results (JUnit XML, Allure *-result.json, Cucumber JSON, Playwright JSON, optional report .zip)
-# from a CI pipeline to Qualnexa.
+# from a CI pipeline to Qualnexa, together with the HTML report the framework wrote.
 #
 #   QUALNEXA_URL=https://qualnexa.example QUALNEXA_TOKEN=qnx_... \
 #     bash qualnexa-publish.sh "target/surefire-reports/*.xml" "allure-results/*-result.json"
 #
 # Required: QUALNEXA_URL, QUALNEXA_TOKEN (keep it in a masked CI secret).
 # Optional: QUALNEXA_ENVIRONMENT, QUALNEXA_FRAMEWORK, QUALNEXA_ANALYZE=true (AI triage
-# of failed runs), QUALNEXA_ARTIFACT=report.zip, QUALNEXA_EXTERNAL_ID, QUALNEXA_BRANCH,
+# of failed runs), QUALNEXA_ARTIFACT=<folder, .html or .zip of the report; "none" sends
+# no report; when it is not set, the usual folders are looked up>, QUALNEXA_EXTERNAL_ID, QUALNEXA_BRANCH,
 # QUALNEXA_COMMIT, QUALNEXA_STRICT=true (fail when no result files are found).
 #
 # Branch, commit, build number, pipeline URL and a unique run id are read from
@@ -97,7 +98,56 @@ add_field environment "${QUALNEXA_ENVIRONMENT:-}"
 add_field framework "${QUALNEXA_FRAMEWORK:-}"
 add_field analyze "${QUALNEXA_ANALYZE:-}"
 for file in "${files[@]}"; do args+=(-F "file=@${file}"); done
-[[ -n "${QUALNEXA_ARTIFACT:-}" && -f "${QUALNEXA_ARTIFACT}" ]] && args+=(-F "file=@${QUALNEXA_ARTIFACT}")
+
+# --- The HTML report: optional, so nothing here can stop the publication.
+
+max_bytes=$((48 * 1024 * 1024))  # Qualnexa takes 50 MB per publication.
+size_of() { local bytes; bytes="$(wc -c <"$1" 2>/dev/null)" || bytes=0; echo $((bytes)); }
+sent_bytes=0
+for file in "${files[@]}"; do sent_bytes=$((sent_bytes + $(size_of "$file"))); done
+
+work_dir=""
+trap '[[ -n "$work_dir" ]] && rm -rf "$work_dir"' EXIT
+
+# zip_report <path> <zip>: with the first tool this machine has.
+zip_report() {
+  local parent name
+  parent="$(cd "$(dirname "$1")" && pwd)" || return 1
+  name="$(basename "$1")"
+  if command -v zip >/dev/null 2>&1; then (cd "$parent" && zip -qr "$2" "$name")
+  elif command -v python3 >/dev/null 2>&1; then (cd "$parent" && python3 -m zipfile -c "$2" "$name")
+  elif command -v jar >/dev/null 2>&1; then (cd "$parent" && jar cMf "$2" "$name")
+  else log "The report was not sent: zip, python3 or jar is needed to pack it."; return 1
+  fi
+}
+
+add_report() {
+  local source="${1%/}" file bytes
+  file="$source"
+  if [[ ! "$source" == *.zip ]]; then
+    [[ -z "$work_dir" ]] && { work_dir="$(mktemp -d)" || return 0; }
+    file="$work_dir/$(basename "$source").zip"
+    zip_report "$source" "$file" >&2 || return 0
+  fi
+  bytes="$(size_of "$file")"
+  if ((sent_bytes + bytes > max_bytes)); then
+    log "The report ${source} was not sent: it is too large ($((bytes / 1024 / 1024)) MB; 48 MB at most with the results)."
+    return 0
+  fi
+  sent_bytes=$((sent_bytes + bytes))
+  args+=(-F "file=@${file}")
+  log "Report: ${source} ($((bytes / 1024)) KB)"
+}
+
+if [[ "${QUALNEXA_ARTIFACT:-}" == "none" ]]; then
+  :
+elif [[ -n "${QUALNEXA_ARTIFACT:-}" ]]; then
+  if [[ -e "${QUALNEXA_ARTIFACT}" ]]; then add_report "${QUALNEXA_ARTIFACT}"; else log "The report ${QUALNEXA_ARTIFACT} does not exist: only the results are sent."; fi
+else
+  for folder in target/karate-reports build/karate-reports playwright-report target/site/serenity build/reports/serenity target/cucumber-reports build/cucumber-reports allure-report mochawesome-report cypress/reports report.html; do
+    if [[ -f "$folder" || -n "$(find "$folder" -name '*.html' 2>/dev/null | head -n 1)" ]]; then add_report "$folder"; break; fi
+  done
+fi
 
 log "Publishing ${#files[@]} result file(s) from ${provider}${branch:+ (${branch}${commit:+ @ ${commit:0:7}})}..."
 

@@ -49,6 +49,8 @@ const HOSTED_ROUTES = new Set([
   "GET /api/executions/jobs/:id/logs",
   "GET /api/executions/jobs/:id/plan",
   "GET /api/executions/jobs/:id/artifacts/:index/download",
+  "GET /api/executions/jobs/:id/artifacts/:index/view",
+  "GET /api/reports/:id/:pass/*",
 
   "GET /api/analytics/dashboard",
   "GET /api/analytics/reports",

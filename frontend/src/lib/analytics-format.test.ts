@@ -48,7 +48,7 @@ test("numbers, times and axis ticks", () => {
 });
 
 test("Karate run prefixes are hidden in test names", () => {
-  assert.equal(displayTestName("[1.2:14] Consultar reservas"), "Consultar reservas");
+  assert.equal(displayTestName("[1.2:14] Consultar reservas"), "Consultar reservas · example 2");
   assert.equal(displayTestName("[3:8] Listar"), "Listar");
   assert.equal(displayTestName("checkout › ship [x]"), "checkout › ship [x]");
 });

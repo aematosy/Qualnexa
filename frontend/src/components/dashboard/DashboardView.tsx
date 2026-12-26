@@ -147,7 +147,7 @@ function ProjectHealth({ data, nav, now }: { data: DashboardOverview; nav: Dashb
                     <a href={formatRoute({ view: "PROJECT", projectId: project.projectId, tab: "OVERVIEW" })} onClick={(event) => event.stopPropagation()} className="font-semibold hover:text-[var(--accent-strong)]">{project.projectName}</a>
                     <div className="text-[12px] text-[var(--text-quaternary)]">{project.frameworks.join(", ")}</div>
                   </td>
-                  <td className="text-right tabular-nums">{project.catalogTests}</td>
+                  <td className="text-right tabular-nums">{project.catalogTests || (project.lastExecution?.tests?.total ?? 0)}</td>
                   <td className="text-right tabular-nums">{project.executions}</td>
                   <td><span className="flex items-center gap-2"><RateMeter rate={project.passRate} width={56} /><span className="font-medium tabular-nums">{formatPercent(project.passRate)}</span><span className="text-[12px]"><Change delta={rateDelta(project.passRate, project.previousPassRate)} upIsGood /></span></span></td>
                   <td><StatusStrip statuses={project.recentStatuses} /></td>
@@ -218,7 +218,7 @@ function Activity({ data, nav, now }: { data: DashboardOverview; nav: DashboardN
   const coverage = catalog.tests === 0 ? null : Math.min(1, catalog.testsExercised / catalog.tests);
 
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+    <div className={`grid items-start gap-5 ${catalog.tests > 0 ? "xl:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
       <Section title="Latest executions" flush actions={<LinkButton onClick={nav.onGoToHistory}>Full history</LinkButton>}>
         {data.recent.length === 0 ? <div className="px-4"><Quiet>Nothing ran in this period.</Quiet></div> : (
           <ul>
@@ -238,11 +238,11 @@ function Activity({ data, nav, now }: { data: DashboardOverview; nav: DashboardN
         )}
       </Section>
 
-      <Section title="Your tests">
+      {catalog.tests > 0 && <Section title="Your tests">
         <p className="text-[13px] leading-5 text-[var(--text-secondary)]"><b className="font-semibold tabular-nums">{compactNumber(catalog.tests)}</b> tests in <b className="font-semibold tabular-nums">{compactNumber(catalog.containers)}</b> files, from {catalog.projects} {catalog.projects === 1 ? "project" : "projects"}.</p>
         <div className="mt-3 flex items-center gap-3"><RateMeter rate={coverage} width={150} color="var(--accent-fill)" /><span className="text-[13px] font-semibold tabular-nums">{formatPercent(coverage)}</span></div>
         <p className="mt-1.5 text-[12px] text-[var(--text-quaternary)]">{compactNumber(catalog.testsExercised)} of them ran in the last {data.period.days} days.</p>
-      </Section>
+      </Section>}
     </div>
   );
 }

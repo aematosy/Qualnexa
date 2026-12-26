@@ -144,7 +144,7 @@ export function IntegrationsView({ projects, canManageTokens, onProjectCreated, 
   }, [load]);
 
   async function request<T>(url: string, init: RequestInit): Promise<T> {
-    const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json" } });
+    const response = await fetch(url, { ...init, headers: init.body ? { "Content-Type": "application/json" } : {} });
     const body = (await response.json().catch(() => ({}))) as T & { message?: string };
     if (!response.ok) throw new Error(body.message ?? `Request failed (${response.status}).`);
     return body;
@@ -166,7 +166,8 @@ export function IntegrationsView({ projects, canManageTokens, onProjectCreated, 
     }
   }
 
-  async function revoke(id: string) {
+  async function revoke({ id, name }: TokenInfo) {
+    if (!window.confirm(`Revoke the token “${name}”? The pipelines that use it stop publishing.`)) return;
     setError(null);
     try {
       await request(`/api/ingest-tokens/${id}`, { method: "DELETE" });
@@ -271,7 +272,7 @@ export function IntegrationsView({ projects, canManageTokens, onProjectCreated, 
                           <td className="border-t border-[var(--hairline)] py-2 text-right">
                             {token.revokedAt
                               ? <span className="text-[11px] font-semibold text-[var(--badge-red-text)]">Revoked</span>
-                              : !canManageTokens ? null : <button type="button" onClick={() => void revoke(token.id)} className="inline-flex items-center gap-1 rounded-control px-2.5 py-1 text-[11.5px] font-semibold text-[var(--badge-red-text)] transition hover:bg-[var(--danger-soft-surface)]"><Trash2 size={12} />Revoke</button>}
+                              : !canManageTokens ? null : <button type="button" onClick={() => void revoke(token)} className="inline-flex items-center gap-1 rounded-control px-2.5 py-1 text-[11.5px] font-semibold text-[var(--badge-red-text)] transition hover:bg-[var(--danger-soft-surface)]"><Trash2 size={12} />Revoke</button>}
                           </td>
                         </tr>
                       ))}
@@ -290,7 +291,7 @@ export function IntegrationsView({ projects, canManageTokens, onProjectCreated, 
                   <div className="absolute right-3 top-3"><CopyButton value={snippet(kind, baseUrl)} /></div>
                 </div>
                 <p className="mt-2 text-[11.5px] leading-5 text-[var(--text-tertiary)]">
-                  <code className="font-mono">qualnexa-publish.sh</code> (served by this Qualnexa, also in <code className="font-mono">ci/</code>) reads branch, commit, build and pipeline URL from GitHub, GitLab or Jenkins variables, sends JUnit XML and Allure results, and never fails your pipeline because of failing tests. Set <code className="font-mono">QUALNEXA_ANALYZE=true</code> to start the AI triage of failed runs.
+                  <code className="font-mono">qualnexa-publish.sh</code> (served by this Qualnexa, also in <code className="font-mono">ci/</code>) reads branch, commit, build and pipeline URL from GitHub, GitLab or Jenkins variables, sends the results together with the HTML report of the framework when it finds it, and never fails your pipeline because of failing tests. If your report is in another folder, set <code className="font-mono">QUALNEXA_ARTIFACT</code> to it. Set <code className="font-mono">QUALNEXA_ANALYZE=true</code> to start the AI triage of failed runs.
                 </p>
               </section>
 

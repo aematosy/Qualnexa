@@ -79,6 +79,15 @@ import {
 } from "../../results/junit-xml-results-parser.js";
 
 import {
+  withKarateDetails,
+} from "../../results/karate-report.js";
+
+import {
+  inspectReportArchive,
+  type PublishedReport,
+} from "../../results/report-archive.js";
+
+import {
   parseAllureResults,
 } from "../../results/allure-results-parser.js";
 
@@ -180,6 +189,26 @@ const FRAMEWORK_NAMES: Record<string, string> = {
   playwright: "Playwright", pytest: "Pytest", karate: "Karate", serenity: "Serenity BDD", cucumber: "Cucumber",
   cypress: "Cypress", junit: "JUnit", testng: "TestNG", jest: "Jest", selenium: "Selenium", allure: "Allure",
 };
+
+const MAX_LOG_CHARS = 4_000;
+
+/**
+ * The published report keeps every request and response. The database only
+ * keeps those of the failed steps, cut to what is read at a glance.
+ */
+function withoutLongLogs(result: ExecutionResult): ExecutionResult {
+  const cut = (text: string | undefined) => text && text.length > MAX_LOG_CHARS ? `${text.slice(0, MAX_LOG_CHARS)}\n… (complete in the HTML report)` : text;
+  return {
+    ...result,
+    tests: result.tests.map((test) => test.steps ? {
+      ...test,
+      steps: test.steps.map((step) => ({
+        ...step,
+        logSegments: step.status === "FAILED" ? step.logSegments?.map((segment) => ({ ...segment, text: cut(segment.text), code: cut(segment.code) })) : undefined,
+      })),
+    } : test),
+  };
+}
 
 /** Where uploaded files of one execution are kept (inside its reports directory). */
 export function ingestDirectoryFor(executionId: string): string {
@@ -288,10 +317,15 @@ export class IngestionService {
 
     const unreadable = new Map<string, string>();
 
+    const reports = new Map<string, PublishedReport>();
+    for (const archive of archives) reports.set(archive, await inspectReportArchive(join(directory, archive)));
+
+    const junit = xmlFiles.length > 0
+      ? await parseJunitXmlResults([], undefined, [directory], (file, reason) => unreadable.set(file, reason))
+      : undefined;
+
     const parsed = merge([
-      xmlFiles.length > 0
-        ? await parseJunitXmlResults([], undefined, [directory], (file, reason) => unreadable.set(file, reason))
-        : undefined,
+      junit && withoutLongLogs(withKarateDetails(junit, [...reports.values()].flatMap((report) => report.karate))),
       await parseAllureResults(directory),
       parseCucumberJson(json.cucumber),
       parsePlaywrightJson(json.playwright),
@@ -328,7 +362,7 @@ export class IngestionService {
       const destination = artifactsDirectoryFor(executionId);
       await mkdir(destination, { recursive: true });
       await copyFile(join(directory, archive), join(destination, basename(archive)));
-      artifacts.push({ name: basename(archive), relativePath: basename(archive), sizeBytes: (await stat(join(destination, archive))).size });
+      artifacts.push({ name: basename(archive), relativePath: basename(archive), sizeBytes: (await stat(join(destination, archive))).size, hasReport: reports.get(archive)?.hasReport ?? false });
     }
 
     const now = new Date().toISOString();

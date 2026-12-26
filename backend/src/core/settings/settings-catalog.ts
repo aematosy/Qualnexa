@@ -29,7 +29,7 @@ export const SETTINGS: SettingDefinition[] = [
   { key: "QUALNEXA_AI_MODEL", section: "ai", type: "string", label: "Model", placeholder: "Load the models of the provider or type one", help: "Claude defaults to claude-opus-5-5. For Azure OpenAI, the deployment name." },
   { key: "QUALNEXA_AI_EFFORT", section: "ai", type: "enum", label: "Effort (Claude)", options: ["low", "medium", "high", "xhigh", "max"], provider: "anthropic" },
   { key: "QUALNEXA_AI_BASE_URL", section: "ai", type: "url", label: "Base URL", placeholder: "Default of the provider", help: "Replaces the default URL of the provider (proxies, other ports). Required for custom servers." },
-  { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "Without it, the credentials of `ant auth login` on the backend machine are used.", provider: "anthropic" },
+  { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "Without it, the Anthropic credentials of the server are used, when it has them.", provider: "anthropic" },
   { key: "OPENAI_API_KEY", section: "ai", type: "secret", label: "OpenAI API key", provider: "openai" },
   { key: "GEMINI_API_KEY", section: "ai", type: "secret", label: "Gemini API key", help: "From Google AI Studio.", provider: "gemini" },
   { key: "GITHUB_MODELS_TOKEN", section: "ai", type: "secret", label: "GitHub token", help: "Fine-grained personal access token with the “Models: read” permission.", provider: "github" },

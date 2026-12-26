@@ -286,6 +286,8 @@ export interface ExecutionArtifact {
   /** Separated by `/` on every operating system. */
   relativePath: string;
   sizeBytes: number;
+  /** For an archive: whether it holds an HTML report that can be opened. */
+  hasReport?: boolean | undefined;
 }
 
 export interface NativeReportReference {

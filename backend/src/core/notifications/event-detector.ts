@@ -94,7 +94,11 @@ export function detectEvents(job: ExecutionJob, history: StoredExecution[], now 
   }
 
   if (previous) {
-    const before = new Map((previous.result?.tests ?? []).map((test) => [testKeyOf(test), test.status]));
+    // The examples of an outline may share a key: a failed one is not hidden by the next.
+    const before = new Map<string, ExecutionTestResult["status"]>();
+    for (const test of previous.result?.tests ?? []) {
+      if (before.get(testKeyOf(test)) !== "FAILED") before.set(testKeyOf(test), test.status);
+    }
     const regressions = tests.filter((test) => test.status === "FAILED" && (before.get(testKeyOf(test)) === "PASSED" || before.get(testKeyOf(test)) === "FLAKY"));
     if (regressions.length > 0) detected.regression = { tests: regressions.map((test) => affected(job, test)), previousExecutionId: previous.id };
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronRight, Download, ExternalLink, FileText, History, Search, Sparkles, SquareTerminal } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, ExternalLink, FileChartColumn, FileText, History, Search, Sparkles, SquareTerminal } from "lucide-react";
 
-import type { ExecutionJob, ExecutionTestResult, ExecutionTrigger } from "../../types/execution-job";
+import type { ExecutionArtifact, ExecutionJob, ExecutionTestResult, ExecutionTrigger } from "../../types/execution-job";
 import type { TestHistoryTarget } from "../../types/comparison";
 import { displayTestName, formatPercent } from "../../lib/analytics-format";
 import { describeRun, formatBytes, formatDateTime, formatDuration } from "../../lib/execution-format";
@@ -127,7 +127,7 @@ function TestRow({ job, test, onOpenTestHistory }: { job: ExecutionJob; test: Ex
               {test.steps.map((step, index) => (
                 <li key={index} className="border-b border-[var(--hairline)] px-3 py-2 last:border-0">
                   <div className="flex items-start gap-3 text-[13px]">
-                    <span className="min-w-0 flex-1 break-words"><span className="font-semibold">{step.prefix ?? step.keyword ?? "*"}</span> {step.text}</span>
+                    <span className="min-w-0 flex-1 break-words"><span className="font-semibold">{[step.prefix, step.keyword].filter(Boolean).join(" ") || "*"}</span> {step.text}</span>
                     <span className="shrink-0 text-[12px] tabular-nums text-[var(--text-quaternary)]">{formatDuration(step.durationMs)}</span>
                     {step.status && <TestStatusPill status={step.status} />}
                   </div>
@@ -180,6 +180,15 @@ function Tests({ job, filter, onFilter, onOpenTestHistory }: { job: ExecutionJob
   );
 }
 
+/** Whether Qualnexa can open the file as a report (archives of earlier versions do not say it). */
+function isReport(artifact: ExecutionArtifact): boolean {
+  return /\.html?$/i.test(artifact.name) || (/\.zip$/i.test(artifact.name) && artifact.hasReport !== false);
+}
+
+function reportUrl(job: ExecutionJob, index: number): string {
+  return `/api/executions/jobs/${job.id}/artifacts/${index}/view`;
+}
+
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-1.5 text-[13px]"><dt className="text-[var(--text-quaternary)]">{label}</dt><dd className="min-w-0 break-words">{children}</dd></div>;
 }
@@ -214,6 +223,7 @@ export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpe
 
   const ci = job.ci;
   const pipeline = ci?.pipelineUrl && /^https?:\/\//.test(ci.pipelineUrl) ? ci.pipelineUrl : undefined;
+  const report = job.artifacts.findIndex(isReport);
   const failed = job.status === "FAILED" || job.status === "ERROR" || job.status === "TIMEOUT";
 
   return (
@@ -230,6 +240,7 @@ export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpe
           </div>
           <div className="flex flex-wrap gap-2">
             {pipeline && <a href={pipeline} target="_blank" rel="noopener noreferrer" className="qn-btn qn-btn-secondary"><ExternalLink size={14} />Open pipeline</a>}
+            {report >= 0 && <a href={reportUrl(job, report)} target="_blank" rel="noopener noreferrer" className={`qn-btn ${failed ? "qn-btn-secondary" : "qn-btn-primary"}`}><FileChartColumn size={15} />HTML report</a>}
             <button type="button" onClick={() => onOpenLog(job.id)} className="qn-btn qn-btn-secondary"><SquareTerminal size={15} />Log</button>
             {failed && <button type="button" onClick={() => onAnalyze(job.id)} className="qn-btn qn-btn-primary"><Sparkles size={14} />Analyze with AI</button>}
           </div>
@@ -259,11 +270,12 @@ export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpe
           </Section>
 
           <Section title="Files" flush description={job.artifacts.length > 0 ? "Produced by the framework" : undefined}>
-            {job.artifacts.length === 0 ? <p className="px-4 py-4 text-[13px] text-[var(--text-tertiary)]">{job.filesExpiredAt ? `The files of this run were deleted for their age on ${formatDateTime(job.filesExpiredAt)}.` : "This run left no reports or evidence."}</p> : (
+            {job.artifacts.length === 0 ? <p className="px-4 py-4 text-[13px] text-[var(--text-tertiary)]">{job.filesExpiredAt ? `The files of this run were deleted for their age on ${formatDateTime(job.filesExpiredAt)}.` : ci ? "The pipeline sent no HTML report with these results. The publish step of Integrations sends it when it finds one." : "This run left no reports or evidence."}</p> : (
               <ul className="max-h-[420px] overflow-y-auto">
                 {job.artifacts.map((artifact, index) => (
-                  <li key={artifact.relativePath} className="border-b border-[var(--hairline)] last:border-0">
-                    <a href={`/api/executions/jobs/${job.id}/artifacts/${index}/download`} title={artifact.relativePath} className="group flex items-center gap-2.5 px-4 py-2.5 text-[13px] transition-colors hover:bg-[var(--fill-quinary)]">
+                  <li key={artifact.relativePath} className="flex items-center border-b border-[var(--hairline)] last:border-0">
+                    {isReport(artifact) && <a href={reportUrl(job, index)} target="_blank" rel="noopener noreferrer" className="qn-btn qn-btn-secondary qn-btn-sm ml-4">Open</a>}
+                    <a href={`/api/executions/jobs/${job.id}/artifacts/${index}/download`} title={`Download ${artifact.relativePath}`} className="group flex min-w-0 flex-1 items-center gap-2.5 px-4 py-2.5 text-[13px] transition-colors hover:bg-[var(--fill-quinary)]">
                       <FileText size={15} className="shrink-0 text-[var(--text-quaternary)]" />
                       <span className="min-w-0 flex-1 truncate">{artifact.name}</span>
                       <span className="text-[12px] text-[var(--text-quaternary)]">{formatBytes(artifact.sizeBytes)}</span>

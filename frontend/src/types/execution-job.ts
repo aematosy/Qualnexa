@@ -69,6 +69,8 @@ export interface ExecutionArtifact {
   name: string;
   relativePath: string;
   sizeBytes: number;
+  /** For an archive: whether it holds an HTML report that can be opened. */
+  hasReport?: boolean;
 }
 
 /** Canonical status of an execution. */

@@ -16,7 +16,6 @@ import {
 import type {
   ExecutionFailure,
   ExecutionResult,
-  ExecutionStepResult,
   ExecutionTestResult,
 } from "../core/execution/model.js";
 
@@ -29,7 +28,9 @@ import {
 
 import {
   karateFeatureReportDirectories,
-} from "./native-report-parser.js";
+  readKarateFeatures,
+  withKarateDetails,
+} from "./karate-report.js";
 
 const REPORT_DIRECTORY_NAMES =
   new Set([
@@ -408,15 +409,6 @@ export async function parseJunitXmlResults(
   onUnreadable?: (file: string, reason: string) => void,
 ): Promise<ExecutionResult | undefined> {
 
-  // Karate writes its JSON reports under the project (first root).
-  const nativeKarateSteps =
-    roots[0]
-      ? await loadKarateScenarioSteps(
-          roots[0],
-          baseline,
-        )
-      : new Map();
-
   const directories =
     await reportDirectories(roots, explicitDirectories);
 
@@ -615,11 +607,6 @@ export async function parseJunitXmlResults(
               testcase["@_classname"],
             ) ?? suiteName;
 
-          const normalizedSteps =
-            nativeKarateSteps.get(
-              `${suiteValue}::${testName}`,
-            );
-
           tests.push({
             id: testId,
             name: testName,
@@ -632,12 +619,9 @@ export async function parseJunitXmlResults(
               ? 1
               : 0,
             failureType: failureMessage,
-            tags:
-              normalizedSteps?.tags ?? [],
+            tags: [],
             failureMessage,
             stacktrace,
-            steps:
-              normalizedSteps?.steps,
           });
 
           if (failure) {
@@ -680,7 +664,7 @@ export async function parseJunitXmlResults(
       total - failed - skipped,
     );
 
-  return {
+  const result: ExecutionResult = {
     total,
     passed,
     failed,
@@ -695,81 +679,9 @@ export async function parseJunitXmlResults(
     tests,
     failures,
   };
-}
 
-async function loadKarateScenarioSteps(
-  workspaceRoot: string,
-  baseline: FileSnapshot | undefined,
-): Promise<Map<string, { tags: string[]; steps: ExecutionStepResult[] }>> {
-
-  const result = new Map<string, { tags: string[]; steps: ExecutionStepResult[] }>();
-  for (const directory of karateFeatureReportDirectories(workspaceRoot)) {
-    let files: string[];
-
-    try {
-      files = await readdir(directory);
-    } catch {
-      continue;
-    }
-
-    for (const file of files) {
-      if (
-        !file.endsWith(".html") ||
-        !(await changedSince(baseline, join(directory, file)))
-      ) {
-        continue;
-      }
-
-      try {
-        const html = await readFile(join(directory, file), "utf8");
-        const marker = '<script id="karate-data" type="application/json">';
-        const start = html.indexOf(marker);
-        const end = html.indexOf("</script>", start);
-
-        if (start < 0 || end < 0) {
-          continue;
-        }
-
-        const parsed = JSON.parse(html.slice(start + marker.length, end).trim()) as {
-          name?: string;
-          scenarios?: Array<{
-            name: string;
-            tags?: string[];
-            steps?: Array<{
-              prefix?: string;
-              keyword?: string;
-              text?: string;
-              status?: string;
-              durationMillis?: number;
-              logSegments?: Array<{ text?: string; lang?: string; code?: string }>;
-            }>;
-          }>;
-        };
-
-        for (const scenario of parsed.scenarios ?? []) {
-          result.set(`${parsed.name ?? "Karate"}::${scenario.name}`, {
-            tags: scenario.tags ?? [],
-            steps: (scenario.steps ?? []).map((step) => ({
-              prefix: step.prefix,
-              keyword: step.keyword,
-              text: step.text,
-              status: step.status?.toUpperCase() === "PASSED"
-                ? "PASSED"
-                : step.status?.toUpperCase() === "FAILED"
-                  ? "FAILED"
-                  : step.status?.toUpperCase() === "SKIPPED"
-                    ? "SKIPPED"
-                    : undefined,
-              durationMs: step.durationMillis,
-              logSegments: step.logSegments,
-            })),
-          });
-        }
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  return result;
+  // Karate writes its own report under the project (first root).
+  return roots[0]
+    ? withKarateDetails(result, await readKarateFeatures(roots[0], baseline))
+    : result;
 }

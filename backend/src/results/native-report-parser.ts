@@ -12,6 +12,10 @@ import {
   type FileSnapshot,
 } from "./file-snapshot.js";
 
+import {
+  karateFeatureReportDirectories,
+} from "./karate-report.js";
+
 export interface NativeReportStep {
   prefix?: string;
   keyword?: string;
@@ -39,14 +43,6 @@ export interface NativeReportData {
   relativePath?: string | undefined;
   reportPath: string;
   scenarios: NativeReportScenario[];
-}
-
-/** Where Karate writes one HTML page per feature, with Maven and Gradle. */
-export function karateFeatureReportDirectories(
-  workspaceRoot: string,
-): string[] {
-  return ["target", "build"].map((output) =>
-    join(workspaceRoot, output, "karate-reports", "feature-html"));
 }
 
 /** The native report of the execution; files unchanged since `baseline` are not its own. */

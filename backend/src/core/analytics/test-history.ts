@@ -121,7 +121,9 @@ export function buildTestHistory(executions: StoredExecution[], testKey: string)
 
   for (const { job, createdAt } of executions) {
     if (!FINISHED.has(job.status)) continue;
-    const match = job.result?.tests.find((candidate) => matchesTestKey(candidate, testKey));
+    // The examples of an outline share one catalog test: one that failed is what matters.
+    const matches = job.result?.tests.filter((candidate) => matchesTestKey(candidate, testKey)) ?? [];
+    const match = matches.find((candidate) => candidate.status === "FAILED") ?? matches.find((candidate) => candidate.status !== "SKIPPED") ?? matches[0];
     if (!match) continue;
 
     test ??= { name: match.name, suite: match.suite, catalogTestId: match.catalogTestId };

@@ -26,6 +26,7 @@ import type {
   Verdict,
 } from "../../types/comparison";
 
+import { displayTestName } from "../../lib/analytics-format";
 import {
   dimensionLabel,
 } from "../../lib/test-key";
@@ -320,7 +321,7 @@ export function CompareView({ projects, onOpenReport, onOpenTestHistory }: { pro
                       <tr key={`${test.projectId}|${test.testKey}`} onClick={() => onOpenTestHistory({ projectId: test.projectId, testKey: test.testKey, name: test.name })} className="cursor-pointer align-top transition hover:bg-[var(--fill-quinary)]">
                         <td className="px-5 py-2.5"><span className={`inline-flex items-center gap-1.5 rounded-chip border px-2 py-0.5 text-[11px] font-semibold ${VERDICTS[test.verdict].tone}`}><span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[test.verdict].dot }} />{VERDICTS[test.verdict].label}</span></td>
                         <td className="px-3 py-2.5">
-                          <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{test.name}</span>
+                          <span className="block truncate text-[12.5px] font-semibold" title={test.name}>{displayTestName(test.name)}</span>
                           <span className="block truncate text-[11px] text-[var(--text-tertiary)]">{projectId ? "" : `${test.projectName} · `}{test.suite}</span>
                         </td>
                         <td className="px-3 py-2.5"><SideCell side={test.a} /></td>

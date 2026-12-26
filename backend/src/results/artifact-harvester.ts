@@ -327,6 +327,8 @@ async function bundleReportsAsZip(
 
       sizeBytes:
         stats.size,
+
+      hasReport: true,
     };
   } catch {
     // Best-effort bundling; individual report files remain downloadable.

@@ -87,7 +87,7 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
       ready: hasCredential,
       detail: hasCredential
         ? (apiKey ? "Using the Anthropic API key." : "Using the Anthropic credentials of this machine.")
-        : "No Anthropic credentials: add the API key in Settings → AI, or run `ant auth login` on the backend machine.",
+        : "No Anthropic credentials: add the API key in Settings → AI.",
     };
   }
 

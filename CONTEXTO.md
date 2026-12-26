@@ -51,7 +51,7 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 | Dominio | `backend/src/core/{project,inspection,execution}` | `ExecutionPlanner`, `ExecutionService`, `execution-outcome.ts` (clasificación de estados). |
 | Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Playwright, Pytest. Ejecución: Maven, Gradle, Custom Command. |
 | Proceso | `backend/src/infrastructure/process/node-process-executor.ts` | `spawn` sin shell, grupo de procesos, timeout y kill de árbol. |
-| Resultados | `backend/src/results/` | Solo JUnit XML (surefire/failsafe/Gradle). Artifacts → almacén de archivos. |
+| Resultados | `backend/src/results/` | JUnit XML, detalle de Karate y reportes en ZIP (`report-archive.ts`; se abren con `api/report-routes.ts`). JUnit (surefire/failsafe/Gradle). Artifacts → almacén de archivos. |
 | Entorno | `backend/src/environment/` | Doctor, discovery y selección de JDK. |
 | Persistencia | `backend/src/infrastructure/persistence/database.ts` (PostgreSQL) | Todo en PostgreSQL: el servidor de `DATABASE_URL` o, sin ella, uno embebido (PGlite) en `<QUALNEXA_DATA_DIR>/postgres`, de un solo proceso. Solo los planes de ejecución siguen en memoria. |
 | Archivos | `backend/src/infrastructure/storage/`, `backend/src/core/storage/` | Carpeta de datos o S3/R2 (`QUALNEXA_S3_*`). Con S3, `<datos>/artifacts` es la sala de espera de lo no subido. Logs terminados en `logs/<id>.jsonl.gz`. Repaso cada 10 min (`storage-keeper.ts`). |
@@ -234,6 +234,14 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 | 2026-12-25 | Modo nube con interruptor propio (`QUALNEXA_HOSTED`, no `NODE_ENV`) y lista de rutas permitidas, no prohibidas. Render sin Docker: se prueba lo mismo que se despliega. Direcciones configurables solo públicas, comprobadas al conectar. IP del visitante solo de la cabecera que se configure. Las guardas deciden por la ruta que va a responder (`request.routeOptions.url`), nunca por el texto de la dirección. |
 
 ## 9. Bitácora (versionada)
+
+### 1.19.0 — 2026-12-26
+- **Los reportes HTML se abren en Qualnexa** (botón "HTML report"), aislados de la sesión (`sandbox`) y con un pase firmado de 8 h. El script de publicación busca y envía el reporte solo: los pipelines existentes no cambian. Change archivado `2026-12-26-open-ci-reports`.
+- Karate 2 escribe tiempo 0 en su JUnit: el tiempo, las etiquetas y los pasos salen de su reporte (`results/karate-report.ts`).
+- El histórico de un test ya no se corta al cambiar de línea; los ejemplos de un outline se distinguen y uno que falla no queda tapado por otro que pasa.
+- Corregido en el repaso: revocar tokens respondía 400; los proyectos sin código mostraban "0 tests" y una pestaña vacía; "Custom command" en ejecuciones de CI; los pasos de Karate perdían su palabra clave; textos de IA que pedían comandos en el servidor.
+- Verificado en Chrome contra una copia en modo nube (PostgreSQL y S3) y otra local con una ejecución real de Karate: escritorio, móvil, claro y oscuro.
+- Primer proyecto real conectado: `aematosy/karate_v2_demo` publica desde GitHub Actions. Sus ejecuciones anteriores a esta versión no tienen reporte.
 
 ### 1.18.0 — 2026-12-26
 - **Landing rehecha** (el usuario la veía estática y pequeña): portada oscura animada, cinta de frameworks, una ilustración animada por sección y tamaños fluidos de 320 a 2560 px. Solo CSS, sin dependencias. Change archivado `2026-12-26-landing-motion`.

@@ -5,6 +5,7 @@ import type { ProjectManifest } from "../types/api-project";
 import type { ExecutionJobStatus, ExecutionSummary } from "../types/execution-job";
 import { describeRun, formatDateTime, formatDuration } from "../lib/execution-format";
 import { fetchExecutions, isActive } from "../lib/executions-api";
+import { HOSTED } from "../lib/platform";
 import { CiOriginBadge } from "./CiOriginBadge";
 import { JobStatusPill, jobStatusLabel } from "./JobStatusPill";
 import { Alert, EmptyState, RowsSkeleton } from "./ui";
@@ -173,7 +174,7 @@ export function ExecutionList({ project, projects = [], refreshKey, onOpen }: Pr
 
       {loading && items.length === 0 ? <RowsSkeleton rows={8} /> : shown.length === 0 ? (
         !error && <EmptyState icon={<History size={24} />} title={filtered || search ? "No execution matches" : "No executions yet"} action={filtered || search ? <button type="button" onClick={clear} className="qn-btn qn-btn-secondary">Clear filters</button> : undefined}>
-          {filtered || search ? undefined : "Run the tests or publish results from CI and they stay here."}
+          {filtered || search ? undefined : HOSTED || project?.source.type === "CI" ? <>The runs arrive from your pipelines. <a href="#/integrations" className="font-medium text-[var(--accent-strong)]">Open Integrations</a> for the token and the steps.</> : "Run the tests or publish results from CI and they stay here."}
         </EmptyState>
       ) : (
         <div className={`overflow-x-auto transition-opacity duration-150 ${loading ? "opacity-60" : ""}`}>
@@ -184,7 +185,7 @@ export function ExecutionList({ project, projects = [], refreshKey, onOpen }: Pr
                 const ran = item.ci ? <CiOriginBadge ci={item.ci} compact /> : <span className="block max-w-[340px] truncate" title={describeRun(item)}>{describeRun(item)}</span>;
                 return (
                   <tr key={item.id} data-href onClick={() => onOpen(item)} title={item.error}>
-                    <td><button type="button" className="block text-left font-medium">{project ? ran : item.projectName}</button><span className="text-[12px] text-[var(--text-quaternary)]">{item.frameworks.join(", ") || "Custom command"}</span></td>
+                    <td><button type="button" className="block text-left font-medium">{project ? ran : item.projectName}</button><span className="text-[12px] text-[var(--text-quaternary)]">{item.frameworks.join(", ") || (item.trigger === "CI" ? "Framework not reported" : "Custom command")}</span></td>
                     {!project && <td className="text-[var(--text-secondary)]">{ran}</td>}
                     <td><JobStatusPill status={item.status} /></td>
                     <td className={item.environment ? "" : "text-[var(--text-quaternary)]"}>{item.environment ?? "Default"}</td>

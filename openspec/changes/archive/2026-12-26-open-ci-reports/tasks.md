@@ -1,0 +1,6 @@
+- [x] 1.1 Script: buscar, comprimir y enviar el reporte
+- [x] 1.2 Tiempo, etiquetas y pasos desde el reporte de Karate
+- [x] 1.3 Abrir reportes aislados con pase firmado
+- [x] 1.4 Identidad de tests sin número de línea
+- [x] 1.5 Botón HTML report y correcciones de pantallas
+- [x] 1.6 Pruebas automáticas y recorrido E2E en modo nube y local

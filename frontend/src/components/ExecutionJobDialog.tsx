@@ -294,7 +294,7 @@ export function ExecutionJobDialog({
   return (
     <Dialog
       title={job?.projectName ?? "Execution"}
-      description={job ? [describeRun(job), job.frameworks.join(", ") || "Custom command", job.environment].filter(Boolean).join(" · ") : undefined}
+      description={job ? [describeRun(job), job.frameworks.join(", ") || (job.trigger === "CI" ? undefined : "Custom command"), job.environment].filter(Boolean).join(" · ") : undefined}
       onClose={onClose}
       width="max-w-4xl"
       footer={(

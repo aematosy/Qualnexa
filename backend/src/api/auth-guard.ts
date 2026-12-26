@@ -33,12 +33,13 @@ declare module "fastify" {
 export const SESSION_COOKIE = "qnx_session";
 
 /**
- * Request URL as written to logs: invitation tokens in the path and the
+ * Request URL as written to logs: invitation tokens, report passes and the
  * query of OAuth callbacks (code, state) are one-time secrets.
  */
 export function redactUrl(url: string): string {
   return url
     .replace(/^(\/api\/auth\/invitations\/)[^/?]+/, "$1[redacted]")
+    .replace(/^(\/api\/reports\/[^/?]+\/)[^/?]+/, "$1[redacted]")
     .replace(/^(\/api\/auth\/oauth\/[^/?]+\/callback)\?.*$/, "$1?[redacted]");
 }
 
@@ -48,6 +49,7 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 function isPublic(method: string, path: string, config: AccountConfig): boolean {
   if (path.startsWith("/api/auth/")) return !(path === "/api/auth/dev-mailbox" && config.production);
   if (method === "POST" && path === "/api/ingest/v1/executions") return true; // ingest token
+  if ((method === "GET" || method === "HEAD") && path === "/api/reports/:id/:pass/*") return true; // signed pass
   if (method === "GET" && (path === "/api/ingest/qualnexa-publish.sh" || path === "/api/platform/status")) return true;
   return false;
 }
