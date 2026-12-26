@@ -52,7 +52,7 @@ function write(project, files) {
 }
 const KARATE = {
   "src/test/java/demo/DemoTest.java": "package demo;\nimport com.intuit.karate.junit5.Karate;\nclass DemoTest { @Karate.Test Karate all() { return Karate.run().relativeTo(getClass()); } }\n",
-  "src/test/java/demo/sums.feature": "Feature: sums\n\n  @smoke\n  Scenario: adds\n    * def a = 1 + 1\n    * match a == 2\n    * print 'JAVA', java.lang.System.getProperty('java.version')\n",
+  "src/test/java/demo/sums.feature": "Feature: sums\n\n  @smoke\n  Scenario: adds\n    * def a = 1 + 1\n    * match a == 2\n    * print 'JAVA', java.lang.System.getProperty('java.version')\n\n  Scenario: subtracts\n    * match 3 - 1 == 2\n",
 };
 mkdirSync(base, { recursive: true });
 for (const name of ["pytest-demo", "playwright-demo"]) {
@@ -79,7 +79,9 @@ const root = process.env.SystemRoot ?? "";
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => KEPT.some((kept) => kept.toLowerCase() === name.toLowerCase()))),
   PATH: windows ? [join(root, "System32"), root, join(root, "System32", "Wbem"), join(root, "System32", "WindowsPowerShell", "v1.0")].join(";") : "/usr/bin:/bin",
-  QUALNEXA_TOOLS_DIR: join(base, "tools"), QUALNEXA_DATA_DIR: join(base, "data"), QUALNEXA_RUNNER_DIR: join(base, "runner"),
+  
+  // Gradle does not find its own test launcher under a folder with an accent on Windows.
+  QUALNEXA_TOOLS_DIR: join(windows ? dirname(base) : base, "tools"), QUALNEXA_DATA_DIR: join(base, "data"), QUALNEXA_RUNNER_DIR: join(base, "runner"),
 };
 for (const tool of ["java", "mvn", "gradle", "node", "npm", "pytest"]) {
   check(`${tool} is not in the PATH`, spawnSync(windows ? "where.exe" : "which", [tool], { env }).status !== 0);
@@ -163,8 +165,8 @@ try {
   const expected = {
     "pytest-demo": PYTEST,
     "playwright-demo": { status: "FAILED", passed: 4, total: 5 },
-    "karate-maven": { status: "PASSED", passed: 1, total: 1, log: /JAVA 17\./ },
-    "karate-gradle": { status: "PASSED", passed: 1, total: 1, log: /JAVA 21\./ },
+    "karate-maven": { status: "PASSED", passed: 2, total: 2, log: /JAVA 17\./ },
+    "karate-gradle": { status: "PASSED", passed: 2, total: 2, log: /JAVA 21\./ },
   };
   const projects = {};
   for (const name of Object.keys(expected)) {
