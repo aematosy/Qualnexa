@@ -8,4 +8,4 @@
 
 - [x] 2.1 macOS Apple: Pytest, Playwright, Karate (Maven y Gradle) y Serenity
 - [x] 2.2 macOS Intel, con Rosetta: los mismos
-- [ ] 2.3 macOS Intel, Windows y Linux en equipos propios (GitHub Actions)
+- [x] 2.3 macOS Apple e Intel, Windows y Linux en equipos propios (GitHub Actions)

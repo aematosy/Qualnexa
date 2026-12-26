@@ -245,9 +245,9 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 ## 9. Bitácora (versionada)
 
 ### 1.25.0 — 2026-12-26
-- **Motor empaquetado con el Node.js oficial** (`agent/`, 26.15.1): base del futuro Qualnexa Agent (Tauri 2 + este motor). Paquetes para macOS arm64 y x64, Windows x64 y Linux x64, de 45 a 57 MB. Mismo código que `npm run runner -- start`; sin cambios en ejecuciones, API ni página. Change en curso `package-engine`.
+- **Motor empaquetado con el Node.js oficial** (`agent/`, 26.15.1): base del futuro Qualnexa Agent (Tauri 2 + este motor). Paquetes para macOS arm64 y x64, Windows x64 y Linux x64, de 45 a 57 MB. Mismo código que `npm run runner -- start`; sin cambios en ejecuciones, API ni página. Change archivado `2026-12-26-package-engine`.
 - El paquete confía en los certificados del sistema: en redes de empresa, el Node.js de nodejs.org no podía descargar Gradle y el de Homebrew sí.
-- **Probado** en macOS arm64, y en x64 con Rosetta: Pytest, Playwright, Karate (Maven y Gradle) y Serenity, iguales que con el ejecutor actual. **Windows y Linux: generados, sin probar** hasta que corra `.github/workflows/engine.yml`.
+- **Probado en equipos reales sin Node.js en el PATH** (`.github/workflows/engine.yml`): Pytest, Playwright, selección, cancelación y contenido en macOS arm64 e Intel, Windows x64 y Linux x64; Karate (Maven y Gradle) en todos menos macOS Intel, que solo lo pasó con Rosetta; Serenity en macOS arm64 y Linux. Mismo resultado que con el ejecutor actual.
 - **Base embebida del ejecutor:** `ExecutionService` escribe estado y logs en PostgreSQL y el ejecutor usa uno embebido (PGlite) en `<QUALNEXA_RUNNER_DIR>/data/postgres`. Es de paso: lo entregado se borra y la fuente de verdad es la nube. Medido: vacía tras una ejecución normal; si el motor muere a mitad, la fila, sus logs y el XML quedan sin borrar. Pendiente de decidir: usarla solo en memoria.
 - Decisiones: sin firmas de pago, SEA, pg-boss ni Grafana. SEA no admite macOS x64.
 
