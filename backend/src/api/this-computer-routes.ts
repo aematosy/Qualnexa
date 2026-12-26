@@ -62,6 +62,8 @@ else {
   // Not under a double click that was meant for another page.
   setTimeout(() => { $("allow").disabled = false; }, 800);
 }
+// The same tab, asked again.
+addEventListener("hashchange", () => location.reload());
 $("deny").onclick = () => { $("ask").hidden = true; say("Nothing was connected. You can close this tab."); };
 $("allow").onclick = async () => {
   $("allow").disabled = $("deny").disabled = true;

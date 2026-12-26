@@ -69,8 +69,8 @@ Hay dos formas, y puedes usar las dos. **En tu equipo**: tiene que estar encendi
 
 Los tests corren con lo que ya tienes instalado. Lo que falte (Java 17 o 21, Maven, Python, Pytest…) lo prepara Qualnexa sin instalarlo en tu equipo.
 
-1. En la página: **Projects → Add project → Connect this computer**, y copia el comando.
-2. En tu equipo, abre una terminal en la carpeta de Qualnexa y pega el comando. Solo se hace una vez: después arranca al iniciar sesión.
+1. En tu equipo, abre Qualnexa como siempre: `npm run dev` en su carpeta.
+2. En la página publicada: **Projects → Add project → Connect this computer**. Se abre una pestaña de tu equipo: pulsa **Allow**. Solo se hace una vez. Después ya no hace falta abrir Qualnexa en tu equipo: el ejecutor arranca al iniciar sesión.
 3. En la misma ventana de la página, pulsa **Choose a folder**: se abre el Finder o el Explorador de Windows. Elige la carpeta de un proyecto, o la que los contiene a todos, y después pulsa **Run**.
 
 | Para | Comando, en la carpeta de Qualnexa |
@@ -85,7 +85,8 @@ Los tests corren con lo que ya tienes instalado. Lo que falte (Java 17 o 21, Mav
 - El equipo solo ejecuta tests de los proyectos añadidos. De los demás proyectos de la carpeta envía el nombre, el framework y su ruta dentro de ella. No envía su código. La salida de cada ejecución sí se ve en Qualnexa, con las rutas que escriba tu herramienta.
 - La primera ejecución de un proyecto puede tardar unos minutos mientras se descarga lo que falta. Las siguientes no.
 - Lo descargado está en la carpeta `.qualnexa/tools` de tu usuario. Puedes borrarla para recuperar espacio: se vuelve a crear cuando hace falta.
-- Si mueves la carpeta de Qualnexa o actualizas Java, vuelve a conectar el equipo con un código nuevo.
+- La pestaña busca Qualnexa en el puerto 8080. Si usas otro, conecta el equipo con el comando que ofrece la misma ventana.
+- Si mueves la carpeta de Qualnexa o actualizas Java, vuelve a conectar el equipo.
 - En macOS, si la carpeta está en Escritorio, Documentos o Descargas, el sistema puede impedir que se lea en segundo plano: usa otra.
 
 ## Qué esperar del plan gratuito

@@ -246,7 +246,8 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ### 1.24.0 — 2026-12-26
 - **Elegir la carpeta en el explorador de archivos** desde la página publicada: la página lo pide, el equipo conectado abre su ventana (`runner/folder-picker.ts`: `osascript`, `IFileOpenDialog` o `zenity`/`kdialog`) y añade el proyecto. La conexión se hace dentro de Add project y no pide carpeta. Change archivado `2026-12-26-choose-folder-window`.
-- La primera conexión sigue necesitando pegar un comando: una página web no puede ejecutar programas en un equipo por sí sola.
+- **Conectar el equipo con un clic:** **Connect this computer** abre `/connect-computer` en la Qualnexa local (puerto 8080), y **Allow** deja instalado el ejecutor (`runner/setup.ts`, `api/this-computer-routes.ts`). Esa ventana no existe en la publicada. El comando queda como alternativa. Change archivado `2026-12-26-allow-this-computer`.
+- El equipo necesita tener Qualnexa abierta esa primera vez: una página web no puede ejecutar programas en un equipo por sí sola.
 - GitHub Actions prueba con Node 26, el de `render.yaml`. Con Node 24.24, `backup.test.ts` cerró Node dos veces por un error interno de V8 (`jit_page`), una en Linux y otra en Windows.
 
 ### 1.23.1 — 2026-12-26
