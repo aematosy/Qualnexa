@@ -244,6 +244,14 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.26.0 — 2026-12-26 (rama `feat/qualnexa-agent-tauri`, sin publicar)
+- **Primera vertical de Qualnexa Agent** (`agent/app/`, Tauri 2): abre, lanza el motor, comprueba la versión del protocolo, deja elegir una carpeta con la ventana del sistema y muestra framework, runtime, build tool y tests encontrados. Tauri no descubre ni ejecuta nada. Change archivado `2026-12-26-agent-window`.
+- **Motor 0.2.0:** modo `ipc`, JSON por líneas en stdin/stdout con `protocolVersion` 1 (`agent/IPC.md`, `runner/ipc.ts`). El log va por stderr. Sin puertos.
+- **Una sola carpeta autorizada**, guardada con su ruta real. Tauri y el motor la comprueban por separado; un enlace que lleve fuera hace que se rechace la carpeta. No se admite el disco entero ni la carpeta personal.
+- **El motor nunca queda vivo:** termina cuando se cierra su entrada, también si se mata el Agent. Si muere él, la ventana lo dice y ofrece Retry.
+- Probado a mano en macOS arm64 con un proyecto real (Playwright, 86 tests en 27 specs). CI: `.github/workflows/agent-app.yml`.
+- Falta: Allow, estado en la nube, ejecutar desde la app, bandeja, instaladores, actualizaciones.
+
 ### 1.25.0 — 2026-12-26
 - **Motor empaquetado con el Node.js oficial** (`agent/`, 26.15.1): base del futuro Qualnexa Agent (Tauri 2 + este motor). Paquetes para macOS arm64 y x64, Windows x64 y Linux x64, de 45 a 57 MB. Mismo código que `npm run runner -- start`; sin cambios en ejecuciones, API ni página. Change archivado `2026-12-26-package-engine`.
 - El paquete confía en los certificados del sistema: en redes de empresa, el Node.js de nodejs.org no podía descargar Gradle y el de Homebrew sí.

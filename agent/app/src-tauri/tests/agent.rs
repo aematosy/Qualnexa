@@ -271,7 +271,7 @@ fn only_a_real_folder_of_a_project_is_authorised() {
     // Something inside that leads out is not followed.
     let outside = base.join("outside");
     fs::create_dir(&outside).unwrap();
-    link(&outside, &path.join("tests/more"));
+    link(&outside, &path.join("tests").join("more"));
     assert!(refused(path).contains("leads outside"));
     assert!(test.is_ready(), "the engine goes on");
     test.agent.end();
