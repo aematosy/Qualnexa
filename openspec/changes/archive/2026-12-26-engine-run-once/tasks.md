@@ -8,4 +8,4 @@
 ## 2. Validación
 
 - [x] 2.1 Pruebas del backend y del paquete en macOS arm64
-- [ ] 2.2 GitHub Actions en los cuatro sistemas
+- [x] 2.2 GitHub Actions en los cuatro sistemas
