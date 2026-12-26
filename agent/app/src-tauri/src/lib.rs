@@ -17,6 +17,8 @@ type Shared<'a> = tauri::State<'a, Arc<Agent>>;
 
 #[tauri::command]
 fn get_state(agent: Shared) -> State {
+    // The page was loaded, and it can speak to the app.
+    eprintln!("Window ready.");
     agent.state()
 }
 

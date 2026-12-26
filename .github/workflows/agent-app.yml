@@ -1,0 +1,62 @@
+# The Agent of the desktop: a window (Tauri) around the engine. On each system it
+# is built, tested with the engine of that system, opened, closed and killed.
+# Nothing is signed, packaged for installing, or released.
+name: Agent app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/**"]
+    paths: ["agent/**", "backend/src/**", "backend/package-lock.json", "examples/**", ".github/workflows/agent-app.yml", "!**/*.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, os: macos-15 }
+          - { platform: darwin-x64, os: macos-15-intel }
+          - { platform: win32-x64, os: windows-latest }
+          - { platform: linux-x64, os: ubuntu-22.04 } # the oldest: what it builds also opens on newer ones
+    defaults:
+      run:
+        shell: bash
+        working-directory: agent/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # only to build and to test
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            agent/app/src-tauri/target
+          key: agent-app-${{ matrix.platform }}-${{ hashFiles('agent/app/src-tauri/Cargo.lock') }}
+      - run: npm ci --no-audit --no-fund --prefix ../../backend && npm ci --no-audit --no-fund
+      - run: node ../scripts/build-engine.mjs ${{ matrix.platform }}
+      - run: npm run prepare-engine -- ${{ matrix.platform }}
+      - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - run: npm run build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
+      - name: Open it, close it and kill it
+        run: |
+          case "${{ runner.os }}" in
+            macOS) node test/app_e2e.mjs "src-tauri/target/release/bundle/macos/Qualnexa Agent.app/Contents/MacOS/qualnexa-agent" ;;
+            Windows) node test/app_e2e.mjs src-tauri/target/release/qualnexa-agent.exe ;;
+            Linux) xvfb-run -a node test/app_e2e.mjs src-tauri/target/release/qualnexa-agent ;;
+          esac

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["feat/**"]
-    paths: ["agent/**", "backend/**", "e2e/demo-projects.mjs", "examples/**", ".github/workflows/engine.yml"]
+    paths: ["agent/**", "!agent/app/**", "backend/**", "e2e/demo-projects.mjs", "examples/**", ".github/workflows/engine.yml"]
 
 permissions:
   contents: read

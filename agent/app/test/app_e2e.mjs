@@ -1,7 +1,7 @@
 /**
  * Opens the built app as a person would, without touching its window: it starts
  * the engine inside it, and leaves no process when it ends, also when it is
- * killed. What the window shows is checked by hand (agent/README.md).
+ * killed. The page has to load and speak to the app. What the window shows is checked by hand (agent/README.md).
  *
  *   node test/app_e2e.mjs <program>
  */
@@ -39,11 +39,14 @@ try {
     ["closed", () => windows ? execFileSync("taskkill", ["/PID", String(app.pid)]) : process.platform === "darwin" ? execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}).terminate`]) : app.kill("SIGTERM")],
     ["killed", () => app.kill("SIGKILL")],
   ]) {
-    app = spawn(program, [], { env, stdio: "inherit" });
+    app = spawn(program, [], { env, stdio: ["ignore", "inherit", "pipe"] });
+    let said = "";
+    app.stderr.on("data", (text) => { said += text; });
     const ended = new Promise((done) => app.once("exit", (code, signal) => done(code ?? signal)));
     const engine = await until("the engine did not start", () => engineOf(app.pid));
-    // Its window is up and the engine was greeted.
-    await sleep(5_000);
+    // One that stays blank never says it.
+    await until(`the page of the window was not loaded: ${said}`, () => said.includes("Window ready."));
+    await sleep(2_000);
     assert.equal(app.exitCode, null, "the app ended by itself");
     assert.ok(alive(engine.id), "the engine ended by itself");
     end();
