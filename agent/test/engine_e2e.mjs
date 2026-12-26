@@ -183,6 +183,35 @@ async function waitFor(condition, seconds) {
   return false;
 }
 
+/** Commands of this check that are still running, whoever started them. */
+function stillRunning() {
+  const { stdout } = windows
+    ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { $_.CommandLine }"], { encoding: "utf8" })
+    : spawnSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" });
+  return stdout.split("\n").filter((line) => line.includes(basename(dirname(base))));
+}
+/** The same with Gradle, which runs the tests in processes that are not of its command. */
+async function crashWithGradle() {
+  const data = join(base, "data-packaged");
+  const path = join(base, "work", "slow-gradle");
+  createProject("karate-gradle", path);
+  const feature = join(path, "src", "test", "java", "demo", "sums.feature");
+  writeFileSync(feature, `${readFileSync(feature, "utf8")}\n  Scenario: lasts\n    * java.lang.Thread.sleep(120000)\n`);
+  const cloud = await qualnexa(() => [{ title: "killed", executionId: "killed-gradle", projectId: "slow-gradle", selection: { type: "ALL" } }]);
+  writeFileSync(join(data, "config.json"), JSON.stringify({ server: cloud.address, token: TOKEN, folders: [{ id: "slow-gradle", name: "slow-gradle", path }], roots: [] }));
+  const child = PROGRAMS.packaged({ ...clean, QUALNEXA_RUNNER_DIR: data }, join(base, "work"));
+  for (const stream of [child.stdout, child.stderr]) stream.resume();
+  const exit = new Promise((resolve) => { child.once("exit", resolve); });
+  const testing = () => stillRunning().some((line) => /GradleWorkerMain/.test(line));
+  let seen = false;
+  for (const end = Date.now() + 180_000; Date.now() < end && !(seen = testing()); await new Promise((resolve) => { setTimeout(resolve, 500); }));
+  check("Gradle is running the tests when the engine is killed", seen && !cloud.seen.runs[0].report);
+  process.kill(Number(readFileSync(join(data, "runner.pid"), "utf8")), "SIGKILL");
+  await exit;
+  cloud.close();
+  check("Gradle and its tests stop with it", await waitFor(() => stillRunning().length === 0, 30), stillRunning().join("\n"));
+}
+
 /** The engine dies in the middle of a run, without time for anything, and starts again. */
 async function crash() {
   const data = join(base, "data-packaged");
@@ -303,27 +332,13 @@ for (const [index, mine] of own.runs.entries()) {
 console.log("\nTemporary state");
 check("nothing of the finished runs stays in the computer", Object.values(own.state).every((names) => names.length === 0), JSON.stringify(own.state));
 if (names.includes("slow")) await crash();
+if (names.includes("karate-gradle")) await crashWithGradle();
 
 console.log("\nSafety");
 check("the token never appears in what it writes", ![own.output, ...own.runs.map(({ lines, report }) => JSON.stringify([lines, report]))].some((text) => text.includes(TOKEN)));
 check("it only speaks with its own token", isDeepStrictEqual([...own.tokens], [`Bearer ${TOKEN}`]));
 check("it stops when it is asked to", own.code === 0, own.code);
 
-// Gradle leaves a process waiting for the next build: only the ones of this check.
-for (const entry of names.includes("karate-gradle") ? readdirSync(clean.QUALNEXA_TOOLS_DIR).filter((name) => name.startsWith("gradle-")) : []) {
-  const java = readdirSync(clean.QUALNEXA_TOOLS_DIR).find((name) => name.startsWith("jdk-"));
-  const home = java && join(clean.QUALNEXA_TOOLS_DIR, java);
-const gradle = join(clean.QUALNEXA_TOOLS_DIR, entry, "bin", windows ? "gradle.bat" : "gradle");
-  spawnSync(windows ? `"${gradle}"` : gradle, ["--stop"], { env: { ...clean, ...(home ? { JAVA_HOME: home } : {}) }, shell: windows });
-}
-
-/** Commands of this check that are still running, whoever started them. */
-function stillRunning() {
-  const { stdout } = windows
-    ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { $_.CommandLine }"], { encoding: "utf8" })
-    : spawnSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" });
-  return stdout.split("\n").filter((line) => line.includes(basename(dirname(base))));
-}
 check("no process of it stays", await waitFor(() => stillRunning().length === 0, 20), stillRunning().join("\n"));
 
 console.log(failures.length === 0 ? "\nTESTED: all good" : `\n${failures.length} failed: ${failures.join("; ")}\n\n${own.output.slice(-3000)}`);

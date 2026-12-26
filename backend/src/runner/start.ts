@@ -29,6 +29,9 @@ export async function start(options: Pick<WorkerOptions, "pickFolder"> = {}): Pr
   // Apart from the data of a local Qualnexa, whatever this terminal had configured.
   process.env.QUALNEXA_DATA_DIR = join(directory, "data");
   delete process.env.QUALNEXA_HOSTED;
+  // Gradle leaves a process waiting for hours, that leaves the group of its command
+  // and that the terminals of the user may share: here each build has its own.
+  process.env.GRADLE_OPTS = [process.env.GRADLE_OPTS, "-Dorg.gradle.daemon=false"].filter(Boolean).join(" ");
 
   const logFile = join(directory, "runner.log");
   if ((statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) truncateSync(logFile);
