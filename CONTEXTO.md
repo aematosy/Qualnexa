@@ -153,13 +153,13 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 6. Limitaciones conocidas
 
-- Equipos conectados: sin Custom Command, elección de JDK ni ver el código desde la versión publicada; una ejecución a la vez por equipo. El arranque automático de Linux y Windows no se ha probado en máquinas reales (solo el archivo que genera). Necesita la carpeta de Qualnexa instalada en el equipo. Un equipo sin actualizar puede dejar de entenderse con una versión publicada más nueva: actualizar los dos.
+- Equipos conectados: sin Custom Command, elección de JDK ni ver el código desde la versión publicada; una ejecución a la vez por equipo. El arranque automático se ha instalado, ejecutado y quitado en Linux y Windows (GitHub Actions); no se ha probado reiniciar la sesión. Necesita la carpeta de Qualnexa instalada en el equipo. Un equipo sin actualizar puede dejar de entenderse con una versión publicada más nueva: actualizar los dos.
 
 - Modo nube: en Render responden la web, la API, el control de sesión y Neon; falta comprobar allí el guardado de archivos, el correo, la copia diaria y `cf-connecting-ip`. Antes de publicar se probó con los comandos de `render.yaml` en macOS, PostgreSQL y S3 locales y un Resend simulado. Para un solo equipo y una sola instancia (límites de intentos en memoria). La copia es diaria y solo mientras el servidor está despierto. La copia y los archivos comparten cuenta. Sin dominio en Resend, los invitados no pueden recuperar la contraseña por correo.
 
 - PostgreSQL: Neon no se ha probado todavía (sí un PostgreSQL local, con y sin 120 ms de latencia añadida). Cada petición con sesión hace dos consultas antes de la suya, así que el backend publicado debe estar en la misma región que la base.
 - Archivos: R2 real sin probar (sí un servidor S3 local, con las firmas comprobadas por la librería oficial de AWS). Volver de S3 a la carpeta no trae los archivos de vuelta. Los XML originales de `<datos>/reports` no se suben (su resultado sí está en la base); con R2 se quedan en el servidor hasta que vencen o se pierde el disco. Máximo 5 GB por archivo. Un corte del almacén al descargar se ve como un mensaje JSON.
-- Windows: los comandos `.cmd`/`.bat` se lanzan con `cross-spawn`, pero no se ha ejecutado Qualnexa en un Windows real. `ci/qualnexa-publish.sh` necesita bash (Git Bash).
+- Windows: los comandos `.cmd`/`.bat` se lanzan con `cross-spawn`; las ejecuciones se prueban en Windows Server con GitHub Actions. `ci/qualnexa-publish.sh` necesita bash (Git Bash).
 - Cola de ejecuciones en memoria (2 a la vez, `QUALNEXA_MAX_CONCURRENT_EXECUTIONS`; una por carpeta): al reiniciar, lo que esperaba termina en `ERROR`. El límite solo se cambia por variable de entorno, con reinicio. No protege de tests lanzados fuera de Qualnexa sobre la misma carpeta.
 - Los planes de ejecución siguen en memoria (se pierden al reiniciar). Usuarios y sesiones ya son persistentes; el límite de intentos de login es en memoria (una instancia).
 - Proyectos subidos como zip viven en el `tmpdir` del sistema; tras reiniciar el equipo sus ejecuciones terminan en `ERROR`.
@@ -184,8 +184,9 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Catálogo de proyectos: no se re-analiza solo; tras añadir, renombrar o borrar tests hay que pulsar Re-scan (las ejecuciones siempre usan el código actual de la carpeta). Los proyectos subidos (zip/carpeta) son una copia y hay que volver a subirlos. En Playwright, mover un test de línea cuenta como un test eliminado y otro añadido en el resumen.
 - Proyecto Java sin versión declarada: usa la JDK por defecto; sin ninguna, descarga Java 21.
-- Herramientas automáticas: probadas en macOS arm64; en Linux y Windows solo se ha revisado qué archivo se descarga. No instalan bibliotecas del sistema (en Linux, los navegadores de Playwright pueden pedirlas). Las dependencias de Playwright van en el `node_modules` del proyecto y sus navegadores, en la carpeta común de Playwright; si ya hay `node_modules`, no se comprueba que esté al día. Karate UI y Selenium usan el Chrome del equipo. Las versiones de Maven, Gradle y uv se fijan en `environment/toolchain/tools.ts`.
+- Herramientas automáticas: probadas en macOS (arm64), Linux y Windows (x64). En Windows, Gradle no puede ejecutar tests si la ruta del proyecto o la de las herramientas tiene acentos (límite de Gradle). No instalan bibliotecas del sistema (en Linux, los navegadores de Playwright pueden pedirlas). Las dependencias de Playwright van en el `node_modules` del proyecto y sus navegadores, en la carpeta común de Playwright; si ya hay `node_modules`, no se comprueba que esté al día. Karate UI y Selenium usan el Chrome del equipo. Las versiones de Maven, Gradle y uv se fijan en `environment/toolchain/tools.ts`.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
+- Carga: `cd backend && PGBIN=<carpeta de initdb> npx tsx ../perf/run.mts 300,1000 45 k6,gatling,locust` (antes, `npm run build`). Solo contra su copia desechable.
 - Tests unitarios del backend: `npm --prefix backend test` (`node:test`). E2E completo: `e2e/full_e2e.py` contra un backend en un puerto de prueba y un `QUALNEXA_DATA_DIR` temporal (ver `e2e/README.md`).
 
 ## 7. Entorno local (máquina de desarrollo)
@@ -243,10 +244,15 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.23.0 — 2026-12-26
+- **Probado en Windows y Linux reales** (`.github/workflows/platforms.yml`, en cada subida a una rama `feat/`): tests, build, Pytest, Playwright y Karate con Maven y Gradle sin herramientas instaladas, un solo test, y un equipo conectado a una copia publicada. Change archivado `2026-12-26-platform-and-load`.
+- Corregido: rutas con `\` en Windows, un solo test con Gradle (se ejecutaban todos o ninguno), resultados de Karate 1 sin enlazar, `uninstall` que no detenía el ejecutor en Windows.
+- **Carga con k6, Gatling y Locust** (`perf/`, 800 ejecuciones de 40 tests). Con 300 usuarios en macOS y k6, de 652 a 8 ms (95 %) y de 1282 a 228 MB. Con 1000 usuarios, sin fallos: 95 % bajo 36 ms en macOS y bajo 288 ms en Windows. **No mide Render gratis** (0,1 CPU y 512 MB): allí caben muchos menos.
+
 ### 1.22.0 — 2026-12-26
 - **El equipo ya no necesita tener las herramientas:** Java en la versión del proyecto, Maven, Gradle, Node.js, pnpm, Yarn, Python y Pytest se preparan al ejecutar, en local y en los equipos conectados. Change archivado `2026-12-26-tool-provisioning`.
 - Corregido: con Yarn 1, Playwright no recibía sus opciones y la ejecución quedaba sin resultados.
-- Verificado en macOS con un PATH vacío de herramientas: Karate con Maven (Java 25) y Gradle (Java 17), `serenity-screenplay` (login, Java 11), Pytest con requirements, pyproject y Poetry, Playwright con npm, pnpm (Node 22) y Yarn, y desde la página con un equipo conectado. **Sin probar en Linux ni Windows.**
+- Verificado en macOS con un PATH vacío de herramientas: Karate con Maven (Java 25) y Gradle (Java 17), `serenity-screenplay` (login, Java 11), Pytest con requirements, pyproject y Poetry, Playwright con npm, pnpm (Node 22) y Yarn, y desde la página con un equipo conectado. Windows y Linux: ver 1.23.0.
 - Tras actualizar: `npm --prefix backend install` (dependencias `semver` y `yaml`).
 
 ### 1.21.0 — 2026-12-26

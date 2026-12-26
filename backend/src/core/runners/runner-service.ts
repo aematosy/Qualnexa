@@ -299,7 +299,10 @@ export class RunnerService implements RemoteExecutor {
     }
 
     const first = await this.firstOf(runner, understandsChanges);
-    if (closed?.aborted) return {};
+    if (closed?.aborted) {
+      this.contact.delete(runner.id);
+      return {};
+    }
     if (first.task || first.change || waitMs <= 0) return first;
 
     this.waiting.get(runner.id)?.();

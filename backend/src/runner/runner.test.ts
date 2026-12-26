@@ -246,6 +246,8 @@ test("cancelling stops the process of the computer", async () => {
 test("with the computer off a run waits, can be cancelled, and starts when it is back", async () => {
   const { project, end } = await working();
   await end();
+  // It may stop before asking for work: then it is off after a while in silence.
+  now += LOST_MS;
   await until(async () => !(await runners.list())[0]?.online, "it to be off");
 
   assert.ok((await prepare(project)).readiness.some((check) => check.id === "computer" && check.status === "WARNING"));
