@@ -49,3 +49,7 @@ examples/**/test-results/
 examples/**/playwright-report/
 examples/**/.pytest_cache/
 examples/**/__pycache__/
+
+# Packages of the agent
+agent/.cache/
+agent/dist/

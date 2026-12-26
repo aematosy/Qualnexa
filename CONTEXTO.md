@@ -244,6 +244,13 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.25.0 — 2026-12-26
+- **Motor empaquetado con el Node.js oficial** (`agent/`, 26.15.1): base del futuro Qualnexa Agent (Tauri 2 + este motor). Paquetes para macOS arm64 y x64, Windows x64 y Linux x64, de 45 a 57 MB. Mismo código que `npm run runner -- start`; sin cambios en ejecuciones, API ni página. Change en curso `package-engine`.
+- El paquete confía en los certificados del sistema: en redes de empresa, el Node.js de nodejs.org no podía descargar Gradle y el de Homebrew sí.
+- **Probado** en macOS arm64, y en x64 con Rosetta: Pytest, Playwright, Karate (Maven y Gradle) y Serenity, iguales que con el ejecutor actual. **Windows y Linux: generados, sin probar** hasta que corra `.github/workflows/engine.yml`.
+- **Base embebida del ejecutor:** `ExecutionService` escribe estado y logs en PostgreSQL y el ejecutor usa uno embebido (PGlite) en `<QUALNEXA_RUNNER_DIR>/data/postgres`. Es de paso: lo entregado se borra y la fuente de verdad es la nube. Medido: vacía tras una ejecución normal; si el motor muere a mitad, la fila, sus logs y el XML quedan sin borrar. Pendiente de decidir: usarla solo en memoria.
+- Decisiones: sin firmas de pago, SEA, pg-boss ni Grafana. SEA no admite macOS x64.
+
 ### 1.24.0 — 2026-12-26
 - **Elegir la carpeta en el explorador de archivos** desde la página publicada: la página lo pide, el equipo conectado abre su ventana (`runner/folder-picker.ts`: `osascript`, `IFileOpenDialog` o `zenity`/`kdialog`) y añade el proyecto. La conexión se hace dentro de Add project y no pide carpeta. Change archivado `2026-12-26-choose-folder-window`.
 - **Conectar el equipo con un clic:** **Connect this computer** abre `/connect-computer` en la Qualnexa local (puerto 8080), y **Allow** deja instalado el ejecutor (`runner/setup.ts`, `api/this-computer-routes.ts`). Esa ventana no existe en la publicada. El comando queda como alternativa. Change archivado `2026-12-26-allow-this-computer`.

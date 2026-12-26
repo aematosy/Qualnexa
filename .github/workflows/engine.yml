@@ -1,0 +1,116 @@
+# The engine of Qualnexa with its own Node.js. One machine builds the packages
+# of every platform; each one is then used on a machine of that platform, with
+# no Node.js in the PATH, and compared with the runner of today. A package whose
+# job did not pass is BUILT, not TESTED. Nothing is released.
+name: Engine package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/**"]
+    paths: ["agent/**", "backend/**", "e2e/demo-projects.mjs", "examples/**", ".github/workflows/engine.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the four packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # the one of render.yaml
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - run: node agent/scripts/build-engine.mjs --all
+      - name: Building again gives the same files
+        run: |
+          (cd agent/dist && sha256sum *.tar.gz *.zip) | tee /tmp/first
+          node agent/scripts/build-engine.mjs --all
+          (cd agent/dist && sha256sum --check /tmp/first)
+          { echo '| Package | Node.js | MB | SHA-256 |'; echo '|---|---|---|---|'; jq -r '"| \(.file) | \(.nodeVersion) | \(.sizeBytes / 1e6 | floor) | `\(.sha256)` |"' agent/dist/*.json; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualnexa-engine
+          path: |
+            agent/dist/*.tar.gz
+            agent/dist/*.zip
+            agent/dist/*.json
+          if-no-files-found: error
+          compression-level: 0
+
+  # Every system: it starts, says its version, finds the tests, runs them, sends
+  # the output, reads the result, cancels, and leaves no process (Pytest), and
+  # a project with a Node.js of its own (Playwright). Java, where it adds something.
+  use:
+    name: ${{ matrix.platform }} · ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, os: macos-15, name: smoke, projects: pytest-demo playwright-demo }
+          - { platform: darwin-x64, os: macos-15-intel, name: smoke, projects: pytest-demo playwright-demo }
+          - { platform: win32-x64, os: windows-latest, name: smoke, projects: pytest-demo playwright-demo }
+          - { platform: linux-x64, os: ubuntu-latest, name: smoke, projects: pytest-demo playwright-demo }
+          - { platform: darwin-arm64, os: macos-15, name: Karate and Serenity, projects: karate-maven karate-gradle serenity }
+          - { platform: win32-x64, os: windows-latest, name: Karate, projects: karate-maven karate-gradle }
+          - { platform: linux-x64, os: ubuntu-latest, name: Karate and Serenity, projects: karate-maven karate-gradle serenity }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # only for the runner of today and for this check
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualnexa-engine
+          path: packages
+      - name: It is the file that was built
+        shell: bash
+        run: |
+          for about in packages/*-${{ matrix.platform }}.*.json; do
+            node -e 'const { readFileSync } = require("fs"); const [path] = process.argv.slice(1); const about = JSON.parse(readFileSync(path)); const hash = require("crypto").createHash("sha256").update(readFileSync(path.slice(0, -5))).digest("hex"); console.log(about.file, about.sizeBytes, hash); if (hash !== about.sha256) process.exit(1);' "$about"
+          done
+          node -p '`This machine: ${process.platform} ${process.arch}`'
+      - name: Unpack it
+        shell: bash
+        run: |
+          mkdir unpacked
+          case "${{ matrix.platform }}" in
+            win32-*) (cd unpacked && 7z x -y ../packages/*-${{ matrix.platform }}.zip > /dev/null) ;;
+            *) tar -xzf packages/*-${{ matrix.platform }}.tar.gz -C unpacked ;;
+          esac
+      - if: contains(matrix.projects, 'serenity')
+        uses: actions/checkout@v4
+        with:
+          repository: aematosy/serenity-screenplay
+          path: serenity-screenplay
+      - name: Remove Node.js from the folders of the system
+        if: runner.os == 'Linux'
+        run: for tool in node npm npx; do sudo rm -f "/usr/bin/$tool"; done
+      - name: Compare it with the runner of today
+        shell: bash
+        run: node agent/test/engine_e2e.mjs unpacked/qualnexa-engine ${{ matrix.projects }}
+        env:
+          SERENITY_PROJECT: ${{ contains(matrix.projects, 'serenity') && format('{0}/serenity-screenplay', github.workspace) || '' }}
+
+  adapters:
+    name: Tests of the engine · macos-15
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26 # the one of render.yaml
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - run: npm test --prefix backend

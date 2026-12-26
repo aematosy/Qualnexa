@@ -12,11 +12,12 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { createProject } from "./demo-projects.mjs";
 import { startPostgres } from "./postgres.mjs";
 
 if (!process.env.CI) throw new Error("This installs a runner: it only works in a CI machine.");
@@ -48,35 +49,11 @@ async function until(what, seconds, condition) {
 
 // ---- Projects -------------------------------------------------------------------
 
-function write(project, files) {
-  for (const [name, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(base, project, name)), { recursive: true });
-    writeFileSync(join(base, project, name), content);
-  }
-}
-const KARATE = {
-  "src/test/java/demo/DemoTest.java": "package demo;\nimport com.intuit.karate.junit5.Karate;\nclass DemoTest { @Karate.Test Karate all() { return Karate.run().relativeTo(getClass()); } }\n",
-  "src/test/java/demo/sums.feature": "Feature: sums\n\n  @smoke\n  Scenario: adds\n    * def a = 1 + 1\n    * match a == 2\n    * print 'JAVA', java.lang.System.getProperty('java.version')\n\n  Scenario: subtracts\n    * def b = 3 - 1\n    * match b == 2\n",
-};
-mkdirSync(base, { recursive: true });
-for (const name of ["pytest-demo", "playwright-demo"]) {
-  cpSync(join(repository, "examples", name), join(base, name), { recursive: true, filter: (path) => !["node_modules", ".venv"].includes(basename(path)) });
-}
-cpSync(join(base, "pytest-demo"), join(base, "shared-pytest"), { recursive: true });
-write("karate-maven", { ...KARATE, "pom.xml": `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>demo</groupId><artifactId>demo</artifactId><version>1</version>
-<properties><maven.compiler.release>17</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
-<dependencies><dependency><groupId>io.karatelabs</groupId><artifactId>karate-junit5</artifactId><version>1.5.1</version><scope>test</scope></dependency></dependencies>
-<build><testResources><testResource><directory>src/test/java</directory><excludes><exclude>**/*.java</exclude></excludes></testResource></testResources><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin></plugins></build></project>
-` });
 // Gradle on Windows cannot run the tests of any folder with an accent, with or without Qualnexa.
 const gradleProject = windows ? "../karate-gradle" : "karate-gradle";
-write(gradleProject, { ...KARATE, "settings.gradle": "rootProject.name = 'demo'\n", "build.gradle": `plugins { id 'java' }
-java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
-repositories { mavenCentral() }
-dependencies { testImplementation 'io.karatelabs:karate-junit5:1.5.1' }
-sourceSets { test { resources { srcDir file('src/test/java'); exclude '**/*.java' } } }
-test { useJUnitPlatform(); testLogging.showStandardStreams = true }
-` });
+for (const name of ["pytest-demo", "playwright-demo", "karate-maven"]) createProject(name, join(base, name));
+createProject("pytest-demo", join(base, "shared-pytest"));
+createProject("karate-gradle", join(base, gradleProject));
 
 // ---- A backend that finds no tools ------------------------------------------------
 
