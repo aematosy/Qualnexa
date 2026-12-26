@@ -1,4 +1,9 @@
 import {
+  relative,
+  sep,
+} from "node:path";
+
+import {
   access,
   readFile,
 } from "node:fs/promises";
@@ -55,4 +60,9 @@ export function firstNonBlank(
       value !== null &&
       value.trim().length > 0,
   )?.trim();
+}
+
+/** Path of a file inside its project, with `/` on every system: test tools and their reports write it so. */
+export function projectPath(root: string, file: string): string {
+  return relative(root, file).split(sep).join("/");
 }

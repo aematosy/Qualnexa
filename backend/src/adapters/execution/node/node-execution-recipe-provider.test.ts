@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 
 import {
   test,
@@ -53,7 +54,7 @@ test("asks for JUnit in the execution's reports directory and keeps console + HT
 
   assert.deepEqual(invocation.arguments, ["playwright", "test", "--reporter=list,junit,html"]);
   assert.deepEqual(invocation.environment, {
-    PLAYWRIGHT_JUNIT_OUTPUT_FILE: "/data/reports/job-1/playwright-junit.xml",
+    PLAYWRIGHT_JUNIT_OUTPUT_FILE: join("/data/reports/job-1", "playwright-junit.xml"),
     PLAYWRIGHT_HTML_OPEN: "never",
   });
 });

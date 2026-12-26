@@ -51,6 +51,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --no-audit --no-fund --prefix backend
+      - run: npm ci --no-audit --no-fund --prefix frontend
+      - run: npm run build
       - name: Remove the tools of this machine
         if: runner.os == 'Linux'
         run: |

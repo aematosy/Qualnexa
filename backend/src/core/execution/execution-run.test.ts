@@ -261,7 +261,7 @@ test("files left by earlier executions are not collected as artifacts of this on
   write(at("test-results", "new", "failure.png"), "new");
   executor.processes[1]?.end();
   await finished(failing);
-  assert.deepEqual((await getExecutionJob(failing))?.artifacts.map((artifact) => artifact.relativePath), [join("test-results", "new", "failure.png")]);
+  assert.deepEqual((await getExecutionJob(failing))?.artifacts.map((artifact) => artifact.relativePath), ["test-results/new/failure.png"]);
 });
 
 test("Karate steps and native report of an earlier execution are not reused", async () => {

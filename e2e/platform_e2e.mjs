@@ -5,16 +5,17 @@
  *   node e2e/platform_e2e.mjs
  *
  * It starts a backend with an empty database and a PATH with only what the
- * system brings, runs four kinds of project, and connects this computer as a
- * runner that starts with the session (which it removes at the end). Meant for
- * disposable machines: it replaces a runner already installed.
+ * system brings and runs four kinds of project. Then it starts another one as
+ * it is published, on the PostgreSQL that comes with the machine, and connects
+ * this computer as a runner that starts with the session (removed at the end).
+ * Meant for disposable machines: it replaces a runner already installed.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 if (!process.env.CI) throw new Error("This installs a runner: it only works in a CI machine.");
 
@@ -85,10 +86,33 @@ for (const tool of ["java", "mvn", "gradle", "node", "npm", "pytest"]) {
 }
 
 let output = "";
-const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], { cwd: backend, env: { ...env, PORT: String(PORT), HOST: "127.0.0.1", FRONTEND_URL: URL_BASE } });
-for (const stream of [server.stdout, server.stderr]) stream.on("data", (chunk) => { output += chunk; });
-
+let server;
 let cookie = "";
+async function startServer(own, ...options) {
+  output = "";
+  cookie = "";
+  server = spawn(process.execPath, [...options, "--import", "tsx", "src/server.ts"], { cwd: backend, env: { ...env, PORT: String(PORT), HOST: "127.0.0.1", FRONTEND_URL: URL_BASE, ...own } });
+  for (const stream of [server.stdout, server.stderr]) stream.on("data", (chunk) => { output += chunk; });
+  await until("the backend", 90, () => fetch(`${URL_BASE}/api/auth/providers`).then((answer) => answer.ok, () => false));
+}
+async function stopServer() {
+  const ended = new Promise((resolve) => { server.once("exit", resolve); });
+  server.kill();
+  await ended;
+}
+
+/** A database of its own with the PostgreSQL of the machine. */
+function startPostgres() {
+  const bin = process.env.PGBIN ?? readdirSync("/usr/lib/postgresql").sort().map((version) => join("/usr/lib/postgresql", version, "bin")).at(-1);
+  const data = join(dirname(base), "postgres");
+  const at = (name, ...args) => {
+    const { status, error } = spawnSync(join(bin, name), args, { stdio: "ignore" });
+    if (status !== 0) throw new Error(`${name} failed: ${status} ${error ?? ""}`);
+  };
+  at("initdb", "-D", data, "-U", "qnx", "-A", "trust", "-E", "UTF8", "--no-locale");
+  at("pg_ctl", "-D", data, "-l", join(dirname(base), "postgres.log"), "-w", "-o", `-p 55439 -h 127.0.0.1${windows ? "" : ` -k ${dirname(base)}`}`, "start");
+  return () => at("pg_ctl", "-D", data, "-m", "fast", "stop");
+}
 async function call(method, path, body) {
   const response = await fetch(URL_BASE + path, { method, headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const set = response.headers.getSetCookie().find((value) => value.startsWith("qnx_session="));
@@ -98,17 +122,16 @@ async function call(method, path, body) {
   return text ? JSON.parse(text) : undefined;
 }
 
-async function signIn() {
-  const email = "platform@qualnexa.test";
+const email = "platform@qualnexa.test";
+async function signIn(lastMail) {
   await call("POST", "/api/auth/register", { name: "Platform", email, password: `Qn1!${randomBytes(12).toString("hex")}` });
-  const mail = (await call("GET", "/api/auth/dev-mailbox")).find((item) => item.text.includes("/#/auth/verify?token="));
-  const token = decodeURIComponent(/token=([^\s"&]+)/.exec(mail.text)[1]);
+  const token = decodeURIComponent(/\/#\/auth\/verify\?token=([^\s"&\\]+)/.exec(await lastMail())[1]);
   await call("POST", "/api/auth/verify-email", { token });
 }
 
-async function run(projectId, name, expected) {
+async function run(projectId, name, expected, selection = { type: "ALL" }) {
   const started = Date.now();
-  const plan = await call("POST", "/api/executions/plan", { projectId, selection: { type: "ALL" } });
+  const plan = await call("POST", "/api/executions/plan", { projectId, selection });
   const { id } = await call("POST", "/api/executions/jobs", { planId: plan.id });
   let preparing = false;
   const job = await until(`${name} to finish`, 600, async () => {
@@ -122,16 +145,19 @@ async function run(projectId, name, expected) {
     job.status === expected.status && job.result?.passed === expected.passed && job.result?.total === expected.total,
     `${job.status} ${job.result?.passed}/${job.result?.total} ${job.error ?? ""}`);
   if (expected.log) check(`${name}: ${expected.log}`, expected.log.test(text), "not in the log");
+  if (expected.linked) check(`${name}: its result is the one of the test in the project`, job.result?.tests[0]?.catalogTestId === expected.linked, `${job.result?.tests[0]?.catalogTestId} is not ${expected.linked}`);
   for (const line of lines.filter((item) => item.stream === "system")) console.log(`       ${line.text.slice(0, 220)}`);
+  if (!good) for (const failure of job.result?.failures ?? []) console.log(`       ! ${failure.message}\n${(failure.stacktrace ?? "").slice(0, 2500)}`);
   if (!good) console.log(lines.slice(-60).map((line) => `       | ${line.text.slice(0, 300)}`).join("\n"));
   return { preparing, text };
 }
 
+let stopPostgres;
 const PYTEST = { status: "FAILED", passed: 5, total: 7 };
 
 try {
-  await until("the backend", 90, () => fetch(`${URL_BASE}/api/auth/providers`).then((answer) => answer.ok, () => false));
-  await signIn();
+  await startServer({});
+  await signIn(async () => JSON.stringify(await call("GET", "/api/auth/dev-mailbox")));
 
   console.log("\nProjects of this computer");
   const expected = {
@@ -140,16 +166,41 @@ try {
     "karate-maven": { status: "PASSED", passed: 1, total: 1, log: /JAVA 17\./ },
     "karate-gradle": { status: "PASSED", passed: 1, total: 1, log: /JAVA 21\./ },
   };
-  const ids = {};
+  const projects = {};
   for (const name of Object.keys(expected)) {
-    ids[name] = (await call("POST", "/api/projects/inspect", { name, sourceType: "LOCAL_PATH", location: join(base, name) })).id;
+    projects[name] = await call("POST", "/api/projects/inspect", { name, sourceType: "LOCAL_PATH", location: join(base, name) });
   }
-  const first = await Promise.all(Object.entries(expected).map(([name, result]) => run(ids[name], name, result)));
+  const first = await Promise.all(Object.entries(expected).map(([name, result]) => run(projects[name].id, name, result)));
   check("the page is told that the tools are being prepared", first.some((item) => item.preparing));
-  check("the second run downloads nothing", !/Downloading|Preparing: uv/.test((await run(ids["pytest-demo"], "pytest-demo again", PYTEST)).text));
+  check("the second run downloads nothing", !/Downloading|Preparing: uv/.test((await run(projects["pytest-demo"].id, "pytest-demo again", PYTEST)).text));
   console.log(`  Tools: ${readdirSync(env.QUALNEXA_TOOLS_DIR).join(", ")}`);
 
-  console.log("\nThis computer, connected and started with the session");
+  console.log("\nOnly one test, and only one file");
+  for (const [name, { id, testCatalog }] of Object.entries(projects)) {
+    const [file] = testCatalog.containers;
+    const [one] = file.tests;
+    check(`${name}: its paths use /`, !JSON.stringify([file.id, one.id]).includes("\\"), one.id);
+    await run(id, `${name}, only ${one.name}`, { status: "PASSED", passed: 1, total: 1, linked: one.id }, { type: "TESTS", testIds: [one.id] });
+  }
+  const [cart] = projects["pytest-demo"].testCatalog.containers;
+  await run(projects["pytest-demo"].id, `pytest-demo, only ${cart.name}`, PYTEST, { type: "CONTAINER", containerId: cart.id });
+  await stopServer();
+
+  console.log("\nThis computer, connected to a published Qualnexa and started with the session");
+  const mail = join(base, "mail.txt");
+  writeFileSync(join(base, "mail.mjs"), `import { appendFileSync } from "node:fs";
+const real = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (!String(url).startsWith("https://api.resend.com")) return real(url, options);
+  appendFileSync(${JSON.stringify(mail)}, options.body);
+  return new Response("{}");
+};`);
+  stopPostgres = startPostgres();
+  await startServer({
+    QUALNEXA_HOSTED: "true", NODE_ENV: "production", FRONTEND_URL: "https://qualnexa.test", QUALNEXA_DATA_DIR: join(base, "published"),
+    DATABASE_URL: "postgresql://qnx@127.0.0.1:55439/postgres", QUALNEXA_SECRET_KEY: randomBytes(32).toString("hex"), QUALNEXA_ADMIN_EMAILS: email, RESEND_API_KEY: "not-a-key", EMAIL_FROM: "Qualnexa <qualnexa@qualnexa.test>",
+  }, "--import", pathToFileURL(join(base, "mail.mjs")).href);
+  await signIn(() => until("the email", 20, () => existsSync(mail) && readFileSync(mail, "utf8")));
   const runner = (...args) => {
     const done = spawnSync(process.execPath, ["--import", "tsx", "src/runner/main.ts", ...args], { cwd: backend, env, encoding: "utf8" });
     console.log(`  runner ${args[0]}: ${(done.stdout + done.stderr).trim().replaceAll("\n", "\n    ")}`);
@@ -172,7 +223,8 @@ try {
 } catch (error) {
   check("the test reaches the end", false, `${error.stack}\n${output.slice(-3000)}`);
 } finally {
-  server.kill();
+  server?.kill();
+  try { stopPostgres?.(); } catch (error) { console.log(`  ${error.message}`); }
 }
 
 console.log(failures.length === 0 ? "\nAll good" : `\n${failures.length} failed: ${failures.join("; ")}`);

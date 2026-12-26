@@ -205,7 +205,7 @@ test("Karate ALL without a covering runner uses one runner per folder", async ()
 test("Serenity writes its report into the execution's reports directory", async () => {
   const invocation = await provider.createInvocation(project("serenity", serenityRoot),
     plan({ type: "ALL" }, []), { reportsDirectory: "/data/reports/job-1" });
-  assert.equal(invocation.properties["serenity.outputDirectory"], "/data/reports/job-1/serenity");
+  assert.equal(invocation.properties["serenity.outputDirectory"], join("/data/reports/job-1", "serenity"));
 
   const karate = await provider.createInvocation(project("karate", karateRoot), plan({ type: "ALL" }, []), { reportsDirectory: "/data/reports/job-2" });
   assert.equal(karate.properties["serenity.outputDirectory"], undefined);

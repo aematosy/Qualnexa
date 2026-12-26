@@ -3,7 +3,6 @@ import {
 } from "node:fs/promises";
 
 import {
-  relative,
   resolve,
 } from "node:path";
 
@@ -28,6 +27,7 @@ import {
 
 import {
   readTextIfExists,
+  projectPath,
 } from "../../core/inspection/file-utils.js";
 
 const descriptor: FrameworkDescriptor = {
@@ -171,7 +171,7 @@ export class PytestFrameworkAdapter
         );
 
       const relativePath =
-        relative(
+        projectPath(
           workspace.root,
           file,
         );
@@ -194,7 +194,7 @@ export class PytestFrameworkAdapter
 
       containers.push({
         id:
-          relative(
+          projectPath(
             workspace.root,
             file,
           ),
@@ -203,13 +203,13 @@ export class PytestFrameworkAdapter
           descriptor.id,
 
         name:
-          relative(
+          projectPath(
             workspace.root,
             file,
           ),
 
         path:
-          relative(
+          projectPath(
             workspace.root,
             file,
           ),

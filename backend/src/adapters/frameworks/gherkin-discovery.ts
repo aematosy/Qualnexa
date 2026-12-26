@@ -1,10 +1,10 @@
 import {
-  readFile,
-} from "node:fs/promises";
+  projectPath,
+} from "../../core/inspection/file-utils.js";
 
 import {
-  relative,
-} from "node:path";
+  readFile,
+} from "node:fs/promises";
 
 import type {
   CatalogVocabulary,
@@ -57,7 +57,7 @@ export async function discoverGherkinTests(
       content.split(/\r?\n/);
 
     let containerName =
-      relative(
+      projectPath(
         root,
         file,
       );
@@ -130,12 +130,12 @@ export async function discoverGherkinTests(
 
         tests.push({
           id:
-            `${relative(root, file)}:${index + 1}`,
+            `${projectPath(root, file)}:${index + 1}`,
 
           name,
 
           path:
-            relative(
+            projectPath(
               root,
               file,
             ),
@@ -164,7 +164,7 @@ export async function discoverGherkinTests(
 
     containers.push({
       id:
-        relative(
+        projectPath(
           root,
           file,
         ),
@@ -176,7 +176,7 @@ export async function discoverGherkinTests(
         containerName,
 
       path:
-        relative(
+        projectPath(
           root,
           file,
         ),

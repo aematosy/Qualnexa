@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 
 import {
   homedir,
@@ -61,10 +62,10 @@ test("default layout and resource directories are not build directories", () => 
 });
 
 test("relative directories, basedir and env placeholders", () => {
-  assert.equal(resolveMavenBuildDirectory("<project><build><directory>out/build</directory></build></project>", root), "/projects/demo/out/build");
-  assert.equal(resolveMavenBuildDirectory("<project><build><directory>${project.basedir}/../shared</directory></build></project>", root), "/projects/shared");
+  assert.equal(resolveMavenBuildDirectory("<project><build><directory>out/build</directory></build></project>", root), resolve("/projects/demo/out/build"));
+  assert.equal(resolveMavenBuildDirectory("<project><build><directory>${project.basedir}/../shared</directory></build></project>", root), resolve("/projects/shared"));
   process.env.QUALNEXA_TEST_BUILD = "/tmp/qx-build";
-  assert.equal(resolveMavenBuildDirectory("<project><build><directory>${env.QUALNEXA_TEST_BUILD}</directory></build></project>", root), "/tmp/qx-build");
+  assert.equal(resolveMavenBuildDirectory("<project><build><directory>${env.QUALNEXA_TEST_BUILD}</directory></build></project>", root), resolve("/tmp/qx-build"));
 });
 
 test("unresolvable placeholders fall back to the project", () => {

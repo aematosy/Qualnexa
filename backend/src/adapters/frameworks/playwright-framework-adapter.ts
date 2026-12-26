@@ -3,7 +3,6 @@ import {
 } from "node:fs/promises";
 
 import {
-  relative,
   resolve,
 } from "node:path";
 
@@ -30,6 +29,7 @@ import {
 import {
   readJsonIfExists,
   readTextIfExists,
+  projectPath,
 } from "../../core/inspection/file-utils.js";
 
 type PackageJson = {
@@ -274,7 +274,7 @@ export class PlaywrightFrameworkAdapter
         );
 
       const relativePath =
-        relative(
+        projectPath(
           workspace.root,
           file,
         );

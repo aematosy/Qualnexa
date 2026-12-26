@@ -1,6 +1,14 @@
 import {
+  projectPath,
+} from "../../core/inspection/file-utils.js";
+
+import {
   isHosted,
 } from "../../config/hosted.js";
+
+import {
+  projectPath,
+} from "../../core/inspection/file-utils.js";
 
 import {
   readFile,
@@ -149,7 +157,7 @@ async function gherkinSource(projectRoot: string, lines: string[], line: number,
       const [header = [], ...rows] = data?.rows ?? [];
       examples.push({
         line: index + 1, name: match[1] || undefined, header, rows: rows.map((values) => ({ values })), origin: "file",
-        dataFile: file ? relative(projectRoot, file) : reference, dataFormat: data?.format, sheet: data?.sheet,
+        dataFile: file ? projectPath(projectRoot, file) : reference, dataFormat: data?.format, sheet: data?.sheet,
         version: data?.version ?? "", editable: Boolean(data) && header.length > 0,
       });
     } else if (first) {

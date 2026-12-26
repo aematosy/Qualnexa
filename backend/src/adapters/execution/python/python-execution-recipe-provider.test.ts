@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 
 import {
   test,
@@ -51,7 +52,7 @@ function plan(selection: ExecutionSelection, tests: SelectedTest[] = [], environ
 
 const provider = new PythonExecutionRecipeProvider();
 const context = { reportsDirectory: "/data/reports/job-1" };
-const junit = "--junitxml=/data/reports/job-1/pytest-junit.xml";
+const junit = `--junitxml=${join("/data/reports/job-1", "pytest-junit.xml")}`;
 
 test("builds pytest arguments for every selection type", async () => {
   assert.deepEqual((await provider.createInvocation(project, plan({ type: "ALL" }), context)).arguments, ["-m", "pytest", junit]);
@@ -84,9 +85,10 @@ test("passes the environment as QUALNEXA_ENVIRONMENT and every selection applies
 });
 
 test("prefers the project's virtual environment", () => {
-  assert.equal(resolvePythonInterpreter("/p", (path) => path === "/p/venv/bin/python"), "/p/venv/bin/python");
-  assert.equal(resolvePythonInterpreter("/p", (path) => path.startsWith("/p/.venv") || path.startsWith("/p/venv")), "/p/.venv/bin/python");
-  assert.equal(resolvePythonInterpreter("/p", () => false), "python3");
+  const inside = (name: string) => process.platform === "win32" ? join("/p", name, "Scripts", "python.exe") : join("/p", name, "bin", "python");
+  assert.equal(resolvePythonInterpreter("/p", (path) => path === inside("venv")), inside("venv"));
+  assert.equal(resolvePythonInterpreter("/p", (path) => [inside(".venv"), inside("venv")].includes(path)), inside(".venv"));
+  assert.equal(resolvePythonInterpreter("/p", () => false), process.platform === "win32" ? "python" : "python3");
 
   const specification = new PythonBuildCommandAdapter().createProcessSpecification(project, { tasks: [], properties: {}, arguments: ["-m", "pytest"], environment: { QUALNEXA_ENVIRONMENT: "qa" } });
   assert.deepEqual([specification.arguments, specification.workingDirectory, specification.environment], [["-m", "pytest"], "/projects/api", { QUALNEXA_ENVIRONMENT: "qa" }]);
