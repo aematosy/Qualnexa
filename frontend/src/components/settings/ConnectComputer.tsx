@@ -41,7 +41,7 @@ export function ConnectComputer({ label = "Connect this computer" }: { label?: s
     <div className="space-y-3 text-[13px] leading-5">
       <CopyField label="Paste this in a terminal, in the Qualnexa folder of that computer" value={setupCommand(window.location.origin, code.code)} />
       <p className="flex items-center gap-2 text-[var(--text-secondary)]" role="status"><Loader2 size={14} className="shrink-0 animate-spin text-[var(--accent-strong)]" />Waiting for the computer. This page notices when it connects.</p>
-      <p className="text-[12px] text-[var(--text-tertiary)]">Only once: later it starts by itself with the computer. The code works until {new Date(code.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. <button type="button" disabled={busy} onClick={() => void ask()} className="font-medium text-[var(--accent-strong)]">New code</button></p>
+      <p className="text-[12px] text-[var(--text-tertiary)]">Only once: later it starts by itself with the computer. The code expires at {new Date(code.expiresAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. <button type="button" disabled={busy} onClick={() => void ask()} className="font-medium text-[var(--accent-strong)]">New code</button></p>
       <details>
         <summary className="cursor-pointer text-[12.5px] font-medium text-[var(--text-secondary)]">That computer does not have the Qualnexa folder</summary>
         <div className="mt-2 space-y-2">

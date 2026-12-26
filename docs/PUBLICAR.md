@@ -69,9 +69,9 @@ Hay dos formas, y puedes usar las dos. **En tu equipo**: tiene que estar encendi
 
 Los tests corren con lo que ya tienes instalado. Lo que falte (Java 17 o 21, Maven, Python, Pytest…) lo prepara Qualnexa sin instalarlo en tu equipo.
 
-1. En la página: **Settings → Computers → Connect a computer**. Escribe la carpeta donde guardas tus proyectos y copia el comando.
+1. En la página: **Projects → Add project → Connect this computer**, y copia el comando.
 2. En tu equipo, abre una terminal en la carpeta de Qualnexa y pega el comando. Solo se hace una vez: después arranca al iniciar sesión.
-3. En **Projects → Add project** aparecen los proyectos encontrados: pulsa **Add** en el que quieras y después **Run**.
+3. En la misma ventana de la página, pulsa **Choose a folder**: se abre el Finder o el Explorador de Windows. Elige la carpeta de un proyecto, o la que los contiene a todos, y después pulsa **Run**.
 
 | Para | Comando, en la carpeta de Qualnexa |
 |---|---|

@@ -29,8 +29,15 @@ async function press(accept: boolean): Promise<void> {
     if (windows) {
       if (powershell(WINDOW(accept ? 1 : 2)).status === 0) return;
     } else {
+      const run = (script: string) => spawnSync("osascript", ["-e", `tell application "System Events" to ${script}`], { encoding: "utf8" });
+      const windowsOpen = run('count windows of process "osascript"');
+      if (windowsOpen.status !== 0 || Number(windowsOpen.stdout) === 0) {
+        if (attempt === 14) console.log(windowsOpen.stderr, run("get name of every process whose visible is true").stdout);
+        continue;
+      }
+      await sleep(1_500);
       execFileSync("screencapture", ["-x", join(process.env.RUNNER_TEMP ?? tmpdir(), `window-${accept}.png`)]);
-      const done = spawnSync("osascript", ["-e", `tell application "System Events" to key code ${accept ? 36 : 53}`], { encoding: "utf8" });
+      const done = run(`key code ${accept ? 36 : 53}`);
       if (done.status !== 0) console.log(done.stderr);
       return;
     }
