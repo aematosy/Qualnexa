@@ -235,6 +235,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.19.1 — 2026-12-26
+- **Serenity/Cucumber con `tags = "${tags}"` en el runner:** ejecutar todo, una feature o un scenario daba 0 tests (`NO_RESULTS`). Ahora se envía `cucumber.filter.tags` con una expresión que cumplen todos, salvo que el proyecto tenga un filtro real. Un valor vacío no sirve: Cucumber lo ignora. Change archivado `2026-12-26-cucumber-runner-tags`.
+- Verificado con `serenity-screenplay` (Java 17, Chrome headless, entorno `ci`): login por feature, por scenario y por `@Login`. "Run all tests" solo con tests automáticos, porque `@NuevoUsuario` crea usuarios en una web pública.
+- Copia local de `serenity-screenplay` en `~/Proyecto_automatizacion/`. Su `serenity.conf`, en un repositorio público, contiene una credencial de BrowserStack: el usuario debe cambiarla.
+
 ### 1.19.0 — 2026-12-26
 - **Los reportes HTML se abren en Qualnexa** (botón "HTML report"), aislados de la sesión (`sandbox`) y con un pase firmado de 8 h. El script de publicación busca y envía el reporte solo: los pipelines existentes no cambian. Change archivado `2026-12-26-open-ci-reports`.
 - Karate 2 escribe tiempo 0 en su JUnit: el tiempo, las etiquetas y los pasos salen de su reporte (`results/karate-report.ts`).

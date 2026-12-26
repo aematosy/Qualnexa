@@ -61,7 +61,13 @@ for (const [name, path] of [["ApiKarateTest", "features/api"], ["UiKarateTest", 
   writeFileSync(file, `class ${name} { Karate x() { return Karate.run("classpath:${path}"); } }`);
 }
 
-after(() => rmSync(karateRoot, { recursive: true, force: true }));
+const serenityRoot =
+  mkdtempSync(join(tmpdir(), "qualnexa-serenity-"));
+
+after(() => {
+  rmSync(karateRoot, { recursive: true, force: true });
+  rmSync(serenityRoot, { recursive: true, force: true });
+});
 
 function project(
   frameworkId: string,
@@ -127,7 +133,7 @@ test("Karate keeps generating the same invocations", async () => {
 });
 
 test("Serenity combines its tag property with cucumber.features", async () => {
-  const serenity = project("serenity", "/projects/serenity", [{
+  const serenity = project("serenity", serenityRoot, [{
     id: "failsafe", providerId: "maven", buildToolId: "MAVEN",
     tasks: ["integration-test", "verify"], fixedArguments: [],
     parameterBindings: [{ parameterId: "labels", target: "PROPERTY", targetName: "tags" }],
@@ -153,7 +159,7 @@ test("Serenity combines its tag property with cucumber.features", async () => {
 });
 
 test("Serenity receives the environment as -Denvironment", async () => {
-  const serenity = project("serenity", "/projects/serenity");
+  const serenity = project("serenity", serenityRoot);
   const login = "src/test/resources/features/loginOpenCart.feature";
   const withEnvironment = { ...plan({ type: "CONTAINER", containerId: login }, [scenario(login, 11)]), environment: "ci" };
 
@@ -197,7 +203,7 @@ test("Karate ALL without a covering runner uses one runner per folder", async ()
 });
 
 test("Serenity writes its report into the execution's reports directory", async () => {
-  const invocation = await provider.createInvocation(project("serenity", "/projects/s"),
+  const invocation = await provider.createInvocation(project("serenity", serenityRoot),
     plan({ type: "ALL" }, []), { reportsDirectory: "/data/reports/job-1" });
   assert.equal(invocation.properties["serenity.outputDirectory"], "/data/reports/job-1/serenity");
 

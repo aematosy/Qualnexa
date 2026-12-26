@@ -8,6 +8,12 @@ import type {
   SelectedTest,
 } from "../../../core/execution/model.js";
 
+import {
+  CUCUMBER_TAGS_PROPERTY,
+  EVERY_SCENARIO,
+  runnersWaitForTags,
+} from "./cucumber-runner-tags.js";
+
 /** Cucumber's standard property for the features (and lines) to run. */
 export const CUCUMBER_FEATURES_PROPERTY = "cucumber.features";
 
@@ -18,7 +24,9 @@ export const CUCUMBER_FEATURES_PROPERTY = "cucumber.features";
  * relative to the project root, the working directory of the build.
  *
  * Tags are not handled here: the recipe provider applies them through the
- * project's tag property, and these properties are added on top.
+ * project's tag property, and these properties are added on top. The
+ * exception is a selection without tags in a project whose runner waits for
+ * them (`tags = "${tags}"`): it would run nothing.
  */
 export class CucumberSelectionStrategy
 implements FrameworkSelectionStrategy {
@@ -28,10 +36,37 @@ implements FrameworkSelectionStrategy {
   ) {}
 
   async resolve(
-    _workspaceRoot: string,
+    workspaceRoot: string,
     plan: ExecutionPlan,
     selectedTests: SelectedTest[],
   ): Promise<FrameworkSelectionOverride | undefined> {
+
+    const features =
+      this.restrictFeatures(
+        plan,
+        selectedTests,
+      );
+
+    if (
+      plan.selection.type === "LABELS" ||
+      !(await runnersWaitForTags(workspaceRoot))
+    ) {
+      return features;
+    }
+
+    return {
+      properties: {
+        ...features?.properties,
+        [CUCUMBER_TAGS_PROPERTY]:
+          EVERY_SCENARIO,
+      },
+    };
+  }
+
+  private restrictFeatures(
+    plan: ExecutionPlan,
+    selectedTests: SelectedTest[],
+  ): FrameworkSelectionOverride | undefined {
 
     const selection =
       plan.selection;
