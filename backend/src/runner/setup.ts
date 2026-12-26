@@ -1,14 +1,10 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
 
 import { install } from "./autostart.js";
 import { RunnerClient } from "./client.js";
-import { readConfig, runnerDirectory, serverAddress, writeConfig } from "./config.js";
+import { pidFile, readConfig, serverAddress, stopFile, writeConfig } from "./config.js";
 
-export const pidFile = () => join(runnerDirectory(), "runner.pid");
-/** Asks the runner to end: Windows has no signal for a program without a window. */
-export const stopFile = () => join(runnerDirectory(), "stop");
 const STOP_WAIT_MS = 20_000;
 
 export function isRunning(): boolean {

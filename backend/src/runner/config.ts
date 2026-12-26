@@ -25,6 +25,10 @@ export function runnerDirectory(env: NodeJS.ProcessEnv = process.env): string {
   return env.QUALNEXA_RUNNER_DIR?.trim() || join(homedir(), ".qualnexa-runner");
 }
 
+export const pidFile = () => join(runnerDirectory(), "runner.pid");
+/** Asks the runner to end: Windows has no signal for a program without a window. */
+export const stopFile = () => join(runnerDirectory(), "stop");
+
 const file = () => join(runnerDirectory(), "config.json");
 
 export function readConfig(): RunnerConfig {

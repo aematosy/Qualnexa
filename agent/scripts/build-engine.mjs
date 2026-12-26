@@ -59,6 +59,10 @@ async function bundle() {
   const outside = Object.values(metafile.outputs).flatMap(({ imports }) => imports).filter(({ path, external }) => external && !path.startsWith("node:") && !require("node:module").isBuiltin(path));
   if (outside.length > 0) throw new Error(`Left out of the package: ${outside.map(({ path }) => path).join(", ")}`);
 
+  // The Agent has its own window and its own way to start with the computer.
+  const interfaces = Object.keys(metafile.inputs).filter((path) => /runner\/(folder-picker|autostart|setup|main)\.ts$|this-computer/.test(path));
+  if (interfaces.length > 0) throw new Error(`Not of the engine: ${interfaces.join(", ")}`);
+
   const packages = [...new Set(Object.keys(metafile.inputs).flatMap((path) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1] ?? []))].sort();
   return { engine: Buffer.from(outputFiles[0].contents), packages };
 }
@@ -204,7 +208,7 @@ if (unknown.length > 0) {
 }
 
 const { engine, packages } = await bundle();
-// The database the engine keeps its own runs in; it looks for these files next to itself.
+// The database of the run in progress, only in memory; it looks for these files next to itself.
 const pglite = join(backend, "node_modules", "@electric-sql", "pglite", "dist");
 const database = ["initdb.wasm", "pglite.data", "pglite.wasm"].map((name) => ({ name: `engine/${name}`, content: readFileSync(join(pglite, name)) }));
 const parts = { engine, database, notices: Buffer.from(licences(packages)) };

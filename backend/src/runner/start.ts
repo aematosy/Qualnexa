@@ -9,9 +9,9 @@ import { closeDatabase, openDatabase } from "../infrastructure/persistence/datab
 import { lockDirectory } from "../infrastructure/persistence/directory-lock.js";
 import { NodeProcessExecutor } from "../infrastructure/process/node-process-executor.js";
 import { RefusedError, RunnerClient } from "./client.js";
-import { readConfig, runnerDirectory } from "./config.js";
+import { pidFile, readConfig, runnerDirectory, stopFile } from "./config.js";
 import { GuardedExecutor } from "./guarded-executor.js";
-import { pidFile, stopFile } from "./setup.js";
+import { endWithThisProcess } from "./windows-job.js";
 import { recoverWork } from "./work.js";
 import { RunnerWorker, type WorkerOptions } from "./worker.js";
 
@@ -33,6 +33,9 @@ export async function start(options: Pick<WorkerOptions, "pickFolder"> = {}): Pr
   const logFile = join(directory, "runner.log");
   if ((statSync(logFile, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) truncateSync(logFile);
 
+  const windows = process.platform === "win32";
+  if (windows && !endWithThisProcess()) log("With this version of Node.js, tests may stay running if the runner is killed. Node.js 26.1 or later avoids it.");
+
   // Only one works with these folders. The name is the one that earlier versions look at.
   mkdirSync(dataDirectory(), { recursive: true, mode: 0o700 });
   const release = await lockDirectory(join(dataDirectory(), "postgres.lock"));
@@ -48,7 +51,7 @@ export async function start(options: Pick<WorkerOptions, "pickFolder"> = {}): Pr
   log(`Working for ${server}.`);
 
   try {
-    await new RunnerWorker({ client: new RunnerClient(server, token), inspection: createInspectionService(), execution: createExecutionService(new GuardedExecutor(new NodeProcessExecutor())), log, signal: stop.signal, ...options }).run();
+    await new RunnerWorker({ client: new RunnerClient(server, token), inspection: createInspectionService(), execution: createExecutionService(windows ? new NodeProcessExecutor() : new GuardedExecutor(new NodeProcessExecutor())), log, signal: stop.signal, ...options }).run();
   } catch (error) {
     if (!(error instanceof RefusedError)) throw error;
     // Ending well: starting again would be refused again.

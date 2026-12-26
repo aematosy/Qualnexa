@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import {
   resolve,
   sep,
@@ -53,7 +54,8 @@ export class ExecutionQueue {
     this.waiting.push({
       id,
       folders: folders.map((folder) => resolve(folder)),
-      run,
+      // In the context of who asked for it, not of the execution that ends before it.
+      run: AsyncResource.bind(run),
     });
 
     this.startNext();

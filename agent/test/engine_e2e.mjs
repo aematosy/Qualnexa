@@ -82,7 +82,7 @@ async function qualnexa(tasksOf) {
       const next = tasks.shift();
       if (next) {
         const { title, cancel, ...task } = next;
-        current = { title, cancel, lines: [], task: { ...task, executionId: `run-${seen.runs.length}` } };
+        current = { title, cancel, lines: [], task: { executionId: `run-${seen.runs.length}`, ...task } };
         seen.runs.push(current);
         answer = { task: current.task };
       } else {
@@ -189,7 +189,7 @@ async function crash() {
   const work = join(base, "work");
   const pidFile = join(work, "slow", "pid");
   const config = JSON.parse(readFileSync(join(data, "config.json"), "utf8"));
-  const slow = { title: "killed", projectId: "slow", selection: { type: "ALL" } };
+  const slow = { title: "killed", executionId: "killed", projectId: "slow", selection: { type: "ALL" } };
   const begin = async (tasks) => {
     const cloud = await qualnexa(tasks);
     writeFileSync(join(data, "config.json"), JSON.stringify({ ...config, server: cloud.address }));
@@ -213,16 +213,18 @@ async function crash() {
   first.cloud.close();
 
   // Qualnexa may not know that it had begun, and give it again.
-  const second = await begin((projects) => [slow, { title: "the next one", projectId: "pytest-demo", selection: { type: "TESTS", testIds: [projects.find(({ id }) => id === "pytest-demo").testCatalog.containers[0].tests[0].id] } }]);
+  const nextOne = (projects) => ({ title: "the next one", executionId: "next", projectId: "pytest-demo", selection: { type: "TESTS", testIds: [projects.find(({ id }) => id === "pytest-demo").testCatalog.containers[0].tests[0].id] } });
+  const second = await begin((projects) => [slow, nextOne(projects), nextOne(projects)]);
   await Promise.race([second.cloud.finished, second.exit, new Promise((resolve) => { setTimeout(resolve, 120_000).unref(); })]);
   writeFileSync(join(data, "stop"), "");
   const code = await Promise.race([second.exit, new Promise((resolve) => { setTimeout(() => resolve("it did not stop"), 20_000).unref(); })]);
   second.cloud.close();
-  const [again, next] = second.cloud.seen.runs;
-  check("the same run is not repeated: it ends as an error", again?.report?.status === "ERROR" && /Run it again/.test(again.report.error) && readFileSync(pidFile, "utf8") === pid, JSON.stringify(again?.report) + second.output());
+  const [again, next, repeated] = second.cloud.seen.runs;
+  check("the same run is not repeated: it ends as an error", again?.report?.status === "ERROR" && /not repeated/.test(again.report.error) && readFileSync(pidFile, "utf8") === pid, JSON.stringify(again?.report) + second.output());
   check("the next one works", next?.report?.status === "PASSED" && code === 0, JSON.stringify(next?.report) + second.output());
+  check("one that ended is not repeated either", repeated?.report?.status === "ERROR" && !repeated.command, JSON.stringify(repeated?.report));
   const state = stateOf(data);
-  check("only the interrupted run stays, for diagnosis", isDeepStrictEqual(state, { database: [], work: ["run-0"], artifacts: [], reports: [] }), JSON.stringify(state));
+  check("only the interrupted run stays, for diagnosis", isDeepStrictEqual(state, { database: [], work: ["killed"], artifacts: [], reports: [] }), JSON.stringify(state));
 }
 
 // ---- What has to be equal -------------------------------------------------------------
@@ -266,6 +268,8 @@ check("it has the files it says, and no other", isDeepStrictEqual(inside, Object
 check("each one is as it was built", inside.every((name) => createHash("sha256").update(readFileSync(join(packaged, name))).digest("hex") === about.files?.[name]));
 const engine = readFileSync(join(packaged, "engine", "engine.mjs"), "utf8");
 check("the engine has no credential nor folder of who built it", !/\b(?:(?:qnx|qnr)_[0-9A-Za-z]{8}_[0-9A-Za-z]{32}|sk-ant-\w|re_[A-Za-z0-9]{8}_\w|gh[pousr]_\w{30}|github_pat_\w|AKIA[0-9A-Z]{16})|-----BEGIN [A-Z ]*PRIVATE KEY-----\n|postgres(ql)?:\/\/[^\s"'`$]+:[^\s"'`$]+@/.test(engine) && !engine.includes(homedir()));
+
+check("it has no window to choose folders", !/osascript|IFileOpenDialog|zenity|kdialog/.test(engine));
 
 const own = await use("packaged");
 const today = await use("current");

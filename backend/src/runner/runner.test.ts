@@ -217,43 +217,96 @@ test("a run chosen in the page happens in the computer and its result comes back
   assert.deepEqual(lines, Array.from({ length: 50 }, (_, index) => `line ${index + 1}`), "every line, once and in order");
 });
 
+/** What the computer keeps of its runs. */
+const workOf = () => readdirSync(join(base, "data", "work"));
+
 test("the files of a run leave the computer only when Qualnexa confirms them", async () => {
   const { client, project, messages } = await working();
-  const work = join(base, "data", "work");
   const send = client.result.bind(client);
   const during: string[][] = [];
 
   client.result = async (...values) => {
-    during.push(readdirSync(work));
-    // The first time the answer is lost on the way.
+    during.push(workOf());
+    // The first time it does not arrive.
     if (during.length === 1) throw new Error("socket closed");
     return send(...values);
   };
   const confirmed = await start(project);
   assert.equal((await ended(confirmed)).status, "NO_RESULTS");
-  await until(() => readdirSync(work).length === 0, "its folder to be deleted");
+  await until(() => workOf().length === 0, "its folder to be deleted");
   assert.deepEqual(during, [[confirmed], [confirmed]]);
-  assert.equal((await all("SELECT id FROM executions")).length, 1, "nothing of it stays in the database of the engine");
+  await until(async () => (await all("SELECT id FROM executions")).length === 1, "the database of the engine to be empty");
 
   client.result = async () => false;
   const refused = await start(project);
   await until(() => messages.some((text) => text.includes("does not have all the files")), "the message");
-  assert.deepEqual(readdirSync(work), [refused]);
-  assert.ok(existsSync(join(work, refused, "reports")));
+  assert.deepEqual(workOf(), [refused]);
+  assert.deepEqual(readdirSync(join(base, "data", "work", refused)).sort(), ["reports", "run.json"]);
 });
 
-test("an execution that had already begun here is not run again", async () => {
-  const executor = new FakeExecutor();
-  const { project, worker } = await working(executor);
+test("when the network fails after sending and before the answer, Qualnexa has it once and nothing is lost", async () => {
+  const { client, executor, project, messages } = await working();
+  const send = client.result.bind(client);
+  const answers: boolean[] = [];
+  client.result = async (...values) => {
+    answers.push(await send(...values));
+    if (answers.length === 1) throw new Error("socket closed");
+    return answers.at(-1) ?? false;
+  };
+  const id = await start(project);
+  const { status: outcome, finishedAt } = await ended(id);
+  await until(() => messages.some((text) => text.includes("does not have all the files")), "the message");
+
+  assert.deepEqual(answers, [true, false], "the second one changes nothing");
+  const job = await getExecutionJob(id);
+  assert.deepEqual([job?.status, job?.finishedAt], [outcome, finishedAt]);
+  assert.deepEqual(workOf(), [id], "without the answer its files are not deleted");
+  assert.equal(executor.specifications.length, 1);
+});
+
+test("the network can fail after accepting a run: it runs once and tells it later", async () => {
+  const { client, executor, project } = await working();
+  const send = client.events.bind(client);
+  let failures = 0;
+  client.events = async (...values) => {
+    if (failures === 0) {
+      failures += 1;
+      throw new Error("socket closed");
+    }
+    return send(...values);
+  };
+  const id = await start(project);
+  await until(() => executor.specifications.length > 0, "the process");
+  assert.equal((await getExecutionJob(id))?.status, "QUEUED", "Qualnexa only says what it knows");
+  assert.equal((await ended(id)).status, "NO_RESULTS");
+  assert.equal((await logOf(id)).filter((line) => /^line \d+$/.test(line)).length, 50);
+  assert.equal(executor.specifications.length, 1);
+});
+
+test("the same execution sent again is not run twice", async () => {
+  const { executor, project, worker } = await working();
   const execute = worker.execute.bind(worker);
+  let times = 2;
+  worker.execute = async (task) => { for (let turn = 0; turn < times; turn += 1) await execute(task); };
+
+  // After it ended: Qualnexa keeps the result that it had.
+  const id = await start(project);
+  assert.equal((await ended(id)).status, "NO_RESULTS");
+  const next = await start(project);
+  await ended(next);
+  assert.equal((await getExecutionJob(id))?.status, "NO_RESULTS");
+  assert.equal(executor.specifications.length, 2, "one for each execution");
+
+  // The engine died before saying that it had begun.
+  times = 1;
   worker.execute = (task) => {
-    beginWork(task.executionId);
+    beginWork(task.executionId, "shop");
     return execute(task);
   };
   const job = await ended(await start(project));
   assert.equal(job.status, "ERROR");
-  assert.match(job.error ?? "", /Run it again/);
-  assert.equal(executor.specifications.length, 0);
+  assert.match(job.error ?? "", /not repeated/);
+  assert.equal(executor.specifications.length, 2);
 });
 
 test("the computer refuses what is not in its own code", async () => {

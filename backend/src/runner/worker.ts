@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { selectionSchema } from "../api/execution-routes.js";
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
+import { insideDirectory } from "../config/data-dir.js";
 import { getExecutionJob, isActiveStatus } from "../core/execution/execution-store.js";
 import { readLogEntries } from "../core/execution/execution-log-store.js";
 import type { ExecutionService } from "../core/execution/execution-service.js";
@@ -16,7 +17,7 @@ import { RefusedError, type RunnerClient } from "./client.js";
 import { configVersion, readConfig, withFolder, writeConfig, type SharedFolder } from "./config.js";
 import { ProjectFinder, type FoundProject } from "./find-projects.js";
 import { NoPickerError, shareFolder, type PickFolder } from "./share-folder.js";
-import { beginWork, clearWork, forgetOldWork, keepWork, KEEP_DAYS, noteWork } from "./work.js";
+import { beginWork, clearWork, forgetOldWork, keepWork, KEEP_DAYS, undoWork } from "./work.js";
 
 /** How often the folders are read again, to notice new or changed tests. */
 const RESCAN_MS = 10 * 60_000;
@@ -207,20 +208,21 @@ export class RunnerWorker {
   }
 
   async execute(task: RunnerTask): Promise<void> {
-    const { execution, log } = this.options;
     const folder = readConfig().folders.find((item) => item.id === task.projectId);
-    let job: ExecutionJob;
-
+    let directory: string | undefined;
     try {
       forgetOldWork();
-      if (!beginWork(task.executionId)) {
-        await this.refuse(task, "The engine stopped while this run was starting. Run it again.");
-        return;
-      }
+      directory = beginWork(task.executionId, folder?.name ?? "");
     } catch (error) {
-      await this.refuse(task, messageOf(error));
-      return;
+      return this.refuse(task, messageOf(error));
     }
+    if (!directory) return this.refuse(task, "This run had already begun in this computer and it is not repeated. Run it again.");
+    return insideDirectory(directory, () => this.executeHere(task, folder));
+  }
+
+  private async executeHere(task: RunnerTask, folder: SharedFolder | undefined): Promise<void> {
+    const { execution, log } = this.options;
+    let job: ExecutionJob;
 
     try {
       if (!folder) throw new Error("This computer no longer shares the project.");
@@ -234,10 +236,9 @@ export class RunnerWorker {
       const plan = await prepareExecutionPlan(execution, project, { projectId: project.id, selection, environment: task.environment });
       if (plan.status !== "READY") throw new Error(plan.readiness.filter((check) => check.status === "BLOCKED").map((check) => check.message).join(" "));
       job = (await execution.start(project, plan, "MANUAL")).job;
-      noteWork(task.executionId, job.id, folder.name);
     } catch (error) {
       await this.refuse(task, messageOf(error));
-      clearWork(task.executionId);
+      undoWork(task.executionId);
       return;
     }
 
@@ -251,7 +252,7 @@ export class RunnerWorker {
     log(`Finished ${folder?.name}: ${finished.status}.`);
 
     if (confirmed && left.length === 0) {
-      clearWork(task.executionId, job.id);
+      clearWork(task.executionId);
     } else {
       const path = keepWork(task.executionId, confirmed ? "Some files were too large to send." : "Qualnexa did not confirm the result.");
       log(`Qualnexa does not have all the files of this run. They stay ${KEEP_DAYS} days in ${path}.`);

@@ -137,7 +137,7 @@ test("an engine killed while it runs leaves no process, no phantom and no second
     assert.equal(status, "PASSED", output);
     assert.equal(result?.total, 1);
     await until(() => work().length === 1, "its folder to be deleted");
-    assert.deepEqual(readdirSync(join(data, "reports")), []);
+    assert.deepEqual(readdirSync(data).sort(), ["attempts", "postgres.lock", "work"], "everything of a run is in its folder");
     assert.equal(processes().length, 2);
     assert.equal((await all("SELECT id FROM executions")).length, 2, "one execution for each request");
 
