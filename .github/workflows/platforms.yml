@@ -1,0 +1,61 @@
+# Qualnexa on Windows and Linux: its tests, its build and a real run of each
+# kind of project on a computer without Java, Maven, Gradle, Node.js or Pytest.
+name: Windows and Linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/**"]
+    paths-ignore: ["**.md", "openspec/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Tests · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - run: npm ci --no-audit --no-fund --prefix frontend
+      - run: npm test --prefix backend
+      - if: ${{ !cancelled() }}
+        run: npm test --prefix frontend
+      - if: ${{ !cancelled() }}
+        run: npm run build
+
+  runs:
+    name: Runs without tools · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund --prefix backend
+      - name: Remove the tools of this machine
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/lib/jvm /usr/share/maven* /usr/share/gradle*
+          for tool in java javac mvn gradle node npm npx yarn pytest; do sudo rm -f "/usr/bin/$tool"; done
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - run: node e2e/platform_e2e.mjs
