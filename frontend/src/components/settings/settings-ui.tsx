@@ -16,7 +16,7 @@ export type SettingSource = "environment" | "settings" | "default";
 
 export interface SettingView {
   key: string;
-  section: "ai" | "email" | "auth" | "access" | "storage";
+  section: "ai" | "email" | "auth" | "access" | "storage" | "github";
   type: "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender";
   label: string;
   help?: string;

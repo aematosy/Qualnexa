@@ -42,10 +42,18 @@ const HOSTED_ROUTES = new Set([
   "GET /api/ingest/recent",
   "GET /api/ingest/qualnexa-publish.sh",
 
+  "GET /api/github/repositories",
+  "GET /api/github/workflows",
+  "PUT /api/projects/:id/github",
+  "DELETE /api/projects/:id/github",
+  "GET /api/projects/:id/github/inputs",
+
   "GET /api/runners",
   "POST /api/runners/codes",
   "PATCH /api/runners/:id",
   "DELETE /api/runners/:id",
+  "POST /api/runners/:id/projects",
+  "DELETE /api/runners/:id/projects/:projectId",
   "POST /api/runner/v1/connect",
   "POST /api/runner/v1/projects",
   "POST /api/runner/v1/next",
@@ -58,7 +66,7 @@ const HOSTED_ROUTES = new Set([
   "GET /api/executions/jobs/:id",
   "GET /api/executions/jobs/:id/logs",
   "GET /api/executions/jobs/:id/plan",
-  // These three only act on the projects of a connected computer.
+  // These three only act on the projects of a connected computer or of GitHub.
   "POST /api/executions/plan",
   "POST /api/executions/jobs",
   "POST /api/executions/jobs/:id/cancel",
@@ -102,7 +110,7 @@ const HOSTED_ROUTES = new Set([
 
 export const NOT_IN_HOSTED_MODE = {
   code: "not_in_hosted_mode",
-  message: "This Qualnexa receives results from CI: it does not run projects or read their files. Connect a pipeline from Integrations or a computer from Settings.",
+  message: "This Qualnexa receives results from CI: it does not run projects or read their files. Connect GitHub or a computer from Settings.",
 };
 
 /** Install it after the auth guard: without a session the answer is still 401. */

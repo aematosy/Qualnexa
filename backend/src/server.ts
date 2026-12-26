@@ -14,6 +14,14 @@ import {
 } from "./core/runners/runner-service.js";
 
 import {
+  GitHubRunService,
+} from "./core/github/github-run-service.js";
+
+import {
+  gitHubRoutes,
+} from "./api/github-routes.js";
+
+import {
   runnerRoutes,
 } from "./api/runner-routes.js";
 
@@ -363,6 +371,9 @@ const executionService =
 const runnerService =
   new RunnerService();
 
+const gitHubRunService =
+  new GitHubRunService();
+
 await authRoutes(
   app,
   accountService,
@@ -417,10 +428,14 @@ await executionRoutes(
   app,
   executionService,
   runnerService,
+  gitHubRunService,
 );
 
-// Computers connect to a published Qualnexa; a local one runs the tests itself.
-if (hosted) await runnerRoutes(app, runnerService);
+// Computers and the workflows of GitHub reach a published Qualnexa; a local one runs the tests itself.
+if (hosted) {
+  await runnerRoutes(app, runnerService);
+  await gitHubRoutes(app, gitHubRunService);
+}
 
 await reportRoutes(app);
 

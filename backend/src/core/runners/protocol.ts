@@ -13,6 +13,7 @@ export const NEXT_WAIT_MS = 25_000;
 
 export const MAX_RESULT_BYTES = 50 * 1024 * 1024;
 export const MAX_RESULT_FILES = 200;
+export const MAX_FOUND = 200;
 
 export interface ConnectAnswer {
   token: string;
@@ -21,6 +22,26 @@ export interface ConnectAnswer {
 
 /** A project as the computer describes it: `id` is its own, and no path leaves it. */
 export type SharedProject = Omit<ProjectManifest, "source" | "available">;
+
+/** A project inside a folder that was authorised, not shared yet. */
+export interface FoundSummary {
+  id: string;
+  name: string;
+  /** From the authorised folder on. */
+  path: string;
+  frameworks: string[];
+}
+
+/** Says that this runner understands the changes of `NextAnswer`. */
+export const RUNNER_PROTOCOL = 2;
+
+/** `id` is one the computer gave: of a project it found, or of one it shares. */
+export type ShareChange = { type: "SHARE" | "STOP_SHARING"; id: string } | { type: "SEND_AGAIN" };
+
+export interface NextAnswer {
+  task?: RunnerTask | undefined;
+  change?: ShareChange | undefined;
+}
 
 export interface RunnerTask {
   executionId: string;

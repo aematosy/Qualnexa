@@ -92,11 +92,12 @@ export function formatBytes(
 
 /** What an execution ran: its selection, or its origin when a pipeline published it. */
 export function describeRun(
-  run: { selection?: ExecutionSelection; trigger: string },
+  run: { selection?: ExecutionSelection; trigger: string; ci?: object },
 ): string {
-  return run.selection === undefined && run.trigger === "CI"
-    ? "Published from CI"
-    : describeSelection(run.selection);
+  if (run.selection !== undefined) return describeSelection(run.selection);
+  if (run.trigger === "CI") return "Published from CI";
+  // Started here, for its workflow to run it.
+  return run.ci ? "Run in GitHub" : describeSelection(undefined);
 }
 
 /** "node 22" or "npm". Detectors write "unspecified" when the project names no version. */

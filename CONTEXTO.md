@@ -237,8 +237,15 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 | 2026-12-25 | Almacén de archivos con dos implementaciones (carpeta y S3) y `aws4fetch` para firmar, sin el SDK de AWS. Credenciales solo en el entorno. Lo que queda en la carpeta local es lo pendiente de subir, sin otra lista. Un fallo del almacén nunca cambia un resultado: 503 al leer y reintento al guardar. Conservación desactivada por defecto; al vencer se borran archivos o log, nunca la ejecución. |
 | 2026-12-25 | Modo nube con interruptor propio (`QUALNEXA_HOSTED`, no `NODE_ENV`) y lista de rutas permitidas, no prohibidas. Render sin Docker: se prueba lo mismo que se despliega. Direcciones configurables solo públicas, comprobadas al conectar. IP del visitante solo de la cabecera que se configure. Las guardas deciden por la ruta que va a responder (`request.routeOptions.url`), nunca por el texto de la dirección. |
 | 2026-12-26 | Run en la versión publicada con un ejecutor propio en el equipo del usuario, no con GitHub Actions (lo pidió el usuario). El equipo siempre llama; el servidor nunca envía comandos ni rutas. Lo que un equipo pide en vacío no puede leer la base, para no agotar las horas gratuitas de Neon. |
+| 2026-12-26 | La versión publicada ejecuta de dos formas, pedido del usuario: en GitHub (con su equipo apagado) y en su equipo. Lo de GitHub se une por el id de su ejecución con la ingesta existente, y los valores que se preguntan son los `inputs` del workflow. |
 
 ## 9. Bitácora (versionada)
+
+### 1.21.0 — 2026-12-26
+- **Run en GitHub Actions desde la página:** clave en Settings → GitHub, conexión de un proyecto a un workflow, seguimiento, cancelación y resultado en la misma ejecución. Change archivado `2026-12-26-github-runs`.
+- **Añadir proyectos del equipo desde la página:** se autoriza una carpeta general y se eligen con **Add**.
+- Verificado con una copia en modo nube y Chrome: equipo real (añadir, ejecutar y quitar) y un GitHub simulado que usa el script de publicación real. **Sin probar con el GitHub real**: necesita la clave del usuario.
+- Un equipo con la versión 1.20.0 sigue ejecutando, pero no ofrece proyectos hasta actualizar su carpeta de Qualnexa.
 
 ### 1.20.0 — 2026-12-26
 - **Ejecutar desde la página publicada, en el equipo del usuario y sin GitHub:** se conecta una vez con un código (Settings → Computers), arranca con la sesión y ejecuta solo las carpetas compartidas. Change archivado `2026-12-26-connected-computers`.

@@ -7,6 +7,7 @@ import type {
 } from "./model.js";
 
 import {
+  listProjects,
   saveProject,
 } from "./project-store.js";
 
@@ -25,17 +26,22 @@ export function ciSlug(name: string): string {
  * executions arrive from pipelines. Identity is `ci://<slug>`, so the same
  * name always maps to the same project.
  */
-export function registerCiProject(name: string): Promise<ProjectManifest> {
+export async function registerCiProject(name: string): Promise<ProjectManifest> {
   const slug = ciSlug(name);
 
   if (!slug) {
     throw new Error("The project name needs letters or digits.");
   }
 
+  const location = `ci://${slug}`;
+  // The same name again: it keeps what was configured since.
+  const existing = (await listProjects()).find((project) => project.source.location === location);
+  if (existing) return existing;
+
   return saveProject({
     id: randomUUID(),
     name: name.trim(),
-    source: { type: "CI", location: `ci://${slug}` },
+    source: { type: "CI", location },
     runtimes: [],
     buildTools: [],
     frameworks: [],

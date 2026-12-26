@@ -52,22 +52,37 @@ Si falta algo, Qualnexa no arranca y los logs de Render dicen qué variable es.
 
 ## Ejecutar los tests desde la página
 
-Los tests corren en tu equipo, con su Java, su Maven y sus navegadores. No hace falta GitHub.
+Hay dos formas, y puedes usar las dos. **En tu equipo**: tiene que estar encendido, y no hace falta GitHub. **En GitHub**: funciona con tu equipo apagado.
 
-1. En la página: **Settings → Computers → Connect a computer**. Escribe la carpeta de tus tests y copia el comando.
+### En GitHub
+
+1. **Settings → GitHub → Create the key in GitHub**. En *Repository access* elige *Only select repositories* y marca los de tus tests. Copia la clave, pégala en la página y pulsa **Save** y **Test the key**.
+2. En un proyecto que ya recibe resultados, **Connect GitHub**. En uno nuevo, **Add project → In GitHub Actions**.
+3. Pulsa **Run**. El resultado y el reporte llegan solos.
+
+- El workflow necesita `workflow_dispatch` entre sus `on:` y los pasos de **Integrations**, que envían los resultados.
+- Si declara `inputs` (por ejemplo, etiquetas), la página los pregunta al pulsar Run.
+- La clave caduca a los 90 días, salvo que elijas otro plazo: entonces crea otra y guárdala en el mismo sitio.
+- Solo ejecutan los administradores, salvo que lo permitas al conectar el proyecto.
+
+### En tu equipo
+
+Los tests corren con su Java, su Maven y sus navegadores.
+
+1. En la página: **Settings → Computers → Connect a computer**. Escribe la carpeta donde guardas tus proyectos y copia el comando.
 2. En tu equipo, abre una terminal en la carpeta de Qualnexa y pega el comando. Solo se hace una vez: después arranca al iniciar sesión.
-3. El proyecto aparece en **Projects** con el botón **Run**.
+3. En **Projects → Add project** aparecen los proyectos encontrados: pulsa **Add** en el que quieras y después **Run**.
 
 | Para | Comando, en la carpeta de Qualnexa |
 |---|---|
-| Compartir otra carpeta | `npm run runner -- add "/ruta/de/tus/tests"` |
+| Compartir otra carpeta o proyecto | `npm run runner -- add "/ruta/de/tus/tests"` |
 | Dejar de compartirla | `npm run runner -- remove "/ruta/de/tus/tests"` |
 | Ver cómo está | `npm run runner -- status` |
 | Pararlo y que no arranque más | `npm run runner -- uninstall` |
 
 - Con el equipo apagado o suspendido, la ejecución espera a que vuelva.
 - Al principio solo ejecutan los administradores. En **Computers** puedes permitirlo al resto del equipo.
-- El equipo solo ejecuta tests de las carpetas compartidas, y no envía su código. La salida de cada ejecución sí se ve en Qualnexa, con las rutas que escriba tu herramienta.
+- El equipo solo ejecuta tests de los proyectos añadidos. De los demás proyectos de la carpeta envía el nombre, el framework y su ruta dentro de ella. No envía su código. La salida de cada ejecución sí se ve en Qualnexa, con las rutas que escriba tu herramienta.
 - Si mueves la carpeta de Qualnexa o actualizas Java, vuelve a conectar el equipo con un código nuevo.
 - En macOS, si la carpeta está en Escritorio, Documentos o Descargas, el sistema puede impedir que se lea en segundo plano: usa otra.
 

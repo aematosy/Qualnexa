@@ -46,7 +46,7 @@ function Welcome({ onAddProject }: { onAddProject: () => void }) {
       <section className="panel overflow-hidden rounded-panel px-6 pb-9 pt-8 text-center">
         <PipelineArt />
         <h2 className="mt-6 text-[22px] font-semibold tracking-[-0.02em]">Add your first project</h2>
-        <p className="mx-auto mb-5 mt-1.5 max-w-lg text-[14px] leading-6 text-[var(--text-tertiary)]">{HOSTED ? "Run the tests of your computer from here, or receive the results of your pipelines. Qualnexa keeps them together." : "Qualnexa finds its tests and runs them from here. The repository stays in its folder."}</p>
+        <p className="mx-auto mb-5 mt-1.5 max-w-lg text-[14px] leading-6 text-[var(--text-tertiary)]">{HOSTED ? "Run the tests of your computer or of GitHub from here, or receive the results of your pipelines. Qualnexa keeps them together." : "Qualnexa finds its tests and runs them from here. The repository stays in its folder."}</p>
         <button type="button" onClick={onAddProject} className="qn-btn qn-btn-primary h-10 px-5 text-[14px]"><Plus size={16} />Add project</button>
       </section>
       <ol className="qn-stagger mt-4 grid gap-4 md:grid-cols-3">
@@ -65,7 +65,7 @@ function Welcome({ onAddProject }: { onAddProject: () => void }) {
 function ProjectCard({ project, runs, now, onOpen, onRun }: { project: ProjectManifest; runs: ExecutionSummary[]; now: number; onOpen: () => void; onRun: () => void }) {
   const last = runs[0];
   const ci = onlyResults(project.source.type, HOSTED);
-  const place = ci ? "Results published from CI" : !onComputer(project.source.type) ? project.source.location : project.available === false ? "No longer shared by its computer" : `Runs on ${project.source.provider ?? "your computer"}`;
+  const place = project.github ? `GitHub · ${project.github.repository}` : ci ? "Results published from CI" : !onComputer(project.source.type) ? project.source.location : project.available === false ? "No longer shared by its computer" : `Runs on ${project.source.provider ?? "your computer"}`;
   const framework = project.frameworks.map((item) => item.displayName).join(", ") || (ci ? "From reports" : "Custom command");
 
   return (
@@ -88,7 +88,7 @@ function ProjectCard({ project, runs, now, onOpen, onRun }: { project: ProjectMa
         {last ? <><StatusStrip statuses={runs.slice(0, 12).map((run) => run.status).reverse()} /><span className="whitespace-nowrap text-[12px] text-[var(--text-quaternary)]">{formatRelativeTime(last.finishedAt ?? last.createdAt, now)}</span></>
           : <span className="text-[12.5px] text-[var(--text-quaternary)]">Never run</span>}
         <span className="ml-auto">
-          {ci ? <span className="text-[12px] text-[var(--text-quaternary)]">Runs in CI</span>
+          {ci && !project.github ? <span className="text-[12px] text-[var(--text-quaternary)]">Runs in CI</span>
             : <button type="button" onClick={onRun} disabled={project.available === false} aria-label={`Run ${project.name}`} className="qn-btn qn-btn-secondary qn-btn-sm relative z-10"><Play size={13} />Run</button>}
         </span>
       </div>
@@ -112,7 +112,7 @@ export function ProjectsView({ projects, jobs, loading, error, onRetry, onAddPro
 
   return (
     <div className="qn-page">
-      <PageHeader title="Projects" description={HOSTED ? "The suites that run on your computers or publish their results here" : projects.length > 0 ? `${plural(projects.length, "project")} with ${plural(tests, "test")} ready to run` : "The automation repositories Qualnexa can run"}>
+      <PageHeader title="Projects" description={HOSTED ? "The suites that run on your computers, in GitHub, or publish their results here" : projects.length > 0 ? `${plural(projects.length, "project")} with ${plural(tests, "test")} ready to run` : "The automation repositories Qualnexa can run"}>
         {(projects.length > 0 || error) && <button type="button" onClick={onAddProject} className="qn-btn qn-btn-primary"><Plus size={15} />Add project</button>}
       </PageHeader>
 

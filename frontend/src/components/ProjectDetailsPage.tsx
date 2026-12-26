@@ -1,6 +1,6 @@
 import { toolLabel } from "../lib/execution-format";
 import { useEffect, useState } from "react";
-import { ArrowLeft, FlaskConical, Play, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, FlaskConical, Play, RefreshCw, Workflow, X } from "lucide-react";
 
 import type { ProjectManifest } from "../types/api-project";
 import type { ExecutionSelection } from "../types/execution";
@@ -11,6 +11,7 @@ import { fetchExecutions } from "../lib/executions-api";
 import { formatRescanSummary, rescanAvailability, rescanProject } from "../lib/project-rescan";
 import { HOSTED } from "../lib/platform";
 import { onComputer, onlyResults } from "../lib/project-source";
+import { GitHubLinkDialog } from "./github/GitHubLinkDialog";
 import { StatusStrip } from "./dashboard/charts";
 import { ExecutionList } from "./ExecutionList";
 import { TestTreePanel } from "./TestTreePanel";
@@ -19,6 +20,8 @@ import { EmptyState, Section } from "./ui";
 interface Props {
   project: ProjectManifest;
   tab: ProjectTab;
+  /** An administrator: connects it to GitHub. */
+  canManage: boolean;
   refreshKey: string;
   onExecute: (selection: ExecutionSelection) => void;
   onOpenRun: (job: ExecutionSummary) => void;
@@ -30,10 +33,11 @@ const TABS: { id: ProjectTab; label: string }[] = [{ id: "OVERVIEW", label: "Tes
 
 const count = (value: number, word: string) => `${value.toLocaleString("en-US")} ${word.toLowerCase()}${value === 1 ? "" : "s"}`;
 
-export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpenRun, onProjectUpdated }: Props) {
+export function ProjectDetailsPage({ project, tab, canManage, refreshKey, onExecute, onOpenRun, onProjectUpdated }: Props) {
   const [recent, setRecent] = useState<ExecutionSummary[]>([]);
   const [rescanning, setRescanning] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null);
+  const [linking, setLinking] = useState(false);
   const [now] = useState(() => Date.now());
 
   const vocabulary = project.frameworks[0]?.vocabulary ?? { container: "File", test: "Test", label: "Tag" };
@@ -67,6 +71,10 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
     }
   }
 
+  const connectable = HOSTED && canManage && project.source.type === "CI";
+  // Its last run says which repository it comes from.
+  const repository = recent.map((run) => /^https:\/\/github\.com\/([^/]+\/[^/]+)\/actions\//.exec(run.ci?.pipelineUrl ?? "")?.[1]).find(Boolean);
+
   const stack: [string, string[]][] = [
     ["Framework", project.frameworks.map((item) => [item.displayName, item.version].filter(Boolean).join(" "))],
     ["Runtime", project.runtimes.map((item) => toolLabel(item))],
@@ -81,8 +89,14 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
         <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             <h1 className="qn-title">{project.name}</h1>
-            <p className="mt-0.5 break-all text-[13px] text-[var(--text-tertiary)]">{ciOnly ? "Results published from CI" : computer ? (project.available === false ? `${project.source.provider ?? "Its computer"} no longer shares it` : `Runs on ${project.source.provider ?? "your computer"}`) : project.source.location}{project.inspectedAt && <span className="whitespace-nowrap"> · read {formatRelativeTime(project.inspectedAt, now)}</span>}</p>
+            <p className="mt-0.5 break-all text-[13px] text-[var(--text-tertiary)]">{project.github ? `Runs in GitHub · ${project.github.repository}` : ciOnly ? "Results published from CI" : computer ? (project.available === false ? `${project.source.provider ?? "Its computer"} no longer shares it` : `Runs on ${project.source.provider ?? "your computer"}`) : project.source.location}{project.inspectedAt && <span className="whitespace-nowrap"> · read {formatRelativeTime(project.inspectedAt, now)}</span>}</p>
           </div>
+          {(project.github || connectable) && (
+            <div className="flex gap-2">
+              {connectable && <button type="button" onClick={() => setLinking(true)} className="qn-btn qn-btn-secondary"><Workflow size={14} />{project.github ? "GitHub" : "Connect GitHub"}</button>}
+              {project.github && <button type="button" onClick={() => onExecute({ type: "ALL" })} className="qn-btn qn-btn-primary"><Play size={14} />Run</button>}
+            </div>
+          )}
           {!ciOnly && (
             <div className="flex gap-2">
               {rescan !== "HIDDEN" && (
@@ -96,6 +110,8 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
           )}
         </header>
       </div>
+
+      {linking && <GitHubLinkDialog project={project} repository={repository} onClose={() => setLinking(false)} onSaved={(updated) => { onProjectUpdated(updated); setLinking(false); }} />}
 
       {notice && (
         <div role="status" className={`animate-pop-in mt-4 flex items-center justify-between gap-3 rounded-control border px-3.5 py-2 text-[13px] ${notice.error ? "border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]" : "border-[var(--success-soft-border)] bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]"}`}>

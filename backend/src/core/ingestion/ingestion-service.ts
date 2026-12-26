@@ -6,6 +6,7 @@ import {
   copyFile,
   mkdir,
   readdir,
+  rename,
   rm,
   stat,
 } from "node:fs/promises";
@@ -33,12 +34,19 @@ import type {
 
 import {
   findExecutionByExternalId,
+  getLiveExecutionJob,
+  isActiveStatus,
+  listActiveExecutionJobs,
   saveExecutionJob,
 } from "../execution/execution-store.js";
 
 import {
   appendLogEntries,
 } from "../execution/execution-log-store.js";
+
+import {
+  gitHubRunOf,
+} from "../github/github-run-service.js";
 
 import {
   emitExecutionFinished,
@@ -260,6 +268,9 @@ function validDate(value: string | undefined): string | undefined {
  * local runs, linked to the project's catalog when it has one, and stored.
  */
 export class IngestionService {
+  /** Executions started from Qualnexa whose results are being stored. */
+  private readonly completing = new Set<string>();
+
   constructor(
     private readonly linkers: TestResultLinker[] = [],
     private readonly triage?: TriageStarter,
@@ -294,8 +305,28 @@ export class IngestionService {
     };
   }
 
-  /** Parses the files already written in the execution's ingest directory and stores the execution. */
+  /**
+   * Parses the files already written in the execution's ingest directory and
+   * stores the execution. When Qualnexa started that run of GitHub, they are
+   * the results of the execution that is waiting for them.
+   */
   async complete(projectId: string, executionId: string, metadata: IngestMetadata): Promise<IngestOutcome> {
+    const run = metadata.ciProvider === "github" ? gitHubRunOf(metadata) : undefined;
+    const waiting = run === undefined ? undefined : listActiveExecutionJobs()
+      .find((job) => job.projectId === projectId && job.github?.runId === run && !this.completing.has(job.id));
+    if (!waiting) return this.store(projectId, executionId, metadata);
+
+    this.completing.add(waiting.id);
+    try {
+      await rm(reportsDirectoryFor(waiting.id), { recursive: true, force: true });
+      await rename(reportsDirectoryFor(executionId), reportsDirectoryFor(waiting.id));
+      return await this.store(projectId, waiting.id, metadata);
+    } finally {
+      this.completing.delete(waiting.id);
+    }
+  }
+
+  private async store(projectId: string, executionId: string, metadata: IngestMetadata): Promise<IngestOutcome> {
     const project = await getProject(projectId);
 
     if (!project) {
@@ -370,21 +401,27 @@ export class IngestionService {
     const startedAt = validDate(metadata.startedAt)
       ?? (result?.durationMs ? new Date(Date.parse(finishedAt) - result.durationMs).toISOString() : finishedAt);
 
+    // Read now: following it may have updated it meanwhile.
+    const live = getLiveExecutionJob(executionId);
+    const waiting = live && isActiveStatus(live.status) ? live : undefined;
+    const beganAt = waiting?.startedAt ?? startedAt;
+
     const job: ExecutionJob = {
-      id: executionId,
       planId: "ci",
+      trigger: "CI",
+      ...waiting,
+      id: executionId,
       projectId: project.id,
       projectName: project.name,
       frameworks: metadata.framework
         ? [FRAMEWORK_NAMES[metadata.framework.toLowerCase()] ?? metadata.framework]
         : project.frameworks.map((framework) => framework.displayName),
-      environment: metadata.environment,
+      environment: metadata.environment ?? waiting?.environment,
       status,
       lifecycleStatus: "COMPLETED",
-      trigger: "CI",
-      startedAt,
+      startedAt: beganAt,
       finishedAt,
-      durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt)),
+      durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(beganAt)),
       result,
       error,
       artifacts,

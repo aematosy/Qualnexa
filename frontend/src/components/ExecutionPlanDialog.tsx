@@ -22,7 +22,7 @@ export function ExecutionPlanDialog({ plan, loading, starting, error, onClose, o
   return (
     <Dialog
       title="Review the execution"
-      description={plan ? `${plan.testCount} ${plan.testCount === 1 ? "test" : "tests"} in ${plan.containerCount} ${plan.containerCount === 1 ? "file" : "files"}` : loading ? "Resolving the tests and checking this machine" : undefined}
+      description={plan ? plan.testCount === 0 ? plan.projectName : `${plan.testCount} ${plan.testCount === 1 ? "test" : "tests"} in ${plan.containerCount} ${plan.containerCount === 1 ? "file" : "files"}` : loading ? "Checking that everything is ready" : undefined}
       onClose={onClose}
       footer={(
         <>
@@ -49,7 +49,7 @@ export function ExecutionPlanDialog({ plan, loading, starting, error, onClose, o
           </ul>
 
           <h3 className="mb-2 text-[13px] font-semibold">Tests that will run</h3>
-          {plan.selectedTests.length === 0 ? <p className="text-[13px] text-[var(--text-tertiary)]">The command decides which tests run.</p> : (
+          {plan.selectedTests.length === 0 ? <p className="text-[13px] text-[var(--text-tertiary)]">{plan.frameworks.length === 0 && plan.buildTools.length === 0 ? "The workflow or the command decides which tests run." : "The command decides which tests run."}</p> : (
             <ul className="max-h-72 overflow-y-auto rounded-control border border-[var(--hairline)]">
               {plan.selectedTests.slice(0, SHOWN_TESTS).map((test) => (
                 <li key={test.id} className="border-b border-[var(--hairline)] px-3.5 py-2 last:border-0">

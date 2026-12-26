@@ -50,6 +50,9 @@ import {
   type SettingView,
 } from "./settings-ui";
 
+/** GitHub's own form, already filled in with the least that is needed. */
+const GITHUB_KEY_PAGE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: "Qualnexa", description: "Runs the tests from Qualnexa", contents: "read", actions: "write", expires_in: "90" })}`;
+
 interface ConfigSnapshot {
   settings: SettingView[];
   oauth: { google: string; github: string };
@@ -60,7 +63,7 @@ interface ConfigSnapshot {
   frontendUrl: string;
 }
 
-export type ConfigSection = "ai" | "email" | "signin" | "storage";
+export type ConfigSection = "ai" | "email" | "signin" | "storage" | "github";
 
 type TestResult = { ok: boolean; text: string } | null;
 
@@ -151,11 +154,11 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
   const control = (key: string, label?: string) => byKey.has(key) ? <SettingControl key={key} setting={setting(key)} draft={draft} onChange={change} labelOverride={label} /> : null;
   const discard = (keys: string[]) => keys.forEach((key) => change(key, undefined));
 
-  async function runTest(url: string, describe: (body: Record<string, unknown>) => string) {
+  async function runTest(url: string, describe: (body: Record<string, unknown>) => string, method = "POST") {
     setTesting(true);
     setResult(null);
     try {
-      const response = await fetch(url, { method: "POST", credentials: "include" });
+      const response = await fetch(url, { method, credentials: "include" });
       const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       setResult(response.ok ? { ok: true, text: describe(body) } : { ok: false, text: String(body.message ?? `Failed (${response.status}).`) });
     } catch (cause) {
@@ -228,6 +231,35 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
           actions={<Button tone="primary" disabled={testing || dirty} onClick={() => void runTest("/api/settings/test/email", (body) => String(body.message ?? "Sent."))}>{testing ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}Send test email</Button>}
         >
           {dirty && <p className="text-[12px] text-[var(--text-tertiary)]">Save your changes first.</p>}
+          <TestOutcome result={result} />
+        </Panel>
+      </div>
+    );
+  }
+
+  if (section === "github") {
+    const keys = ["QUALNEXA_GITHUB_TOKEN"];
+    const dirty = keys.some((key) => key in draft);
+    const describe = (body: unknown) => {
+      const names = (body as { name: string }[]).map((item) => item.name);
+      return names.length === 0 ? "GitHub accepts the key, but it includes no repository." : `GitHub accepts the key. It sees ${names.length === 1 ? "1 repository" : `${names.length} repositories`}: ${names.slice(0, 5).join(", ")}${names.length > 5 ? "…" : ""}`;
+    };
+    return (
+      <div className="space-y-4">
+        {errorBanner}
+        <Panel title="Run tests in GitHub" description="With a key of GitHub, Qualnexa starts your workflows and their results come back here. Your computer can be off."
+          actions={<SaveBar keys={keys} draft={draft} saving={saving} saved={saved} onSave={() => void save(keys).then(() => setResult(null))} onDiscard={() => discard(keys)} />}>
+          <ol className="mb-4 list-decimal space-y-1.5 pl-5 text-[13px] leading-5 text-[var(--text-secondary)]">
+            <li><a className="inline-flex items-center gap-0.5 font-semibold text-[var(--accent-strong)]" href={GITHUB_KEY_PAGE} target="_blank" rel="noreferrer">Create the key in GitHub<ExternalLink size={11} /></a>. Its permissions are already chosen: start workflows and read the code.</li>
+            <li>In <b className="font-medium">Repository access</b>, choose <b className="font-medium">Only select repositories</b> and mark those of your tests.</li>
+            <li>Copy the key and paste it here. It is stored encrypted and never shown again.</li>
+          </ol>
+          {control("QUALNEXA_GITHUB_TOKEN")}
+          <p className="mt-3 text-[12px] text-[var(--text-quaternary)]">Then, in Projects → Add project, choose GitHub Actions. A project that already receives results has the button Connect GitHub.</p>
+        </Panel>
+        <Panel title="Test the key" description="Asks GitHub which repositories it sees. It starts nothing."
+          actions={<Button tone="primary" disabled={testing || dirty || !setting("QUALNEXA_GITHUB_TOKEN")?.set} onClick={() => void runTest("/api/github/repositories", describe, "GET")}>{testing ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}Test the key</Button>}>
+          {dirty && <p className="text-[12px] text-[var(--text-tertiary)]">Save the key first.</p>}
           <TestOutcome result={result} />
         </Panel>
       </div>

@@ -19,6 +19,9 @@ export type ExecutionSelection =
       containerId?: string;
     };
 
+/** Values for the workflow of a project that runs in GitHub. */
+export type ExecutionParameters = Record<string, string>;
+
 export interface SelectedTest {
   id: string;
   name: string;

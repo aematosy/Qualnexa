@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
 import type { ExecutionArtifact } from "../core/execution/model.js";
-import { MAX_RESULT_BYTES, MAX_RESULT_FILES, NEXT_WAIT_MS, type RunnerResult, type SharedProject } from "../core/runners/protocol.js";
+import { MAX_FOUND, MAX_RESULT_BYTES, MAX_RESULT_FILES, NEXT_WAIT_MS, RUNNER_PROTOCOL, type RunnerResult, type SharedProject } from "../core/runners/protocol.js";
 import type { RunnerService } from "../core/runners/runner-service.js";
 import type { Runner } from "../core/runners/runner-store.js";
 import { withKarateDetails } from "../results/karate-report.js";
@@ -48,6 +48,8 @@ const projectSchema = z.object({
   inspectionStatus: z.enum(["INSPECTED", "PARTIAL", "UNSUPPORTED", "FAILED"]),
   inspectedAt: z.iso.datetime().optional(),
 });
+
+const foundSchema = z.array(z.object({ id: z.string().regex(/^[\w-]{1,80}$/), name: text(300), path: text(2_000), frameworks: z.array(text(120)).max(20) })).max(MAX_FOUND);
 
 const eventsSchema = z.object({
   started: z.object({ at: z.iso.datetime(), command: text(20_000) }).optional(),
@@ -100,6 +102,17 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   app.delete<{ Params: { id: string } }>("/api/runners/:id", { preHandler: requireAdmin }, async (request, reply) =>
     await runners.disconnect(request.params.id) ? { ok: true } : reply.code(404).send({ message: "Computer not found." }));
 
+  const cannotAsk = { message: "That computer is off or asleep, or no longer offers the project. Turn it on and try again." };
+
+  app.post<{ Params: { id: string } }>("/api/runners/:id/projects", { preHandler: requireAdmin }, async (request, reply) => {
+    const parsed = z.object({ foundId: text(80) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ message: "Choose a project." });
+    return runners.share(request.params.id, parsed.data.foundId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk);
+  });
+
+  app.delete<{ Params: { id: string; projectId: string } }>("/api/runners/:id/projects/:projectId", { preHandler: requireAdmin }, async (request, reply) =>
+    await runners.stopSharing(request.params.id, request.params.projectId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk));
+
   // --- The computer, with its token --------------------------------------------------
 
   const attempts = new RateLimiter(20, 60_000);
@@ -136,9 +149,9 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   app.post("/api/runner/v1/projects", { bodyLimit: 20 * MB }, async (request, reply) => {
     const runner = await identify(request, reply);
     if (!runner) return reply;
-    const parsed = z.object({ projects: z.array(projectSchema).max(100) }).safeParse(request.body);
+    const parsed = z.object({ projects: z.array(projectSchema).max(100), found: foundSchema.default([]) }).safeParse(request.body);
     if (!parsed.success) return invalid(reply, parsed.error);
-    await runners.syncProjects(runner, parsed.data.projects as SharedProject[]);
+    await runners.syncProjects(runner, parsed.data.projects as SharedProject[], parsed.data.found);
     return { ok: true };
   });
 
@@ -147,7 +160,9 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     if (!runner) return reply;
     const gone = new AbortController();
     reply.raw.once("close", () => gone.abort());
-    return { task: await runners.next(runner, NEXT_WAIT_MS, gone.signal) ?? null };
+    const understands = z.object({ protocol: z.literal(RUNNER_PROTOCOL) }).safeParse(request.body).success;
+    const { task, change } = await runners.next(runner, NEXT_WAIT_MS, gone.signal, understands);
+    return { task: task ?? null, change };
   });
 
   app.post<{ Params: { id: string } }>("/api/runner/v1/executions/:id/events", { bodyLimit: 5 * MB }, async (request, reply) => {

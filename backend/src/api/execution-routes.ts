@@ -23,6 +23,23 @@ import {
 } from "../core/runners/runner-service.js";
 
 import {
+  GitHubError,
+} from "../core/github/github-client.js";
+
+import {
+  GitHubNotConfiguredError,
+  GitHubRunService,
+} from "../core/github/github-run-service.js";
+
+import type {
+  RemoteExecutor,
+} from "../core/execution/remote-executor.js";
+
+import type {
+  ProjectManifest,
+} from "../core/project/model.js";
+
+import {
   NOT_IN_HOSTED_MODE,
 } from "./hosted-guard.js";
 
@@ -283,7 +300,13 @@ export async function executionRoutes(
     ExecutionService,
   runners:
     RunnerService = new RunnerService(),
+  gitHub:
+    GitHubRunService = new GitHubRunService(),
 ): Promise<void> {
+
+  /** Who runs a project whose code is not on this machine. */
+  const remoteOf = (project: ProjectManifest): RemoteExecutor | undefined =>
+    project.source.type === "RUNNER" ? runners : project.github ? gitHub : undefined;
 
   app.post(
     "/api/executions/plan",
@@ -323,17 +346,19 @@ export async function executionRoutes(
           });
       }
 
-      // Published, only the projects of a connected computer run.
-      if (isHosted() && project.source.type !== "RUNNER") {
+      const remote = remoteOf(project);
+
+      // Published, nothing runs on this machine.
+      if (isHosted() && !remote) {
         return reply.code(403).send(NOT_IN_HOSTED_MODE);
       }
 
-      if (project.source.type === "RUNNER" && !await runners.mayRun(project, request.account?.role)) {
+      if (remote && !await remote.mayRun(project, request.account?.role)) {
         return reply
           .code(403)
           .send({
             code: "forbidden",
-            message: "Only administrators can run tests on this computer.",
+            message: "Only administrators can run the tests of this project.",
           });
       }
 
@@ -354,8 +379,8 @@ export async function executionRoutes(
           };
 
         const plan =
-          project.source.type === "RUNNER"
-            ? await runners.plan(project, executionRequest)
+          remote
+            ? await remote.plan(project, executionRequest)
             : await prepareExecutionPlan(executionService, project, executionRequest);
 
         saveExecutionPlan(
@@ -439,23 +464,25 @@ export async function executionRoutes(
           });
       }
 
-      // Published, only the projects of a connected computer run.
-      if (isHosted() && project.source.type !== "RUNNER") {
+      const remote = remoteOf(project);
+
+      // Published, nothing runs on this machine.
+      if (isHosted() && !remote) {
         return reply.code(403).send(NOT_IN_HOSTED_MODE);
       }
 
-      if (project.source.type === "RUNNER" && !await runners.mayRun(project, request.account?.role)) {
+      if (remote && !await remote.mayRun(project, request.account?.role)) {
         return reply
           .code(403)
           .send({
             code: "forbidden",
-            message: "Only administrators can run tests on this computer.",
+            message: "Only administrators can run the tests of this project.",
           });
       }
 
-      if (project.source.type === "RUNNER") {
+      if (remote) {
         const { job, created } =
-          await runners.start(project, plan);
+          await remote.start(project, plan);
 
         return reply
           .code(created ? 202 : 200)
@@ -761,20 +788,27 @@ export async function executionRoutes(
           });
       }
 
-      if (job.runner) {
+      const remote: RemoteExecutor | undefined = job.runner ? runners : job.github ? gitHub : undefined;
+
+      if (remote) {
         const project =
           await getProject(job.projectId);
 
-        if (project && !await runners.mayRun(project, request.account?.role)) {
+        if (project && !await remote.mayRun(project, request.account?.role)) {
           return reply
             .code(403)
             .send({
               code: "forbidden",
-              message: "Only administrators can stop tests on this computer.",
+              message: "Only administrators can stop the tests of this project.",
             });
         }
 
-        await runners.cancel(job);
+        try {
+          await remote.cancel(job);
+        } catch (error) {
+          if (!(error instanceof GitHubError || error instanceof GitHubNotConfiguredError)) throw error;
+          return reply.code(409).send({ message: error.message });
+        }
 
         return reply
           .code(202)

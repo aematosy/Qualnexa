@@ -16,6 +16,8 @@ export interface RunnerConfig {
   /** Opens this computer's part of Qualnexa: never printed. */
   token?: string | undefined;
   folders: SharedFolder[];
+  /** Folders whose projects can be chosen from Qualnexa. */
+  roots: string[];
 }
 
 /** Where the runner keeps its settings, its log and what it is running. Apart from a local Qualnexa. */
@@ -28,9 +30,9 @@ const file = () => join(runnerDirectory(), "config.json");
 export function readConfig(): RunnerConfig {
   try {
     const saved = JSON.parse(readFileSync(file(), "utf8")) as Partial<RunnerConfig>;
-    return { ...saved, folders: saved.folders ?? [] };
+    return { ...saved, folders: saved.folders ?? [], roots: saved.roots ?? [] };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { folders: [] };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { folders: [], roots: [] };
     throw new Error(`The settings of the runner cannot be read (${file()}).`, { cause: error });
   }
 }
@@ -57,6 +59,10 @@ export function withFolder(config: RunnerConfig, path: string, name: string): Ru
   return config.folders.some((folder) => folder.path === path)
     ? config
     : { ...config, folders: [...config.folders, { id: randomUUID(), name, path }] };
+}
+
+export function withRoot(config: RunnerConfig, path: string): RunnerConfig {
+  return config.roots.includes(path) ? config : { ...config, roots: [...config.roots, path] };
 }
 
 /** `https://host`, or an http address of this same machine (to try it). */

@@ -1,3 +1,5 @@
+import type { GitHubLink } from "./github";
+
 export type ProjectSourceType =
   | "LOCAL"
   | "GITHUB"
@@ -36,6 +38,9 @@ export type AddProjectRequest = {
   branch?: string;
 
   authenticationType?: "NONE" | "TOKEN";
+
+  /** CI: the workflow that Qualnexa starts to run it. */
+  github?: GitHubLink;
 
   localMode?: LocalSourceMode;
 

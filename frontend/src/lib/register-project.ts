@@ -1,5 +1,6 @@
 import type { ProjectManifest } from "../types/api-project";
 import type { AddProjectRequest } from "../types/project";
+import { api } from "./session";
 
 async function send(url: string, body: FormData | object): Promise<ProjectManifest> {
   const form = body instanceof FormData;
@@ -30,7 +31,11 @@ function upload(name: string, mode: "FOLDER" | "ZIP", files: File[]): Promise<Pr
 
 /** Registers a project from any supported source; throws with a readable message. */
 export async function registerProject(request: AddProjectRequest): Promise<ProjectManifest> {
-  if (request.sourceType === "CI") return send("/api/projects/ci", { name: request.name });
+  if (request.sourceType === "CI") {
+    const project = await send("/api/projects/ci", { name: request.name });
+    if (!request.github) return project;
+    return api<ProjectManifest>(`/api/projects/${encodeURIComponent(project.id)}/github`, { method: "PUT", body: JSON.stringify(request.github) });
+  }
   if (request.sourceType !== "LOCAL") throw new Error("Cloning from GitHub or Bitbucket is not available yet. Use a local project.");
 
   if (request.localMode === "PATH" && request.localPath) {

@@ -211,8 +211,8 @@ export async function getExecutionJob(
  * backend process, closing its log with a `system` entry. Must run at
  * startup, before any execution starts. Returns how many were recovered.
  *
- * Those of a connected computer did not stop with this process: they go back
- * to memory and the computer says what became of them.
+ * Those of a connected computer or of GitHub did not stop with this process:
+ * they go back to memory and whoever runs them says what became of them.
  */
 export async function recoverInterruptedExecutions(
   now: number = Date.now(),
@@ -232,7 +232,7 @@ export async function recoverInterruptedExecutions(
 
     await resumeLogs(job.id);
 
-    if (job.runner) {
+    if (job.runner || job.github) {
       liveJobs.set(job.id, withDerivedStatus(job));
       continue;
     }

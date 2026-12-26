@@ -188,7 +188,7 @@ Cada Execution SHALL guardarse en almacenamiento persistente al crearse y en cad
 
 ### Requirement: Ejecuciones interrumpidas por un reinicio
 
-Al arrancar, el sistema SHALL marcar como `ERROR` toda Execution guardada en `QUEUED` o `RUNNING`, fijando `finishedAt` y un mensaje que indique que el backend se detuvo durante la ejecución. Los logs guardados hasta ese momento MUST conservarse. Las de un equipo conectado MUST seguir en su estado: no ocurren en el backend.
+Al arrancar, el sistema SHALL marcar como `ERROR` toda Execution guardada en `QUEUED` o `RUNNING`, fijando `finishedAt` y un mensaje que indique que el backend se detuvo durante la ejecución. Los logs guardados hasta ese momento MUST conservarse. Las de un equipo conectado o de GitHub MUST seguir en su estado: no ocurren en el backend.
 
 #### Scenario: Backend reiniciado con una ejecución en curso
 

@@ -265,7 +265,7 @@ test("a restart of Qualnexa loses neither what waits nor what runs", async () =>
   const [project] = await listProjects();
   assert.ok(project);
   const [running, waiting] = [await start(project), await start(project)];
-  assert.equal((await client.next())?.executionId, running);
+  assert.equal((await client.next()).task?.executionId, running);
   await client.events(running, { started: { at: new Date(now).toISOString(), command: "npx playwright test" }, from: 1, entries: [{ stream: "stdout", text: "before" }] });
   await pendingExecutionWrites();
 
@@ -279,7 +279,10 @@ test("a restart of Qualnexa loses neither what waits nor what runs", async () =>
   assert.deepEqual(await again.events(running, { from: 2, entries: [{ stream: "stdout", text: "after" }] }), { stop: false });
   await again.result(running, { status: "PASSED", exitCode: 0, durationMs: 5 }, []);
   assert.equal((await getExecutionJob(running))?.status, "PASSED");
-  assert.equal((await again.next())?.executionId, waiting);
+  // It forgot what the computer offered, and asks first.
+  assert.deepEqual((await again.next()).change, { type: "SEND_AGAIN" });
+  await again.share([{ ...describe(), id: "one" }]);
+  assert.equal((await again.next()).task?.executionId, waiting);
 });
 
 test("a repeated report adds no line and a repeated result changes nothing", async () => {
@@ -316,7 +319,7 @@ test("a computer that stops half way does not leave a run in progress", async ()
   const second = await start(project);
   await client.next();
   await client.events(first, started);
-  assert.equal((await client.next())?.executionId, second);
+  assert.equal((await client.next()).task?.executionId, second);
   assert.equal((await getExecutionJob(first))?.status, "ERROR");
 
   // It never came back.
@@ -378,7 +381,7 @@ test("a disconnected computer is refused, and connecting it again keeps its proj
 });
 
 test("the settings of the computer are private and accept only a safe address", { skip: process.platform === "win32" }, () => {
-  writeConfig(withFolder(withFolder({ folders: [], token: "t" }, "/a", "a"), "/a", "a"));
+  writeConfig(withFolder(withFolder({ folders: [], roots: [], token: "t" }, "/a", "a"), "/a", "a"));
   assert.equal(readConfig().folders.length, 1);
   assert.equal(statSync(join(base, "runner", "config.json")).mode & 0o777, 0o600);
   assert.equal(serverAddress("https://qualnexa.example.com/#/settings"), "https://qualnexa.example.com");
@@ -394,3 +397,51 @@ function describe() {
     environments: [], executionProfiles: [], inspectionStatus: "INSPECTED" as const,
   };
 }
+
+test("an authorized folder offers its projects, and one is added and removed from Qualnexa", async () => {
+  const { messages, worker } = await working();
+  const kept = join(base, "all");
+  mkdirSync(kept);
+  for (const name of ["orders", "node_modules/ignored", "team/claims"]) {
+    mkdirSync(join(kept, name, ".."), { recursive: true });
+    folder(`all/${name}`);
+  }
+  mkdirSync(join(kept, "notes"));
+  writeConfig({ ...readConfig(), roots: [kept] });
+  await worker.share();
+
+  type View = { id: string; projects: { id: string; name: string }[]; found: { id: string; name: string; path: string }[] };
+  const view = async () => ((await app.inject({ method: "GET", url: "/api/runners" })).json() as View[])[0] as View;
+  const offered = await until(async () => { const item = await view(); return item.found.length === 2 && item; }, "what it offers");
+  assert.deepEqual(offered.found.map((item) => item.path).sort(), ["all/orders", "all/team/claims"]);
+
+  const orders = offered.found.find((item) => item.name === "orders");
+  const url = `/api/runners/${offered.id}/projects`;
+  // Only what the computer offered, never a path, and only an administrator.
+  assert.equal((await post(url, { foundId: kept })).statusCode, 409);
+  role = "MEMBER";
+  assert.equal((await post(url, { foundId: orders?.id })).statusCode, 403);
+  role = "ADMIN";
+  assert.equal((await post(url, { foundId: orders?.id })).statusCode, 202);
+
+  const added = await until(async () => { const item = await view(); return item.found.length === 1 && item.projects.find((project) => project.name === "orders"); }, "the added project");
+  assert.ok(readConfig().folders.some((item) => item.path === join(kept, "orders")));
+  assert.ok(messages.some((text) => text.includes("all/team/claims")));
+
+  assert.equal((await app.inject({ method: "DELETE", url: `${url}/${added.id}` })).statusCode, 202);
+  await until(async () => (await view()).found.length === 2, "the project offered again");
+  assert.equal(readConfig().folders.length, 1);
+});
+
+test("after a restart the server asks for the offer again, and an older runner is not asked anything", async () => {
+  const { token } = await new RunnerClient(server).connect({ code: runners.createCode("admin@team.test").code, name: "Laptop", platform: "darwin" });
+  await new RunnerClient(server, token).share([], [{ id: "a", name: "orders", path: "all/orders", frameworks: ["Playwright"] }]);
+  const [runner] = await runners.list();
+  assert.equal(runner?.found.length, 1);
+
+  const again = new RunnerService(() => now);
+  const row = await again.authenticate(token);
+  assert.ok(row);
+  assert.deepEqual(await again.next(row, 0), { change: { type: "SEND_AGAIN" } });
+  assert.deepEqual(await again.next(row, 0, undefined, false), { task: undefined });
+});

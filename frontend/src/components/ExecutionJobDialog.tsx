@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Loader2, Square } from "lucide-react";
+import { ArrowRight, ExternalLink, Loader2, Square } from "lucide-react";
 
 import type {
   ExecutionJob,
@@ -294,7 +294,7 @@ export function ExecutionJobDialog({
   return (
     <Dialog
       title={job?.projectName ?? "Execution"}
-      description={job ? [describeRun(job), job.frameworks.join(", ") || (job.trigger === "CI" ? undefined : "Custom command"), job.environment].filter(Boolean).join(" · ") : undefined}
+      description={job ? [describeRun(job), job.frameworks.join(", ") || (job.ci ? undefined : "Custom command"), job.environment].filter(Boolean).join(" · ") : undefined}
       onClose={onClose}
       width="max-w-4xl"
       footer={(
@@ -326,6 +326,7 @@ export function ExecutionJobDialog({
                 {result.flaky > 0 && <span><b className="font-semibold text-[var(--badge-orange-text)]">{result.flaky}</b> flaky</span>}
               </span>
             )}
+            {job.ci?.pipelineUrl?.startsWith("https://") && <a href={job.ci.pipelineUrl} target="_blank" rel="noreferrer noopener" className="ml-auto inline-flex items-center gap-1 font-medium text-[var(--accent-strong)]">See its output in CI<ExternalLink size={12} /></a>}
           </div>
           <div className="my-3.5 h-0.5">{running && <div className="qn-track" />}</div>
 

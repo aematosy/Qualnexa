@@ -140,7 +140,20 @@ export interface ExecutionProfileDescriptor {
 
   source?: string | undefined;
 }
+/** The GitHub Actions workflow that runs the tests of a project. */
+export interface GitHubLink {
+  /** `owner/name`. */
+  repository: string;
+  /** File name inside `.github/workflows`. */
+  workflow: string;
+  branch: string;
+  /** Without it only administrators start it. */
+  membersCanRun: boolean;
+}
+
 export interface ProjectManifest {
+  github?: GitHubLink | undefined;
+
   id: string;
   name: string;
 

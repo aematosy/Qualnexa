@@ -1,3 +1,5 @@
+import type { GitHubLink } from "./github";
+
 export type InspectionStatus =
   | "INSPECTED"
   | "PARTIAL"
@@ -108,6 +110,9 @@ export interface ProjectManifest {
 
   /** When the code was last inspected (registration or re-scan). Absent on older projects. */
   inspectedAt?: string;
+
+  /** Set when Qualnexa can start its workflow in GitHub. */
+  github?: GitHubLink;
 
   /** False when its computer no longer shares it. */
   available?: boolean;

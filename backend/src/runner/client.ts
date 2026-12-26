@@ -1,6 +1,6 @@
 import { openAsBlob } from "node:fs";
 
-import { NEXT_WAIT_MS, RUNNER_API, type ConnectAnswer, type EventsAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type SharedProject } from "../core/runners/protocol.js";
+import { NEXT_WAIT_MS, RUNNER_API, RUNNER_PROTOCOL, type ConnectAnswer, type EventsAnswer, type FoundSummary, type NextAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
 
 /** Qualnexa answered and does not want the request: repeating it changes nothing. */
 export class RefusedError extends Error {
@@ -40,12 +40,13 @@ export class RunnerClient {
     return this.post("/connect", input);
   }
 
-  async share(projects: SharedProject[]): Promise<void> {
-    await this.post("/projects", { projects });
+  async share(projects: SharedProject[], found: FoundSummary[] = []): Promise<void> {
+    await this.post("/projects", { projects, found });
   }
 
-  async next(signal?: AbortSignal): Promise<RunnerTask | undefined> {
-    return (await this.post<{ task: RunnerTask | null }>("/next", {}, NEXT_WAIT_MS + REQUEST_MS, signal)).task ?? undefined;
+  async next(signal?: AbortSignal): Promise<NextAnswer> {
+    const { task, change } = await this.post<{ task: RunnerTask | null; change?: ShareChange }>("/next", { protocol: RUNNER_PROTOCOL }, NEXT_WAIT_MS + REQUEST_MS, signal);
+    return { task: task ?? undefined, change };
   }
 
   events(executionId: string, events: RunnerEvents): Promise<EventsAnswer> {

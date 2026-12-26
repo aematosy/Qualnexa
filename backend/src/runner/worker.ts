@@ -13,9 +13,10 @@ import { prepareExecutionPlan } from "../core/execution/prepare-plan.js";
 import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 import type { ProjectManifest } from "../core/project/model.js";
 import { run } from "../infrastructure/persistence/database.js";
-import { MAX_RESULT_BYTES, type RunnerEvents, type RunnerResult, type RunnerTask, type SharedProject } from "../core/runners/protocol.js";
+import { MAX_RESULT_BYTES, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
 import { RefusedError, type RunnerClient } from "./client.js";
-import { configVersion, readConfig, type SharedFolder } from "./config.js";
+import { configVersion, readConfig, withFolder, writeConfig, type SharedFolder } from "./config.js";
+import { ProjectFinder, type FoundProject } from "./find-projects.js";
 
 /** How often the folders are read again, to notice new or changed tests. */
 const RESCAN_MS = 10 * 60_000;
@@ -60,7 +61,12 @@ export class RunnerWorker {
   private scannedAt = 0;
   private version = -1;
 
-  constructor(private readonly options: WorkerOptions) {}
+  private readonly finder: ProjectFinder;
+  private found: FoundProject[] = [];
+
+  constructor(private readonly options: WorkerOptions) {
+    this.finder = new ProjectFinder(options.inspection);
+  }
 
   /** Runs until `signal`, whatever happens to the connection. */
   async run(): Promise<void> {
@@ -72,7 +78,8 @@ export class RunnerWorker {
         await this.share();
         if (failures > 0) log("Connected again.");
         failures = 0;
-        const task = await client.next(signal);
+        const { task, change } = await client.next(signal);
+        if (change) this.change(change);
         if (task) await this.execute(task);
       } catch (error) {
         if (signal.aborted) return;
@@ -92,13 +99,27 @@ export class RunnerWorker {
     return this.options.inspection.inspect(folder.name, { type: "LOCAL_PATH", location: folder.path });
   }
 
+  /** An administrator chose, in Qualnexa, among the projects that this computer offered. */
+  private change(change: ShareChange): void {
+    if (change.type === "SEND_AGAIN") {
+      this.shared = "";
+    } else {
+      const config = readConfig();
+      const project = this.found.find((item) => item.id === change.id);
+      if (change.type === "STOP_SHARING") writeConfig({ ...config, folders: config.folders.filter((folder) => folder.id !== change.id) });
+      else if (project) writeConfig(withFolder(config, project.path, project.name));
+    }
+    this.version = -1;
+  }
+
   /** Tells Qualnexa what can be run here, only when it has changed. */
   async share(force = false): Promise<void> {
     const version = configVersion();
     if (!force && version === this.version && Date.now() - this.scannedAt < RESCAN_MS) return;
 
     const projects: SharedProject[] = [];
-    for (const folder of readConfig().folders) {
+    const { folders, roots } = readConfig();
+    for (const folder of folders) {
       try {
         projects.push(describeProject(await this.inspect(folder), folder));
       } catch (error) {
@@ -106,12 +127,16 @@ export class RunnerWorker {
       }
     }
 
+    this.found = (await this.finder.find(roots)).filter((item) => !folders.some((folder) => folder.path === item.path));
+    const offered = this.found.map(({ id, name, shownPath, frameworks }) => ({ id, name, path: shownPath, frameworks }));
+
     // The moment it was read is not a change.
-    const content = JSON.stringify(projects.map((project) => ({ ...project, inspectedAt: undefined })));
+    const content = JSON.stringify([projects.map((project) => ({ ...project, inspectedAt: undefined })), offered]);
     if (content !== this.shared) {
-      await this.options.client.share(projects);
+      await this.options.client.share(projects, offered);
       this.shared = content;
-      this.options.log(projects.length > 0 ? `Sharing: ${projects.map((project) => `${project.name} (${project.testCatalog.testCount} tests)`).join(", ")}.` : "No folder is shared yet.");
+      this.options.log(projects.length > 0 ? `Sharing: ${projects.map((project) => `${project.name} (${project.testCatalog.testCount} tests)`).join(", ")}.` : "No project is shared yet.");
+      if (offered.length > 0) this.options.log(`Can be added from Qualnexa: ${offered.map((item) => item.path).join(", ")}.`);
     }
     this.version = version;
     this.scannedAt = Date.now();

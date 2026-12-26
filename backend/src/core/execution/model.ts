@@ -76,6 +76,9 @@ export interface ExecutionPlan {
 
   environment?: string | undefined;
 
+  /** Values for the workflow of a project that runs in GitHub. */
+  parameters?: ExecutionRequest["parameters"];
+
   selectedTests: SelectedTest[];
 
   containerCount: number;
@@ -339,6 +342,9 @@ export interface ExecutionJob {
 
   /** The connected computer that runs it, when it is not this machine. */
   runner?: { id: string; name: string } | undefined;
+
+  /** The GitHub Actions run that Qualnexa started for it. */
+  github?: { repository: string; runId: number } | undefined;
 
   planId: string;
 

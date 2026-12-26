@@ -3,16 +3,18 @@ import { rm } from "node:fs/promises";
 
 import { artifactsDirectoryFor } from "../../config/artifacts-dir.js";
 import type { Role } from "../accounts/account-store.js";
+import { closeExecution } from "../execution/close-execution.js";
 import { emitExecutionFinished } from "../execution/execution-events.js";
 import { appendLogEntries } from "../execution/execution-log-store.js";
 import { ExecutionPlanner } from "../execution/execution-planner.js";
 import { getExecutionJob, getLiveExecutionJob, isActiveStatus, listActiveExecutionJobs, saveExecutionJob } from "../execution/execution-store.js";
 import type { ExecutionArtifact, ExecutionJob, ExecutionPlan, ExecutionRequest } from "../execution/model.js";
 import { withoutLongLogs } from "../ingestion/ingestion-service.js";
+import type { RemoteExecutor } from "../execution/remote-executor.js";
 import type { ProjectManifest } from "../project/model.js";
 import { getProject, listProjects, saveProject } from "../project/project-store.js";
 import { storeExecutionFiles } from "../storage/storage-keeper.js";
-import type { ConnectAnswer, EventsAnswer, RunnerEvents, RunnerResult, RunnerTask, SharedProject } from "./protocol.js";
+import type { ConnectAnswer, EventsAnswer, FoundSummary, NextAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
 import { allowMembers, findRunnerByToken, getRunner, listRunners, registerRunner, revokeRunner, type Runner } from "./runner-store.js";
 
 export const CODE_TTL_MS = 10 * 60_000;
@@ -27,6 +29,8 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export interface RunnerInfo extends Runner {
   online: boolean;
   projects: { id: string; name: string }[];
+  /** Projects of its authorised folders that can be added. */
+  found: FoundSummary[];
 }
 
 const locationPrefix = (runnerId: string) => `runner:${runnerId}/`;
@@ -41,7 +45,7 @@ function runnerIdOf(project: ProjectManifest): string | undefined {
  * what it reports. A computer asks for work all day long, so while there is
  * none nothing here reads the database, which can sleep.
  */
-export class RunnerService {
+export class RunnerService implements RemoteExecutor {
   private readonly planner = new ExecutionPlanner();
   /** Hash of a connection code → who asked for it. Short-lived: only in memory. */
   private readonly codes = new Map<string, { createdBy: string; expiresAt: number }>();
@@ -51,6 +55,9 @@ export class RunnerService {
   /** Computers waiting for work: calling it answers them. */
   private readonly waiting = new Map<string, () => void>();
   private readonly stopping = new Set<string>();
+  /** What each computer offers. After a restart it is asked again. */
+  private readonly found = new Map<string, FoundSummary[]>();
+  private readonly changes = new Map<string, ShareChange[]>();
   /** Log entries received of each execution. */
   private readonly received = new Map<string, number>();
   private readonly startedPlans = new Map<string, Promise<ExecutionJob>>();
@@ -116,6 +123,7 @@ export class RunnerService {
       projects: projects
         .filter((project) => runnerIdOf(project) === runner.id && project.available !== false)
         .map((project) => ({ id: project.id, name: project.name })),
+      found: this.found.get(runner.id) ?? [],
     }));
   }
 
@@ -123,11 +131,32 @@ export class RunnerService {
     return allowMembers(id, allowed);
   }
 
+  /** Asks the computer to share one of the projects it offered. False when it cannot be asked now. */
+  share(id: string, foundId: string): boolean {
+    if (!this.isOnline(id) || !this.found.get(id)?.some((item) => item.id === foundId)) return false;
+    this.askFor(id, { type: "SHARE", id: foundId });
+    return true;
+  }
+
+  async stopSharing(id: string, projectId: string): Promise<boolean> {
+    const project = await getProject(projectId);
+    if (!project || runnerIdOf(project) !== id || !this.isOnline(id)) return false;
+    this.askFor(id, { type: "STOP_SHARING", id: project.source.location.slice(locationPrefix(id).length) });
+    return true;
+  }
+
+  private askFor(id: string, change: ShareChange): void {
+    this.changes.set(id, [...this.changes.get(id) ?? [], change]);
+    this.waiting.get(id)?.();
+  }
+
   /** Its token stops working, and what it had pending ends. Its projects keep their history. */
   async disconnect(id: string): Promise<boolean> {
     if (!await revokeRunner(id)) return false;
     this.forget(id);
     this.contact.delete(id);
+    this.found.delete(id);
+    this.changes.delete(id);
 
     for (const job of this.activeOf(id)) await this.close(job, "CANCELLED", "The computer was disconnected.");
     for (const project of await listProjects()) {
@@ -137,7 +166,8 @@ export class RunnerService {
   }
 
   /** What the computer shares now. What it no longer shares keeps its history but does not run. */
-  async syncProjects(runner: Runner, shared: SharedProject[]): Promise<void> {
+  async syncProjects(runner: Runner, shared: SharedProject[], found: FoundSummary[] = []): Promise<void> {
+    this.found.set(runner.id, found);
     const locations = new Set<string>();
     const stored = (await listProjects()).filter((project) => runnerIdOf(project) === runner.id);
 
@@ -242,14 +272,9 @@ export class RunnerService {
   }
 
   private async close(job: ExecutionJob, status: "CANCELLED" | "ERROR", error: string): Promise<void> {
-    const finishedAt = new Date(this.now()).toISOString();
-    this.log(job.id, `Finished: ${status} — ${error}`);
     this.stopping.delete(job.id);
     this.received.delete(job.id);
-    emitExecutionFinished(await saveExecutionJob({
-      ...job, status, error, finishedAt,
-      durationMs: job.startedAt ? Date.parse(finishedAt) - Date.parse(job.startedAt) : undefined,
-    }));
+    await closeExecution(job, status, error, this.now());
   }
 
   /** Gives up the runs of computers that went silent. What is still waiting keeps waiting. */
@@ -263,16 +288,19 @@ export class RunnerService {
 
   // --- What the computer calls ------------------------------------------------------
 
-  /** The next execution of the computer; waits for one up to `waitMs`. */
-  async next(runner: Runner, waitMs: number, closed?: AbortSignal): Promise<RunnerTask | undefined> {
+  /**
+   * What the computer has to do now; waits for it up to `waitMs`. One that
+   * was not updated (`understandsChanges` false) only receives executions.
+   */
+  async next(runner: Runner, waitMs: number, closed?: AbortSignal, understandsChanges = true): Promise<NextAnswer> {
     // It does one thing at a time and reports it before asking again.
     for (const job of this.activeOf(runner.id)) {
       if (job.status === "RUNNING") await this.close(job, "ERROR", `${runner.name} stopped while this execution was running.`);
     }
 
-    const task = await this.firstTask(runner);
-    if (closed?.aborted) return undefined;
-    if (task || waitMs <= 0) return task;
+    const first = await this.firstOf(runner, understandsChanges);
+    if (closed?.aborted) return {};
+    if (first.task || first.change || waitMs <= 0) return first;
 
     this.waiting.get(runner.id)?.();
     await new Promise<void>((resolve) => {
@@ -289,7 +317,16 @@ export class RunnerService {
       this.waiting.set(runner.id, done);
       closed?.addEventListener("abort", done);
     });
-    return this.firstTask(runner);
+    return closed?.aborted ? {} : this.firstOf(runner, understandsChanges);
+  }
+
+  private async firstOf(runner: Runner, understandsChanges: boolean): Promise<NextAnswer> {
+    if (understandsChanges) {
+      if (!this.found.has(runner.id)) return { change: { type: "SEND_AGAIN" } };
+      const change = this.changes.get(runner.id)?.shift();
+      if (change) return { change };
+    }
+    return { task: await this.firstTask(runner) };
   }
 
   /** Answers every computer that is waiting, before this server stops. */

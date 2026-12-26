@@ -58,7 +58,7 @@ Cada fase es un change de OpenSpec, se aprueba por separado y deja la app funcio
 
 ### Fase 5. Botón Run en la nube
 
-**Hecho en 1.20.0 de otra forma** (`connected-computers`): Run ejecuta en un equipo conectado del usuario, sin GitHub. Lo que sigue queda como alternativa sin fecha.
+**Hecho:** en un equipo conectado del usuario (1.20.0, `connected-computers`) y en GitHub Actions (1.21.0, `github-runs`). Falta el recorrido con el GitHub real.
 
 - Run lanza el workflow del equipo en GitHub Actions y muestra su estado hasta recibir el resultado. Otros proveedores, después.
 - El permiso se limita a los repositorios que el equipo elija.
