@@ -183,7 +183,8 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - Cuentas: sin 2FA, SSO empresarial (SAML/OIDC genérico) ni permisos por proyecto; dos roles (`ADMIN`, `MEMBER`). Un registro con contraseña sin activar puede reiniciarse con otra contraseña hasta que alguien abra el enlace de activación.
 - En discos exFAT, un `.venv` con archivos `._*.pth` hace fallar a Python con `UnicodeDecodeError`: borrar `._*` tras instalar dependencias.
 - Catálogo de proyectos: no se re-analiza solo; tras añadir, renombrar o borrar tests hay que pulsar Re-scan (las ejecuciones siempre usan el código actual de la carpeta). Los proyectos subidos (zip/carpeta) son una copia y hay que volver a subirlos. En Playwright, mover un test de línea cuenta como un test eliminado y otro añadido en el resumen.
-- Proyecto Java sin versión declarada: sin check `java-runtime`, usa la JDK por defecto.
+- Proyecto Java sin versión declarada: usa la JDK por defecto; sin ninguna, descarga Java 21.
+- Herramientas automáticas: probadas en macOS arm64; en Linux y Windows solo se ha revisado qué archivo se descarga. No instalan bibliotecas del sistema (en Linux, los navegadores de Playwright pueden pedirlas). Las dependencias de Playwright van en el `node_modules` del proyecto y sus navegadores, en la carpeta común de Playwright; si ya hay `node_modules`, no se comprueba que esté al día. Karate UI y Selenium usan el Chrome del equipo. Las versiones de Maven, Gradle y uv se fijan en `environment/toolchain/tools.ts`.
 - `frontend/.axet-code/` (232 archivos de caché) está commiteado por error.
 - Tests unitarios del backend: `npm --prefix backend test` (`node:test`). E2E completo: `e2e/full_e2e.py` contra un backend en un puerto de prueba y un `QUALNEXA_DATA_DIR` temporal (ver `e2e/README.md`).
 
@@ -238,8 +239,15 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 | 2026-12-25 | Modo nube con interruptor propio (`QUALNEXA_HOSTED`, no `NODE_ENV`) y lista de rutas permitidas, no prohibidas. Render sin Docker: se prueba lo mismo que se despliega. Direcciones configurables solo públicas, comprobadas al conectar. IP del visitante solo de la cabecera que se configure. Las guardas deciden por la ruta que va a responder (`request.routeOptions.url`), nunca por el texto de la dirección. |
 | 2026-12-26 | Run en la versión publicada con un ejecutor propio en el equipo del usuario, no con GitHub Actions (lo pidió el usuario). El equipo siempre llama; el servidor nunca envía comandos ni rutas. Lo que un equipo pide en vacío no puede leer la base, para no agotar las horas gratuitas de Neon. |
 | 2026-12-26 | La versión publicada ejecuta de dos formas, pedido del usuario: en GitHub (con su equipo apagado) y en su equipo. Lo de GitHub se une por el id de su ejecución con la ingesta existente, y los valores que se preguntan son los `inputs` del workflow. |
+| 2026-12-26 | Qualnexa prepara las herramientas que faltan, pedido del usuario: usa lo instalado si sirve y descarga el resto de su sitio oficial, con la suma comprobada, a `~/.qualnexa/tools`; nunca instala en el equipo. Un `EnvironmentPreparer` por ecosistema, al ejecutar y no en el plan. Sustituye el orden de la JDK del 2026-12-05: la versión exacta se descarga antes de usar una superior. |
 
 ## 9. Bitácora (versionada)
+
+### 1.22.0 — 2026-12-26
+- **El equipo ya no necesita tener las herramientas:** Java en la versión del proyecto, Maven, Gradle, Node.js, pnpm, Yarn, Python y Pytest se preparan al ejecutar, en local y en los equipos conectados. Change archivado `2026-12-26-tool-provisioning`.
+- Corregido: con Yarn 1, Playwright no recibía sus opciones y la ejecución quedaba sin resultados.
+- Verificado en macOS con un PATH vacío de herramientas: Karate con Maven (Java 25) y Gradle (Java 17), `serenity-screenplay` (login, Java 11), Pytest con requirements, pyproject y Poetry, Playwright con npm, pnpm (Node 22) y Yarn, y desde la página con un equipo conectado. **Sin probar en Linux ni Windows.**
+- Tras actualizar: `npm --prefix backend install` (dependencias `semver` y `yaml`).
 
 ### 1.21.0 — 2026-12-26
 - **Run en GitHub Actions desde la página:** clave en Settings → GitHub, conexión de un proyecto a un workflow, seguimiento, cancelación y resultado en la misma ejecución. Change archivado `2026-12-26-github-runs`.

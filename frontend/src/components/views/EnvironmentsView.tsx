@@ -28,6 +28,7 @@ export function EnvironmentsView({ projects }: { projects: ProjectManifest[] }) 
 
   useEffect(() => { void load(); }, [load]);
 
+  const prepares = report?.tools.some((tool) => tool.prepared !== undefined) ?? false;
   const environments = projects.flatMap((project) => project.environments.map((environment) => ({ ...environment, project })));
 
   return (
@@ -68,13 +69,13 @@ export function EnvironmentsView({ projects }: { projects: ProjectManifest[] }) 
                   <li key={tool.id} title={tool.error} className="flex items-center gap-2.5 px-4 py-[7px] text-[13px]">
                     {tool.found ? <CircleCheck size={15} className="text-[var(--status-passed)]" /> : <CircleX size={15} className="text-[var(--text-quinary)]" />}
                     <span className="flex-1">{tool.displayName}</span>
-                    <span className={tool.found ? "font-mono text-[12px] text-[var(--text-secondary)]" : "text-[12px] text-[var(--text-quaternary)]"}>{tool.found ? tool.version ?? "Installed" : "Not found"}</span>
+                    <span className={tool.found ? "font-mono text-[12px] text-[var(--text-secondary)]" : "text-[12px] text-[var(--text-quaternary)]"}>{tool.found ? tool.version ?? "Installed" : tool.prepared ? "Added when needed" : "Not found"}</span>
                   </li>
                 ))}
               </ul>
               <div className="border-t border-[var(--hairline)] px-4 py-3">
                 <h3 className="text-[13px] font-semibold">Java versions</h3>
-                {report.jdks.length === 0 ? <p className="mt-1 text-[12.5px] text-[var(--text-tertiary)]">None installed. Maven and Gradle projects need one.</p> : (
+                {report.jdks.length === 0 ? <p className="mt-1 text-[12.5px] text-[var(--text-tertiary)]">{prepares ? "None installed." : "None installed. Maven and Gradle projects need one."}</p> : (
                   <ul className="mt-2 space-y-2">
                     {report.jdks.map((jdk) => (
                       <li key={jdk.path} className="text-[13px]">
@@ -85,6 +86,7 @@ export function EnvironmentsView({ projects }: { projects: ProjectManifest[] }) 
                   </ul>
                 )}
               </div>
+              {prepares && <p className="border-t border-[var(--hairline)] px-4 py-3 text-[12.5px] text-[var(--text-tertiary)]">When a project needs something that is missing, or another version, Qualnexa downloads it to a folder of its own. What you have installed does not change.</p>}
             </>
           )}
         </Section>

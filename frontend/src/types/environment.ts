@@ -2,6 +2,8 @@ export interface ToolStatus {
   id: string;
   displayName: string;
   found: boolean;
+  /** Missing, but Qualnexa gets it when a project needs it. */
+  prepared?: boolean;
   version?: string;
   error?: string;
 }

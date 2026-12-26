@@ -25,7 +25,7 @@ export async function prepareExecutionPlan(
 
   if (javaRuntime) {
     plan.readiness.push(javaRuntime.readiness);
-    plan.runtimeSelection = { javaHome: javaRuntime.javaHome };
+    plan.runtimeSelection = { javaHome: javaRuntime.javaHome, missingJava: javaRuntime.missingJava };
   }
 
   return plan;

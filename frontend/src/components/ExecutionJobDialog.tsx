@@ -290,6 +290,8 @@ export function ExecutionJobDialog({
   const running = !job || !TERMINAL_STATUSES.has(job.status);
   const now = useNow(running, 1000);
   const result = job?.result;
+  // The command is known once its tools are ready.
+  const preparing = job?.status === "RUNNING" && !job.command && !job.ci;
 
   return (
     <Dialog
@@ -317,6 +319,7 @@ export function ExecutionJobDialog({
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
             <JobStatusPill status={job.status} />
+            {preparing && <span className="text-[var(--text-secondary)]">Preparing the tools it needs</span>}
             <span className="font-mono tabular-nums">{job.status === "RUNNING" && job.startedAt ? formatElapsed(now - Date.parse(job.startedAt)) : job.status === "QUEUED" ? "Waiting to start" : formatDuration(job.durationMs)}</span>
             {result && (
               <span key={job.status} className="animate-fade-in flex flex-wrap gap-x-4 text-[var(--text-secondary)]">

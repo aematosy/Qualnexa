@@ -17,7 +17,14 @@ export interface Launch {
 
 const LABEL = "com.qualnexa.runner";
 const SERVICE = "qualnexa-runner.service";
-const KEEP = ["PATH", "JAVA_HOME", "LANG", "QUALNEXA_RUNNER_DIR"];
+const KEEP = [
+  "PATH", "JAVA_HOME", "LANG", "QUALNEXA_RUNNER_DIR", "QUALNEXA_TOOLS_DIR", "QUALNEXA_AUTO_TOOLS",
+  // In a company network nothing outside can be reached without these.
+  "NODE_EXTRA_CA_CERTS", "NODE_USE_SYSTEM_CA", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE",
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY",
+];
+/** An address with a user and a password: it is not written to a file. */
+const WITH_PASSWORD = /\/\/[^/]*@/;
 
 /** The address of node that survives its updates: Homebrew and nvm keep each version in a folder of its own. */
 export function stableNode(env: NodeJS.ProcessEnv = process.env, current = process.execPath): string {
@@ -34,7 +41,7 @@ export function launch(env: NodeJS.ProcessEnv = process.env): Launch {
     node: stableNode(env),
     arguments: ["--import", pathToFileURL(join(backend, "node_modules", "tsx", "dist", "loader.mjs")).href, join(backend, "src", "runner", "main.ts"), "start"],
     directory: backend,
-    environment: Object.fromEntries(KEEP.flatMap((name) => env[name] ? [[name, env[name]]] : [])),
+    environment: Object.fromEntries(KEEP.flatMap((name) => env[name] && !WITH_PASSWORD.test(env[name]) ? [[name, env[name]]] : [])),
   };
 }
 

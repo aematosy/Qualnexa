@@ -104,6 +104,9 @@ export interface ExecutionPlan {
  */
 export interface RuntimeSelection {
   javaHome?: string | undefined;
+
+  /** Java version that is not installed and is downloaded before running. */
+  missingJava?: number | undefined;
 }
 
 /**

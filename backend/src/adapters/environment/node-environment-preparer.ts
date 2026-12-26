@@ -1,0 +1,100 @@
+import { existsSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
+
+import semver from "semver";
+
+import { toolsDirectory } from "../../config/tools-dir.js";
+import type { EnvironmentPreparer, PreparationContext, PreparedEnvironment } from "../../core/execution/contracts.js";
+import type { ExecutionPlan } from "../../core/execution/model.js";
+import type { BuildToolDescriptor, ProjectManifest } from "../../core/project/model.js";
+import { findExecutable } from "../../environment/find-executable.js";
+import { probeCommand } from "../../environment/tool-probe.js";
+import { installNode } from "../../environment/toolchain/tools.js";
+import { browsersOf } from "./playwright-browsers.js";
+
+const isWindows = process.platform === "win32";
+const CONFIGURATIONS = ["ts", "js", "mjs", "cjs", "mts", "cts"].map((extension) => `playwright.config.${extension}`);
+
+/** Node.js in the version of the project, its dependencies and the browsers it uses. */
+export class NodeEnvironmentPreparer implements EnvironmentPreparer {
+  async prepare(project: ProjectManifest, _plan: ExecutionPlan, context: PreparationContext): Promise<PreparedEnvironment | undefined> {
+    const tool = project.buildTools.find((item) => ["NPM", "PNPM", "YARN"].includes(item.type.toUpperCase()));
+    if (!tool) return undefined;
+
+    const folder = project.source.location;
+    const path = await this.node(project, context);
+    const environment = () => ({ PATH: [...path, process.env.PATH ?? ""].join(delimiter) });
+
+    const manager = tool.type.toLowerCase();
+    if (manager !== "npm" && !findExecutable(manager, environment().PATH)) path.push(await this.manager(manager, tool, environment(), context));
+
+    if (context.customCommand || !project.frameworks.some((item) => item.id === "playwright")) return { path };
+
+    if (!hasPlaywright(folder)) {
+      context.log("Installing the dependencies of the project.");
+      await context.run({ ...installCommand(manager, folder), workingDirectory: folder, environment: environment() });
+    }
+
+    const [executable, prefix]: [string, string[]] = manager === "npm" ? ["npx", ["--no-install"]] : [manager, [manager === "yarn" ? "run" : "exec"]];
+    try {
+      // It answers at once when it has them.
+      await context.run({ executable, arguments: [...prefix, "playwright", "install", ...await browsersOf(folder, CONFIGURATIONS)], workingDirectory: folder, environment: environment() });
+    } catch {
+      context.signal.throwIfAborted();
+      context.log("The browsers could not be checked. Running anyway.");
+    }
+    return { path };
+  }
+
+  /** Nothing to add when the installed one is good for the project. */
+  private async node(project: ProjectManifest, context: PreparationContext): Promise<string[]> {
+    const declared = project.runtimes.find((item) => item.type === "NODE")?.versionConstraint?.trim() ?? "";
+    // Names such as "lts/*" or "node" ask for any recent one.
+    const range = semver.validRange(declared) ?? "*";
+    const installed = findExecutable("node") ? semver.coerce((await probeCommand("node", ["--version"], /v([\w.-]+)/)).version) : null;
+    if (installed && semver.satisfies(installed, range)) return [];
+
+    if (installed) context.log(`The project needs Node.js ${declared} and this computer has ${installed.version}.`);
+    try {
+      return [await installNode(range, context)];
+    } catch (error) {
+      context.signal.throwIfAborted();
+      if (!installed) throw error;
+      context.log(`${error instanceof Error ? error.message : "It could not be downloaded."} Using ${installed.version}.`);
+      return [];
+    }
+  }
+
+  /** pnpm or Yarn, in a folder of Qualnexa. */
+  private async manager(name: string, tool: BuildToolDescriptor, environment: Record<string, string>, context: PreparationContext): Promise<string> {
+    const wanted = semver.coerce(tool.versionConstraint)?.version;
+    // From version 2 on, Yarn is published under another name.
+    const modern = name === "yarn" && wanted !== undefined && semver.major(wanted) >= 2;
+    const target = join(toolsDirectory(), `${name}-${wanted ?? "latest"}`);
+    const bin = isWindows ? target : join(target, "bin");
+    if (!findExecutable(name, bin)) {
+      context.log(`Installing ${name}${wanted ? ` ${wanted}` : ""}.`);
+      await context.run({
+        executable: "npm", arguments: ["install", "--global", "--prefix", target, "--no-audit", "--no-fund", `${modern ? "@yarnpkg/cli-dist" : name}@${wanted ?? "latest"}`],
+        workingDirectory: dirname(toolsDirectory()), environment,
+      });
+    }
+    return bin;
+  }
+}
+
+/** Also from a folder above, as in a repository with several packages. */
+function hasPlaywright(folder: string): boolean {
+  for (let current = folder; ; current = dirname(current)) {
+    if (existsSync(join(current, "node_modules", ".bin", isWindows ? "playwright.cmd" : "playwright"))) return true;
+    if (dirname(current) === current) return false;
+  }
+}
+
+/** Installs what the project fixed, without changing its files. */
+function installCommand(manager: string, folder: string): { executable: string; arguments: string[] } {
+  const fixed = (file: string) => existsSync(join(folder, file));
+  if (manager === "pnpm") return { executable: "pnpm", arguments: ["install", "--prod=false", fixed("pnpm-lock.yaml") ? "--frozen-lockfile" : "--no-lockfile"] };
+  if (manager === "yarn") return { executable: "yarn", arguments: ["install", ...(fixed(".yarnrc.yml") ? ["--immutable"] : ["--production=false", fixed("yarn.lock") ? "--frozen-lockfile" : "--no-lockfile"])] };
+  return { executable: "npm", arguments: ["install", "--no-save", "--include=dev", "--no-audit", "--no-fund"] };
+}

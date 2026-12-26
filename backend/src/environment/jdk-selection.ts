@@ -12,6 +12,14 @@ import {
 } from "./jdk-discovery.js";
 
 import {
+  toolsAreInstalled,
+} from "../config/tools-dir.js";
+
+import {
+  DEFAULT_JAVA,
+} from "./toolchain/tools.js";
+
+import {
   parseJavaMajorVersion,
 } from "./java-version.js";
 
@@ -21,6 +29,9 @@ export interface JavaRuntimeSelection {
    * the backend's JAVA_HOME / PATH (the system default).
    */
   javaHome?: string | undefined;
+
+  /** Version to download before running; `javaHome` is what is used if that fails. */
+  missingJava?: number | undefined;
 
   readiness: ReadinessCheck;
 }
@@ -54,13 +65,15 @@ function check(
  * 1. a JDK the user pinned in the project's execution preferences;
  * 2. otherwise an installed JDK with the major version the project declares
  *    (preferring the system default when it already matches);
- * 3. otherwise the closest newer JDK, with a warning;
- * 4. otherwise the system default, with a warning.
+ * 3. otherwise, when Qualnexa may install tools, the exact version is downloaded;
+ * 4. otherwise the closest newer JDK, with a warning;
+ * 5. otherwise the system default, with a warning.
  */
 export function selectJavaRuntime(
   requiredVersion: string | undefined,
   preferredJdkPath: string | undefined,
   candidates: JdkCandidate[],
+  mayInstall = false,
 ): JavaRuntimeSelection {
 
   const requiredMajor =
@@ -116,6 +129,13 @@ export function selectJavaRuntime(
     };
   }
 
+  if (requiredMajor === undefined && !systemDefault && mayInstall) {
+    return {
+      missingJava: DEFAULT_JAVA,
+      readiness: check("PASS", `This computer has no Java. Qualnexa downloads Java ${DEFAULT_JAVA} for this run and keeps it.`),
+    };
+  }
+
   if (requiredMajor === undefined) {
     return {
       readiness:
@@ -162,6 +182,14 @@ export function selectJavaRuntime(
           (left.majorVersion ?? 0) -
           (right.majorVersion ?? 0),
       )[0];
+
+  if (mayInstall) {
+    return {
+      javaHome: closestNewer?.path,
+      missingJava: requiredMajor,
+      readiness: check("PASS", `The project requires Java ${requiredMajor}. Qualnexa downloads it for this run and keeps it; the Java of this computer does not change.`),
+    };
+  }
 
   if (closestNewer) {
     return {
@@ -210,5 +238,6 @@ export async function resolveJavaRuntime(
     javaRuntime.versionConstraint,
     preferredJdkPath,
     await discoverJdks(),
+    toolsAreInstalled(),
   );
 }

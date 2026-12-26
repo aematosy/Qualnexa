@@ -28,7 +28,8 @@ const isWindows =
 
 /**
  * The project's own virtual environment (.venv, then venv) when present,
- * otherwise the system interpreter. Qualnexa never creates environments.
+ * otherwise the system interpreter. The
+ * environments that Qualnexa prepares come from PythonEnvironmentPreparer.
  */
 export function resolvePythonInterpreter(
   projectRoot: string,

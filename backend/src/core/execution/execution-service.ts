@@ -11,6 +11,10 @@ import {
 } from "node:crypto";
 
 import {
+  delimiter,
+} from "node:path";
+
+import {
   mkdir,
 } from "node:fs/promises";
 
@@ -24,7 +28,9 @@ import type {
 
 import type {
   BuildCommandAdapter,
+  EnvironmentPreparer,
   ExecutionRecipeProvider,
+  PreparedEnvironment,
   ProcessExecutor,
   TestResultLinker,
 } from "./contracts.js";
@@ -156,6 +162,20 @@ function logSystem(
   );
 }
 
+/** The command with the prepared tools before those of the computer. */
+function applyEnvironment(
+  specification: ProcessSpecification,
+  prepared: PreparedEnvironment[],
+  ownCommand: boolean,
+): ProcessSpecification {
+  const path = prepared.flatMap((item) => item.path ?? []);
+  const executable = prepared.map((item) => item.executable).find(Boolean);
+  const environment = { ...specification.environment, ...Object.assign({}, ...prepared.map((item) => item.variables ?? {})) as Record<string, string> };
+  if (path.length > 0) environment.PATH = [...path, environment.PATH ?? process.env.PATH ?? ""].join(delimiter);
+  // What the user wrote is not replaced.
+  return { ...specification, environment, executable: ownCommand && executable ? executable : specification.executable };
+}
+
 export class ExecutionService {
 
   private readonly activeProcesses =
@@ -163,6 +183,10 @@ export class ExecutionService {
 
   private readonly cancelledJobIds =
     new Set<string>();
+
+  /** Executions whose tools are being prepared. */
+  private readonly preparing =
+    new Map<string, AbortController>();
 
   /** Plan id → its execution: a plan is executed once. */
   private readonly startedPlans =
@@ -188,6 +212,9 @@ export class ExecutionService {
 
     private readonly concurrencyLimit:
       () => number = maxConcurrentExecutions,
+
+    private readonly preparers:
+      EnvironmentPreparer[] = [],
   ) {}
 
   /**
@@ -295,6 +322,8 @@ export class ExecutionService {
       jobId,
       "Cancellation requested; stopping the process.",
     );
+
+    this.preparing.get(jobId)?.abort();
 
     // Without a process yet, run() stops as soon as it sees the request.
     if (handle) {
@@ -478,6 +507,20 @@ export class ExecutionService {
     let specification:
       ProcessSpecification;
 
+    // Getting the tools may take minutes: it already counts as running.
+    if (this.preparers.length > 0) {
+      job =
+        await saveExecutionJob({
+          ...job,
+          lifecycleStatus:
+            "RUNNING",
+          status:
+            "RUNNING",
+          startedAt:
+            new Date().toISOString(),
+        });
+    }
+
     // Owned by this execution; frameworks without JUnit output by default
     // are asked to write their report here.
     const reportsDirectory =
@@ -491,14 +534,31 @@ export class ExecutionService {
         },
       );
 
-      specification =
-        await this.buildSpecification(
+      const prepared =
+        await this.prepareEnvironment(
+          job.id,
           project,
           plan,
-          reportsDirectory,
           preferences,
         );
+
+      specification =
+        applyEnvironment(
+          await this.buildSpecification(
+            project,
+            plan,
+            reportsDirectory,
+            preferences,
+          ),
+          prepared,
+          !preferences?.customCommand,
+        );
     } catch (error) {
+      if (this.cancelledJobIds.has(job.id)) {
+        await this.finishCancelled(job);
+        return;
+      }
+
       const message =
         describeUnexpectedError(
           error,
@@ -554,7 +614,7 @@ export class ExecutionService {
     logSystem(job.id, `Working directory: ${specification.workingDirectory}`);
 
     const javaHome =
-      plan.runtimeSelection?.javaHome;
+      specification.environment.JAVA_HOME;
 
     if (javaHome) {
       logSystem(job.id, `Java: ${javaHome}`);
@@ -822,6 +882,57 @@ export class ExecutionService {
           message,
       });
     }
+  }
+
+  /** Gets what the project needs and this computer lacks, before its command. */
+  private async prepareEnvironment(
+    jobId: string,
+    project: ProjectManifest,
+    plan: ExecutionPlan,
+    preferences?: ExecutionPreferences,
+  ): Promise<PreparedEnvironment[]> {
+    const controller = new AbortController();
+    this.preparing.set(jobId, controller);
+    if (this.cancelledJobIds.has(jobId)) controller.abort();
+    const prepared: PreparedEnvironment[] = [];
+
+    try {
+      for (const preparer of this.preparers) {
+        controller.signal.throwIfAborted();
+        const environment = await preparer.prepare(project, plan, {
+          log: (text) => logSystem(jobId, text),
+          signal: controller.signal,
+          customCommand: Boolean(preferences?.customCommand),
+          run: (step) => this.runStep(jobId, step, controller.signal),
+        });
+        if (environment) prepared.push(environment);
+      }
+      return prepared;
+    } finally {
+      this.preparing.delete(jobId);
+    }
+  }
+
+  private async runStep(jobId: string, step: ProcessSpecification, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    const splitter = new LogLineSplitter();
+    const name = `${step.executable.split(/[\\/]/).at(-1)} ${step.arguments.join(" ")}`;
+    logSystem(jobId, `Preparing: ${name}`);
+    try {
+      const { exitCode, timedOut } = await this.processExecutor.execute(
+        { timeoutMs: DEFAULT_TIMEOUT_MS, ...step },
+        (chunk) => { appendLogEntries(jobId, splitter.push(chunk.stream, chunk.text)); },
+        (handle) => {
+          this.activeProcesses.set(jobId, handle);
+          if (signal.aborted) this.stopProcess(jobId, handle);
+        },
+      );
+      if (timedOut || exitCode !== 0) throw new Error(`The project could not be prepared: "${name}" ${timedOut ? "took too long" : `failed with code ${exitCode}`}. The log says why.`);
+    } finally {
+      this.activeProcesses.delete(jobId);
+      appendLogEntries(jobId, splitter.flush());
+    }
+    signal.throwIfAborted();
   }
 
   private async buildSpecification(

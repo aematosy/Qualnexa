@@ -47,6 +47,7 @@ import type {
 } from "./model.js";
 
 import type {
+  EnvironmentPreparer,
   ProcessExecutor,
 } from "./contracts.js";
 
@@ -79,7 +80,7 @@ afterEach(async () => {
 
 /** An executor whose processes run until the test ends them. */
 class ControlledExecutor implements ProcessExecutor {
-  readonly processes: { cwd: string; killed: string[]; end: (exitCode?: number) => void }[] = [];
+  readonly processes: { cwd: string; environment: Record<string, string>; killed: string[]; end: (exitCode?: number) => void }[] = [];
 
   /** Independent executions start in any order: find a process by its folder, not its position. */
   async endLatestIn(folder: string): Promise<void> {
@@ -93,7 +94,7 @@ class ControlledExecutor implements ProcessExecutor {
       const startedAt = new Date().toISOString();
       const end = (exitCode = 0) => resolve({ exitCode, timedOut: false, startedAt, finishedAt: new Date().toISOString() } as ProcessResult);
       const killed: string[] = [];
-      this.processes.push({ cwd: specification.workingDirectory, killed, end });
+      this.processes.push({ cwd: specification.workingDirectory, environment: specification.environment, killed, end });
       onSpawn?.({ kill: (signal = "SIGTERM") => { killed.push(signal); end(-1); } });
     });
 }
@@ -118,9 +119,9 @@ function plan(projectId: string): ExecutionPlan {
   };
 }
 
-function setup(limit = 2) {
+function setup(limit = 2, preparers: EnvironmentPreparer[] = []) {
   const executor = new ControlledExecutor();
-  const service = new ExecutionService([], [], executor, [], () => limit);
+  const service = new ExecutionService([], [], executor, [], () => limit, preparers);
   const start = (target: ProjectManifest, own = plan(target.id)) =>
     service.start(target, own, "MANUAL", { projectId: target.id, customCommand: { executable: "run", arguments: [] } });
   return { executor, service, start };
@@ -303,4 +304,48 @@ test("a damaged result file is named in the log and the execution is not green",
   assert.equal(await statusOf(id), "ERROR");
   assert.match((await getExecutionJob(id))?.error ?? "", /1 result file\(s\) are damaged.*TEST-cut\.xml/);
   assert.match(await logOf(id), /Damaged result file TEST-cut\.xml: invalid XML/);
+});
+
+const step = { executable: "/tools/uv", arguments: ["venv"], workingDirectory: "/tools", environment: {} };
+
+test("the tools are prepared before the command, which finds them first", async () => {
+  const { executor, start } = setup(2, [{
+    prepare: async (_project, _plan, context) => { await context.run(step); return { path: ["/tools/bin"], variables: { JAVA_HOME: "/tools/java" } }; },
+  }]);
+  const { job } = await start(project("web"));
+
+  await until(() => executor.processes.length === 1, "the preparation");
+  assert.deepEqual([await statusOf(job.id), (await getExecutionJob(job.id))?.command], ["RUNNING", undefined], "it runs without its command yet");
+  executor.processes[0]?.end();
+
+  await until(() => executor.processes.length === 2, "the command");
+  const { environment } = executor.processes[1] ?? assert.fail();
+  assert.ok(environment.PATH?.startsWith("/tools/bin"));
+  assert.equal(environment.JAVA_HOME, "/tools/java");
+  executor.processes[1]?.end();
+  await finished(job.id);
+  assert.match(await logOf(job.id), /Preparing: uv venv/);
+});
+
+test("when the tools cannot be prepared it ends in ERROR, without running the command", async () => {
+  const { executor, start } = setup(2, [{ prepare: async (_project, _plan, context) => { await context.run(step); return undefined; } }]);
+  const { job } = await start(project("web"));
+  await until(() => executor.processes.length === 1, "the preparation");
+  executor.processes[0]?.end(2);
+  await finished(job.id);
+
+  const saved = await getExecutionJob(job.id);
+  assert.equal(saved?.status, "ERROR");
+  assert.match(saved?.error ?? "", /"uv venv" failed with code 2/);
+  assert.equal(executor.processes.length, 1);
+});
+
+test("it can be stopped while its tools are prepared", async () => {
+  const { executor, service, start } = setup(2, [{ prepare: async (_project, _plan, context) => { await context.run(step); return undefined; } }]);
+  const { job } = await start(project("web"));
+  await until(() => executor.processes.length === 1, "the preparation");
+  await service.requestCancellation(job.id);
+  await finished(job.id);
+  assert.equal(await statusOf(job.id), "CANCELLED");
+  assert.deepEqual([executor.processes.length, executor.processes[0]?.killed.length], [1, 1]);
 });

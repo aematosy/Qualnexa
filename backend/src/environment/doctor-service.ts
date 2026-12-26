@@ -1,4 +1,8 @@
 import {
+  toolsAreInstalled,
+} from "../config/tools-dir.js";
+
+import {
   probeCommand,
 } from "./tool-probe.js";
 
@@ -11,6 +15,8 @@ export interface ToolStatus {
   id: string;
   displayName: string;
   found: boolean;
+  /** Whether Qualnexa gets it when it is missing; absent when it may not. */
+  prepared?: boolean | undefined;
   version?: string | undefined;
   error?: string | undefined;
 }
@@ -126,7 +132,12 @@ const checks: ToolCheck[] = [
   },
 ];
 
+/** What the environment preparers get by themselves. */
+const PREPARED = new Set(["java", "maven", "gradle", "node", "npm", "pnpm", "yarn", "python", "pip"]);
+
 export async function runDoctor(): Promise<DoctorReport> {
+
+  const mayInstall = toolsAreInstalled();
 
   const tools = await Promise.all(
     checks.map(
@@ -144,6 +155,7 @@ export async function runDoctor(): Promise<DoctorReport> {
           displayName:
             check.displayName,
           found: probe.found,
+          prepared: mayInstall ? PREPARED.has(check.id) : undefined,
           version: probe.version,
           error:
             probe.found

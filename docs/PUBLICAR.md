@@ -67,7 +67,7 @@ Hay dos formas, y puedes usar las dos. **En tu equipo**: tiene que estar encendi
 
 ### En tu equipo
 
-Los tests corren con su Java, su Maven y sus navegadores.
+Los tests corren con lo que ya tienes instalado. Lo que falte (Java 17 o 21, Maven, Python, Pytest…) lo prepara Qualnexa sin instalarlo en tu equipo.
 
 1. En la página: **Settings → Computers → Connect a computer**. Escribe la carpeta donde guardas tus proyectos y copia el comando.
 2. En tu equipo, abre una terminal en la carpeta de Qualnexa y pega el comando. Solo se hace una vez: después arranca al iniciar sesión.
@@ -83,6 +83,8 @@ Los tests corren con su Java, su Maven y sus navegadores.
 - Con el equipo apagado o suspendido, la ejecución espera a que vuelva.
 - Al principio solo ejecutan los administradores. En **Computers** puedes permitirlo al resto del equipo.
 - El equipo solo ejecuta tests de los proyectos añadidos. De los demás proyectos de la carpeta envía el nombre, el framework y su ruta dentro de ella. No envía su código. La salida de cada ejecución sí se ve en Qualnexa, con las rutas que escriba tu herramienta.
+- La primera ejecución de un proyecto puede tardar unos minutos mientras se descarga lo que falta. Las siguientes no.
+- Lo descargado está en la carpeta `.qualnexa/tools` de tu usuario. Puedes borrarla para recuperar espacio: se vuelve a crear cuando hace falta.
 - Si mueves la carpeta de Qualnexa o actualizas Java, vuelve a conectar el equipo con un código nuevo.
 - En macOS, si la carpeta está en Escritorio, Documentos o Descargas, el sistema puede impedir que se lea en segundo plano: usa otra.
 

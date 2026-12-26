@@ -9,8 +9,17 @@ import {
 } from "node:os";
 
 import {
+  basename,
   join,
 } from "node:path";
+
+import {
+  toolsDirectory,
+} from "../config/tools-dir.js";
+
+import {
+  jdkHomeOf,
+} from "./toolchain/tools.js";
 
 import {
   probeCommand,
@@ -156,6 +165,16 @@ async function candidateHomeDirectories(): Promise<string[]> {
       );
     }
   }
+
+  directories.push(
+    ...(
+      await listGlobDirectories(
+        toolsDirectory(),
+      )
+    )
+      .filter((path) => basename(path).startsWith("jdk-"))
+      .map(jdkHomeOf),
+  );
 
   directories.push(
     ...(

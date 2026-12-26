@@ -27,7 +27,7 @@ El sistema SHALL listar las JDKs instaladas (`GET /api/environment/jdks`) con ru
 
 ### Requirement: Elección automática de la JDK por proyecto
 
-Para un proyecto que declara una versión de Java, el sistema SHALL elegir la JDK al crear el plan con este orden: (1) la JDK fijada por el usuario en las preferencias del proyecto; (2) una JDK instalada con la misma versión mayor, prefiriendo la JDK por defecto si coincide; (3) la JDK instalada más cercana con versión mayor superior; (4) la JDK por defecto del sistema. La ejecución MUST correr con la JDK elegida en el plan, y el sistema MUST NOT modificar la configuración de Java del sistema.
+El sistema SHALL elegir la JDK al crear el plan con este orden: (1) la fijada por el usuario en el proyecto; (2) una instalada con la misma versión mayor, mejor la JDK por defecto; (3) la versión declarada, que se descarga al ejecutar; (4) si no se puede descargar, la instalada superior más cercana. Con las descargas desactivadas, tras la superior más cercana SHALL usar la JDK por defecto. La ejecución MUST correr con la JDK elegida y MUST NOT modificar el Java del sistema.
 
 #### Scenario: JDK exacta instalada
 
@@ -36,12 +36,22 @@ Para un proyecto que declara una versión de Java, el sistema SHALL elegir la JD
 
 #### Scenario: Solo hay una JDK más nueva
 
-- **WHEN** el proyecto declara Java 11, no hay JDK 11 y la más cercana superior es la 17
-- **THEN** la ejecución corre con la JDK 17 y el check `java-runtime` es `WARNING` recomendando instalar la JDK 11
+- **WHEN** el proyecto declara Java 11 y la más cercana instalada es la 17
+- **THEN** el check `java-runtime` es `PASS` y dice que se descargará Java 11, y la ejecución corre con él
+
+#### Scenario: No se puede descargar
+
+- **WHEN** el proyecto declara Java 11, la descarga falla y hay una JDK 17 instalada
+- **THEN** la ejecución corre con la JDK 17 y el log dice por qué
+
+#### Scenario: Descargas desactivadas
+
+- **WHEN** el proyecto declara Java 11, las descargas están desactivadas y solo hay una JDK 17
+- **THEN** la ejecución corre con la JDK 17 y el check `java-runtime` es `WARNING`
 
 #### Scenario: Ninguna JDK compatible
 
-- **WHEN** el proyecto declara una versión mayor que todas las JDKs instaladas
+- **WHEN** el proyecto declara una versión mayor que todas las instaladas y las descargas están desactivadas
 - **THEN** la ejecución corre con la JDK por defecto y el check `java-runtime` es `WARNING` recomendando instalar esa versión
 
 #### Scenario: JDK fijada por el usuario
@@ -61,7 +71,7 @@ Para un proyecto que declara una versión de Java, el sistema SHALL elegir la JD
 
 ### Requirement: Versión de Java declarada por el proyecto
 
-Al inspeccionar un proyecto, el sistema SHALL detectar la versión de Java declarada, en este orden de prioridad: `.java-version`, `.tool-versions`, `pom.xml` (`maven.compiler.release`, `maven.compiler.source`, `java.version`) y build de Gradle (`JavaLanguageVersion.of`, `sourceCompatibility`). La versión MUST interpretarse por su número mayor, incluida la numeración antigua `1.x` (por ejemplo, `1.8` es Java 8).
+Al inspeccionar un proyecto, el sistema SHALL detectar la versión de Java declarada, en este orden de prioridad: `.java-version`, `.tool-versions`, `pom.xml` (`maven.compiler.release`, `maven.compiler.source`, `java.version`, aunque remitan a otra propiedad, y el compilador) y build de Gradle (`JavaLanguageVersion.of`, `sourceCompatibility`). La versión MUST interpretarse por su número mayor, incluida la numeración antigua `1.x` (por ejemplo, `1.8` es Java 8).
 
 #### Scenario: Numeración antigua
 
@@ -71,4 +81,4 @@ Al inspeccionar un proyecto, el sistema SHALL detectar la versión de Java decla
 #### Scenario: Proyecto sin versión declarada
 
 - **WHEN** el proyecto no declara ninguna versión de Java
-- **THEN** el plan no incluye el check `java-runtime` y la ejecución usa la JDK por defecto
+- **THEN** la ejecución usa la JDK por defecto o, si el equipo no tiene ninguna, descarga Java 21

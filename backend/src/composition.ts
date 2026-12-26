@@ -127,6 +127,22 @@ import {
 } from "./core/execution/execution-service.js";
 
 import {
+  JavaEnvironmentPreparer,
+} from "./adapters/environment/java-environment-preparer.js";
+
+import {
+  NodeEnvironmentPreparer,
+} from "./adapters/environment/node-environment-preparer.js";
+
+import {
+  PythonEnvironmentPreparer,
+} from "./adapters/environment/python-environment-preparer.js";
+
+import {
+  toolsAreInstalled,
+} from "./config/tools-dir.js";
+
+import {
   NodeProcessExecutor,
 } from "./infrastructure/process/node-process-executor.js";
 
@@ -208,5 +224,15 @@ export function createExecutionService(): ExecutionService {
       new KarateResultLinker(),
       new CucumberResultLinker(),
     ],
+
+    undefined,
+
+    toolsAreInstalled()
+      ? [
+          new JavaEnvironmentPreparer(),
+          new NodeEnvironmentPreparer(),
+          new PythonEnvironmentPreparer(),
+        ]
+      : [],
   );
 }

@@ -46,6 +46,33 @@ export interface BuildCommandAdapter {
   ): ProcessSpecification;
 }
 
+/** What an execution needs besides its command. */
+export interface PreparedEnvironment {
+  /** Folders that go before those of the PATH. */
+  path?: string[] | undefined;
+  variables?: Record<string, string> | undefined;
+  /** Program to use in place of the one of the command. */
+  executable?: string | undefined;
+}
+
+export interface PreparationContext {
+  log: (text: string) => void;
+  signal: AbortSignal;
+  /** The user wrote the command: only the tools are prepared, not the dependencies. */
+  customCommand: boolean;
+  /** Runs a step with its output in the log; fails when the step does. */
+  run: (step: ProcessSpecification) => Promise<void>;
+}
+
+/** Gets the tools and dependencies that one ecosystem needs and this computer lacks. */
+export interface EnvironmentPreparer {
+  prepare(
+    project: ProjectManifest,
+    plan: ExecutionPlan,
+    context: PreparationContext,
+  ): Promise<PreparedEnvironment | undefined>;
+}
+
 export interface ProcessExecutor {
   execute(
     specification: ProcessSpecification,

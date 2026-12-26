@@ -28,6 +28,7 @@ Architecture:
 - Files: reports, evidence and the logs of finished runs in `QUALNEXA_DATA_DIR` or, with the `QUALNEXA_S3_*` variables, in Neon Object Storage, Cloudflare R2 or another S3-compatible service
 - Email delivery: Resend in production, local mailbox fallback in development
 - Execution: local process execution (no container isolation yet)
+- Tools of the projects: what is installed is used; the Java, Maven, Gradle, Node.js, pnpm, Yarn or Python that is missing is downloaded from its official site to `~/.qualnexa/tools`, and Pytest projects get a virtual environment there. `QUALNEXA_AUTO_TOOLS=false` turns it off
 
 ## Setup
 

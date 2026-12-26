@@ -122,13 +122,24 @@ export class JavaRuntimeDetector
 
         if (match?.[1]) {
           detected =
-            match[1].trim();
+            resolveProperty(pom, match[1].trim());
 
           source =
             `pom.xml:${property}`;
 
           break;
         }
+      }
+    }
+
+    // The configuration of the compiler plugin.
+    if (!detected && pom) {
+      const match =
+        pom.match(/<artifactId>\s*maven-compiler-plugin\s*<\/artifactId>[\s\S]*?<(release|source)>\s*([^<]+?)\s*<\/\1>/);
+
+      if (match?.[2]) {
+        detected = resolveProperty(pom, match[2]);
+        source = "pom.xml:maven-compiler-plugin";
       }
     }
 
@@ -158,7 +169,7 @@ export class JavaRuntimeDetector
       }
     }
 
-    if (!detected) {
+    if (!detected && !pom && !gradle) {
       return [];
     }
 
@@ -166,9 +177,18 @@ export class JavaRuntimeDetector
       {
         type: "JAVA",
         versionConstraint:
-          detected,
-        source,
+          detected ?? "unspecified",
+        source:
+          source ?? (pom ? "pom.xml" : "Gradle build"),
       },
     ];
   }
+}
+
+/** The value behind `${name}`, or nothing when the pom does not say it. */
+function resolveProperty(pom: string, value: string): string | undefined {
+  const name = /^\$\{([\w.-]+)\}$/.exec(value)?.[1];
+  if (!name) return value;
+  const found = new RegExp(`<${name.replace(/\./g, "\\.")}>\\s*([^<$]+?)\\s*</`).exec(pom)?.[1];
+  return found;
 }

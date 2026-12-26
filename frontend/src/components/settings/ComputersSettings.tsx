@@ -58,7 +58,7 @@ export function ComputersSettings() {
     <div className="space-y-5">
       {error && <Alert className="" onRetry={() => void load()}>{error}</Alert>}
 
-      <Panel title="Computers" description="They run your tests with the code and the tools they already have. Each one only runs the projects shared on it."
+      <Panel title="Computers" description="They run your tests with the code they have. Tools that are missing are prepared on their own, without installing them. Each one only runs the projects shared on it."
         actions={<Button tone="primary" disabled={busy} onClick={() => void newCode()}>{busy && !code ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}Connect a computer</Button>}>
         {!computers ? <RowsSkeleton rows={2} /> : computers.length === 0 ? (
           <EmptyState icon={<Monitor size={24} />} title="No computer yet">Connect the one where your tests already run, and run them from here.</EmptyState>

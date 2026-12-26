@@ -88,8 +88,9 @@ function resolvePackageManager(
     case "YARN":
       return {
         executable: "yarn",
+        // `yarn exec` of Yarn 1 keeps for itself the options meant for the test tool.
         baseArguments: [
-          "exec",
+          "run",
         ],
       };
 

@@ -358,6 +358,9 @@ export class RunnerService implements RemoteExecutor {
 
     if (events.started && job.status === "QUEUED") {
       await saveExecutionJob({ ...job, status: "RUNNING", startedAt: events.started.at, command: events.started.command });
+    } else if (events.started?.command && !job.command) {
+      // It was preparing its tools until now.
+      await saveExecutionJob({ ...job, command: events.started.command });
     }
     return { stop: this.stopping.has(executionId) };
   }

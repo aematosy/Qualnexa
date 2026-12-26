@@ -210,7 +210,8 @@ export class RunnerWorker {
     const { client, execution, signal } = this.options;
     // The first line says that it is queued here: Qualnexa already said that.
     let after = 1;
-    let started = false;
+    /** The command it already told; empty while the tools are prepared. */
+    let told: string | undefined;
     let stopping = false;
 
     for (;;) {
@@ -220,11 +221,11 @@ export class RunnerWorker {
       const active = isActiveStatus(job.status);
       const page = await readLogEntries(jobId, after, 5_000);
       const { events, last } = batch(page.entries, after);
-      if (job.startedAt && !started) events.started = { at: job.startedAt, command: job.command ?? "" };
+      if (job.startedAt && told !== (job.command ?? "")) events.started = { at: job.startedAt, command: job.command ?? "" };
 
       // Refused: whatever Qualnexa thinks of this execution, it is not worth running.
       const { stop } = await this.deliver(() => client.events(task.executionId, events)).catch(() => ({ stop: true }));
-      started ||= events.started !== undefined;
+      told = events.started?.command ?? told;
 
       if (active && !stopping && (stop || signal.aborted)) {
         stopping = await execution.requestCancellation(jobId);

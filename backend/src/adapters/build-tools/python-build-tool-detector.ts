@@ -12,6 +12,10 @@ import type {
 } from "../../core/project/model.js";
 
 import {
+  isPythonProject,
+} from "../python-project.js";
+
+import {
   fileExists,
   readTextIfExists,
 } from "../../core/inspection/file-utils.js";
@@ -71,11 +75,8 @@ export class PythonBuildToolDetector
 
     if (
       pyproject ||
-      await fileExists(
-        resolve(
-          workspace.root,
-          "requirements.txt",
-        ),
+      await isPythonProject(
+        workspace.root,
       )
     ) {
       return [

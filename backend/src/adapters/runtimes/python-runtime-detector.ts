@@ -2,6 +2,10 @@ import {
   resolve,
 } from "node:path";
 
+import {
+  isPythonProject,
+} from "../python-project.js";
+
 import type {
   ProjectWorkspace,
   RuntimeDetector,
@@ -13,7 +17,6 @@ import type {
 
 import {
   firstNonBlank,
-  fileExists,
   readTextIfExists,
 } from "../../core/inspection/file-utils.js";
 
@@ -41,11 +44,8 @@ export class PythonRuntimeDetector
       );
 
     const requirementsExists =
-      await fileExists(
-        resolve(
-          workspace.root,
-          "requirements.txt",
-        ),
+      await isPythonProject(
+        workspace.root,
       );
 
     let pyprojectVersion:
@@ -56,6 +56,10 @@ export class PythonRuntimeDetector
       const match =
         pyproject.match(
           /requires-python\s*=\s*["']([^"']+)["']/i,
+        ) ??
+        // Poetry keeps it among its dependencies.
+        pyproject.match(
+          /\[tool\.poetry\.dependencies\][^[]*?^python\s*=\s*["']([^"']+)["']/m,
         );
 
       if (match?.[1]) {
@@ -88,7 +92,7 @@ export class PythonRuntimeDetector
             ? ".python-version"
             : pyprojectVersion
               ? "pyproject.toml"
-              : "requirements.txt",
+              : "Python project files",
       },
     ];
   }
