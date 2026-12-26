@@ -1,0 +1,76 @@
+# connected-computers Specification
+
+## Purpose
+
+Ejecutar los tests de una Qualnexa publicada en los equipos de sus usuarios: cómo se conectan, qué comparten, quién puede usarlos y qué pasa cuando se apagan.
+
+## Requirements
+
+### Requirement: Conectar un equipo
+
+Un `ADMIN` SHALL poder conectar un equipo con un código de un solo uso que caduca a los 10 minutos. El equipo recibe un token propio del que el sistema MUST guardar solo el hash. Desconectarlo MUST invalidar el token, cerrar sus ejecuciones pendientes y conservar su histórico.
+
+#### Scenario: Código usado
+
+- **WHEN** alguien usa un código ya usado o caducado
+- **THEN** se rechaza y no se conecta ningún equipo
+
+#### Scenario: Volver a conectar
+
+- **WHEN** un equipo desconectado se conecta de nuevo
+- **THEN** sus proyectos conservan identidad e histórico
+
+### Requirement: Qué comparte un equipo
+
+Un equipo SHALL compartir solo las carpetas que su usuario indicó, y de ellas solo el catálogo de tests y las herramientas que usan. Ese catálogo MUST NOT llevar rutas absolutas ni código fuente. Los cambios en sus tests SHALL aparecer sin intervención.
+
+#### Scenario: Dejar de compartir
+
+- **WHEN** el usuario deja de compartir una carpeta
+- **THEN** su proyecto ya no se puede ejecutar y su histórico sigue visible
+
+### Requirement: Ejecutar en un equipo
+
+El sistema SHALL enviar al equipo solo la selección y el entorno. El equipo MUST comprobarlos contra su código y construir el comando. Estado, salida, resultado y reportes SHALL verse como en una ejecución local. Un equipo MUST ejecutar una a la vez.
+
+#### Scenario: Run desde la página
+
+- **WHEN** alguien ejecuta una feature de un proyecto compartido
+- **THEN** corre en ese equipo y su salida, resultado y reporte aparecen en Qualnexa
+
+#### Scenario: Petición que no corresponde a su código
+
+- **WHEN** llega una etiqueta que no existe en el proyecto o un entorno con forma de opción
+- **THEN** no se inicia ningún proceso y la ejecución termina en `ERROR` con el motivo
+
+### Requirement: Equipo apagado o sin conexión
+
+Una ejecución SHALL esperar en `QUEUED` mientras su equipo está apagado y poder cancelarse. Un corte de red MUST NOT perder ni repetir salida o resultados. Sin noticias durante 15 minutos, una ejecución `RUNNING` SHALL terminar en `ERROR`.
+
+#### Scenario: Equipo apagado
+
+- **WHEN** alguien ejecuta con el equipo apagado
+- **THEN** se le avisa de que esperará y empieza cuando el equipo vuelve
+
+#### Scenario: Cancelar
+
+- **WHEN** alguien cancela una ejecución en curso
+- **THEN** el equipo detiene su proceso y queda en `CANCELLED`
+
+### Requirement: Quién puede ejecutar
+
+Solo un `ADMIN` SHALL poder ejecutar o cancelar en un equipo, salvo que un `ADMIN` lo permita a los miembros para ese equipo. Un equipo MUST NOT poder leer ni cambiar ejecuciones de otro.
+
+#### Scenario: Miembro sin permiso
+
+- **WHEN** un `MEMBER` pide ejecutar en un equipo que no lo permite
+- **THEN** recibe 403 y no se crea ninguna ejecución
+
+### Requirement: Arranque con el equipo
+
+El ejecutor SHALL instalarse con un comando y arrancar con la sesión del usuario en macOS, Linux y Windows, sin instalar otros programas. Otro comando MUST detenerlo y quitar el arranque. Su token MUST guardarse solo legible por su usuario.
+
+#### Scenario: Reiniciar el equipo
+
+- **WHEN** el usuario enciende su equipo e inicia sesión
+- **THEN** el ejecutor se conecta sin abrir nada

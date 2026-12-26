@@ -11,8 +11,20 @@ import {
 } from "zod";
 
 import {
-  ExecutionPlanner,
-} from "../core/execution/execution-planner.js";
+  isHosted,
+} from "../config/hosted.js";
+
+import {
+  prepareExecutionPlan,
+} from "../core/execution/prepare-plan.js";
+
+import {
+  RunnerService,
+} from "../core/runners/runner-service.js";
+
+import {
+  NOT_IN_HOSTED_MODE,
+} from "./hosted-guard.js";
 
 import type {
   ExecutionRequest,
@@ -41,10 +53,6 @@ import {
 } from "../core/storage/execution-files.js";
 
 import {
-  resolveJavaRuntime,
-} from "../environment/jdk-selection.js";
-
-import {
   readLogEntries,
 } from "../core/execution/execution-log-store.js";
 
@@ -58,7 +66,7 @@ import type {
   ExecutionLogPage,
 } from "../core/execution/model.js";
 
-const selectionSchema =
+export const selectionSchema =
   z.discriminatedUnion(
     "type",
     [
@@ -273,10 +281,9 @@ export async function executionRoutes(
   app: FastifyInstance,
   executionService:
     ExecutionService,
+  runners:
+    RunnerService = new RunnerService(),
 ): Promise<void> {
-
-  const planner =
-    new ExecutionPlanner();
 
   app.post(
     "/api/executions/plan",
@@ -316,6 +323,20 @@ export async function executionRoutes(
           });
       }
 
+      // Published, only the projects of a connected computer run.
+      if (isHosted() && project.source.type !== "RUNNER") {
+        return reply.code(403).send(NOT_IN_HOSTED_MODE);
+      }
+
+      if (project.source.type === "RUNNER" && !await runners.mayRun(project, request.account?.role)) {
+        return reply
+          .code(403)
+          .send({
+            code: "forbidden",
+            message: "Only administrators can run tests on this computer.",
+          });
+      }
+
       try {
         const executionRequest:
           ExecutionRequest = {
@@ -332,56 +353,10 @@ export async function executionRoutes(
               parsed.data.parameters,
           };
 
-        const preferences =
-          await getExecutionPreferences(
-            project.id,
-          );
-
         const plan =
-          planner.createPlan(
-            project,
-            executionRequest,
-            {
-              hasCustomCommand:
-                Boolean(
-                  preferences?.customCommand,
-                ),
-            },
-          );
-
-        const javaRuntime =
-          await resolveJavaRuntime(
-            project,
-            preferences?.jdkPath,
-          );
-
-        const selectionCheck =
-          executionService.assessSelection(
-            project,
-            plan,
-            preferences,
-          );
-
-        if (selectionCheck) {
-          plan.readiness.push(
-            selectionCheck,
-          );
-
-          if (selectionCheck.status === "BLOCKED") {
-            plan.status = "BLOCKED";
-          }
-        }
-
-        if (javaRuntime) {
-          plan.readiness.push(
-            javaRuntime.readiness,
-          );
-
-          plan.runtimeSelection = {
-            javaHome:
-              javaRuntime.javaHome,
-          };
-        }
+          project.source.type === "RUNNER"
+            ? await runners.plan(project, executionRequest)
+            : await prepareExecutionPlan(executionService, project, executionRequest);
 
         saveExecutionPlan(
           plan,
@@ -462,6 +437,29 @@ export async function executionRoutes(
             message:
               "Project not found.",
           });
+      }
+
+      // Published, only the projects of a connected computer run.
+      if (isHosted() && project.source.type !== "RUNNER") {
+        return reply.code(403).send(NOT_IN_HOSTED_MODE);
+      }
+
+      if (project.source.type === "RUNNER" && !await runners.mayRun(project, request.account?.role)) {
+        return reply
+          .code(403)
+          .send({
+            code: "forbidden",
+            message: "Only administrators can run tests on this computer.",
+          });
+      }
+
+      if (project.source.type === "RUNNER") {
+        const { job, created } =
+          await runners.start(project, plan);
+
+        return reply
+          .code(created ? 202 : 200)
+          .send(job);
       }
 
       const preferences =
@@ -760,6 +758,29 @@ export async function executionRoutes(
           .send({
             message:
               "Execution job is not running.",
+          });
+      }
+
+      if (job.runner) {
+        const project =
+          await getProject(job.projectId);
+
+        if (project && !await runners.mayRun(project, request.account?.role)) {
+          return reply
+            .code(403)
+            .send({
+              code: "forbidden",
+              message: "Only administrators can stop tests on this computer.",
+            });
+        }
+
+        await runners.cancel(job);
+
+        return reply
+          .code(202)
+          .send({
+            message:
+              "Cancellation requested.",
           });
       }
 

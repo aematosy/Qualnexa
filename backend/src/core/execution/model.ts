@@ -337,6 +337,9 @@ export interface ExecutionJob {
   /** Present on executions published from a CI pipeline (trigger CI). */
   ci?: ExecutionCiOrigin | undefined;
 
+  /** The connected computer that runs it, when it is not this machine. */
+  runner?: { id: string; name: string } | undefined;
+
   planId: string;
 
   projectId: string;

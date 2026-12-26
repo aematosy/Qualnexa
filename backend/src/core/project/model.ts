@@ -3,7 +3,9 @@ export type ProjectSourceType =
   | "LOCAL_UPLOAD"
   | "GIT"
   /** No code here: results arrive only from CI pipelines (ingestion). */
-  | "CI";
+  | "CI"
+  /** The code is on a connected computer, which runs it (see core/runners). */
+  | "RUNNER";
 
 export interface ProjectSourceDescriptor {
   type: ProjectSourceType;
@@ -165,4 +167,7 @@ export interface ProjectManifest {
 
   /** When the code was last inspected (registration or re-scan). Absent on older projects. */
   inspectedAt?: string | undefined;
+
+  /** False when the connected computer no longer shares it: only its history is left. */
+  available?: boolean | undefined;
 }

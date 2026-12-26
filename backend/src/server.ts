@@ -4,6 +4,19 @@ try {
   // No .env file present; rely on externally provided environment variables.
 }
 
+import {
+  createExecutionService,
+  createInspectionService,
+} from "./composition.js";
+
+import {
+  RunnerService,
+} from "./core/runners/runner-service.js";
+
+import {
+  runnerRoutes,
+} from "./api/runner-routes.js";
+
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
@@ -89,93 +102,9 @@ import {
 } from "./api/execution-routes.js";
 
 import {
-  ProjectInspectionService,
-} from "./core/inspection/project-inspection-service.js";
-
-import {
-  LocalPathSourceResolver,
-} from "./sources/local-path-source-resolver.js";
-
-import {
-  LocalUploadSourceResolver,
-} from "./sources/local-upload-source-resolver.js";
-
-import {
   MAX_UPLOAD_FILE_COUNT,
   MAX_UPLOAD_FILE_SIZE_BYTES,
 } from "./config/upload-limits.js";
-
-import {
-  JavaRuntimeDetector,
-} from "./adapters/runtimes/java-runtime-detector.js";
-
-import {
-  NodeRuntimeDetector,
-} from "./adapters/runtimes/node-runtime-detector.js";
-
-import {
-  PythonRuntimeDetector,
-} from "./adapters/runtimes/python-runtime-detector.js";
-
-import {
-  MavenBuildToolDetector,
-} from "./adapters/build-tools/maven-build-tool-detector.js";
-
-import {
-  GradleBuildToolDetector,
-} from "./adapters/build-tools/gradle-build-tool-detector.js";
-
-import {
-  NodeBuildToolDetector,
-} from "./adapters/build-tools/node-build-tool-detector.js";
-
-import {
-  PythonBuildToolDetector,
-} from "./adapters/build-tools/python-build-tool-detector.js";
-
-import {
-  SerenityFrameworkAdapter,
-} from "./adapters/frameworks/serenity-framework-adapter.js";
-
-import {
-  KarateFrameworkAdapter,
-} from "./adapters/frameworks/karate-framework-adapter.js";
-
-import {
-  PlaywrightFrameworkAdapter,
-} from "./adapters/frameworks/playwright-framework-adapter.js";
-
-import {
-  PytestFrameworkAdapter,
-} from "./adapters/frameworks/pytest-framework-adapter.js";
-
-import {
-  MavenExecutionProfileDetector,
-} from "./adapters/execution/maven/maven-execution-profile-detector.js";
-
-import {
-  SerenityExecutionParameterResolver,
-} from "./adapters/execution/serenity/serenity-execution-parameter-resolver.js";
-
-import {
-  KarateExecutionParameterResolver,
-} from "./adapters/execution/karate/karate-execution-parameter-resolver.js";
-
-import {
-  MavenExecutionRecipeProvider,
-} from "./adapters/execution/maven/maven-execution-recipe-provider.js";
-
-import {
-  MavenBuildCommandAdapter,
-} from "./adapters/execution/maven/maven-build-command-adapter.js";
-
-import {
-  GradleExecutionRecipeProvider,
-} from "./adapters/execution/gradle/gradle-execution-recipe-provider.js";
-
-import {
-  GradleBuildCommandAdapter,
-} from "./adapters/execution/gradle/gradle-build-command-adapter.js";
 
 import {
   PytestResultLinker,
@@ -220,35 +149,6 @@ import {
 import {
   analyticsRoutes,
 } from "./api/analytics-routes.js";
-
-import {
-  PythonExecutionRecipeProvider,
-} from "./adapters/execution/python/python-execution-recipe-provider.js";
-import {
-  PythonBuildCommandAdapter,
-} from "./adapters/execution/python/python-build-command-adapter.js";
-import {
-  NodeExecutionRecipeProvider,
-} from "./adapters/execution/node/node-execution-recipe-provider.js";
-
-import {
-  NodeBuildCommandAdapter,
-} from "./adapters/execution/node/node-build-command-adapter.js";
-
-import {
-  KarateSelectionStrategy,
-} from "./adapters/execution/karate/karate-selection-strategy.js";
-import {
-  CucumberSelectionStrategy,
-} from "./adapters/execution/cucumber/cucumber-selection-strategy.js";
-
-import {
-  ExecutionService,
-} from "./core/execution/execution-service.js";
-
-import {
-  NodeProcessExecutor,
-} from "./infrastructure/process/node-process-executor.js";
 
 import {
   reportRoutes,
@@ -455,81 +355,13 @@ await app.register(
 );
 
 const inspectionService =
-  new ProjectInspectionService(
-    [
-      new LocalPathSourceResolver(),
-      new LocalUploadSourceResolver(),
-    ],
-
-    [
-      new JavaRuntimeDetector(),
-      new NodeRuntimeDetector(),
-      new PythonRuntimeDetector(),
-    ],
-
-    [
-      new MavenBuildToolDetector(),
-      new GradleBuildToolDetector(),
-      new NodeBuildToolDetector(),
-      new PythonBuildToolDetector(),
-    ],
-
-    [
-      new SerenityFrameworkAdapter(),
-      new KarateFrameworkAdapter(),
-      new PlaywrightFrameworkAdapter(),
-      new PytestFrameworkAdapter(),
-    ],
-
-    [
-      new MavenExecutionProfileDetector(
-        [
-          new SerenityExecutionParameterResolver(),
-          new KarateExecutionParameterResolver(),
-        ],
-      ),
-    ],
-  );
+  createInspectionService();
 
 const executionService =
-  new ExecutionService(
-    [
-      new MavenExecutionRecipeProvider(
-        [
-          new KarateSelectionStrategy(),
-          new CucumberSelectionStrategy("serenity"),
-          new CucumberSelectionStrategy("cucumber"),
-        ],
-      ),
+  createExecutionService();
 
-      new GradleExecutionRecipeProvider(
-        [
-          new KarateSelectionStrategy(),
-          new CucumberSelectionStrategy("serenity"),
-          new CucumberSelectionStrategy("cucumber"),
-        ],
-      ),
-
-      new NodeExecutionRecipeProvider(),
-      new PythonExecutionRecipeProvider(),
-    ],
-
-    [
-      new MavenBuildCommandAdapter(),
-      new GradleBuildCommandAdapter(),
-      new NodeBuildCommandAdapter(),
-      new PythonBuildCommandAdapter(),
-    ],
-
-    new NodeProcessExecutor(),
-
-    [
-      new PytestResultLinker(),
-      new PlaywrightResultLinker(),
-      new KarateResultLinker(),
-      new CucumberResultLinker(),
-    ],
-  );
+const runnerService =
+  new RunnerService();
 
 await authRoutes(
   app,
@@ -584,7 +416,11 @@ await uploadRoutes(
 await executionRoutes(
   app,
   executionService,
+  runnerService,
 );
+
+// Computers connect to a published Qualnexa; a local one runs the tests itself.
+if (hosted) await runnerRoutes(app, runnerService);
 
 await reportRoutes(app);
 
@@ -663,10 +499,27 @@ try {
   process.exit(1);
 }
 
+const IDLE_SWEEP_INTERVAL_MS = 60 * 60_000;
+let sweptAt = 0;
+let finishedSinceSweep = false;
+
+onExecutionFinished(() => { finishedSinceSweep = true; });
+
 /** Retries what is pending, archives earlier logs and applies the retention. */
 async function sweep(): Promise<void> {
+  await runnerService.finishLost();
+
+  // A connected computer keeps a published Qualnexa awake all day: without
+  // news it looks once an hour, so that its database can sleep meanwhile.
+  if (hosted && !finishedSinceSweep && Date.now() - sweptAt < IDLE_SWEEP_INTERVAL_MS) return;
+  sweptAt = Date.now();
+  finishedSinceSweep = false;
+
   const problem = await sweepStorage();
-  if (problem) app.log.warn({ reason: problem.reason }, "some files or logs could not be stored; trying again later");
+  if (problem) {
+    finishedSinceSweep = true;
+    app.log.warn({ reason: problem.reason }, "some files or logs could not be stored; trying again later");
+  }
 
   if (hosted) {
     const backup = await dailyBackup();

@@ -168,6 +168,9 @@ function App({ session }: { session: Session }) {
     return () => window.clearInterval(timer);
   }, [interval, loadJobs]);
 
+  // A computer may have shared a folder meanwhile.
+  useEffect(() => { if (HOSTED && section === "PROJECTS") void loadProjects(); }, [section, loadProjects]);
+
   // A run started or finished somewhere: lists that are open reload.
   const latest = jobs[0]?.id;
   const listKey = `${refreshKey}:${activeRuns}:${latest ?? ""}`;

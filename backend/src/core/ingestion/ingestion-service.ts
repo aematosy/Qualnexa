@@ -196,7 +196,7 @@ const MAX_LOG_CHARS = 4_000;
  * The published report keeps every request and response. The database only
  * keeps those of the failed steps, cut to what is read at a glance.
  */
-function withoutLongLogs(result: ExecutionResult): ExecutionResult {
+export function withoutLongLogs(result: ExecutionResult): ExecutionResult {
   const cut = (text: string | undefined) => text && text.length > MAX_LOG_CHARS ? `${text.slice(0, MAX_LOG_CHARS)}\n… (complete in the HTML report)` : text;
   return {
     ...result,

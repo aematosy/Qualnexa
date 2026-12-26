@@ -91,7 +91,7 @@ const metadataSchema = z.object({
 });
 
 /** Keeps a safe file name; repeated names get a numeric prefix. */
-function safeName(name: string, index: number, used: Set<string>): string {
+export function safeName(name: string, index: number, used: Set<string>): string {
   const base = (name.split(/[\\/]/).pop() ?? "file").replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "") || "file";
   const unique = used.has(base) ? `${index}-${base}` : base;
   used.add(unique);

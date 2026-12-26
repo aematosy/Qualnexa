@@ -60,7 +60,7 @@ test("published, only the routes of the list answer", async () => {
   assert.equal(await status("GET", "/api/filesystem/roots"), 403);
   assert.equal(await status("GET", "/%61pi/filesystem/roots"), 403);
   assert.equal(await status("GET", "/api/something/new"), 403);
-  for (const url of ["/api/executions/plan", "/api/executions/jobs", "/api/projects/upload"]) assert.equal(await status("POST", url), 403, url);
+  for (const url of ["/api/projects/upload"]) assert.equal(await status("POST", url), 403, url);
 });
 
 test("the address of the visitor comes only from the configured header", () => {

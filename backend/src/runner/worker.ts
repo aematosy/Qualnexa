@@ -1,0 +1,250 @@
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { selectionSchema } from "../api/execution-routes.js";
+import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
+import { reportsDirectoryFor } from "../config/reports-dir.js";
+import { getExecutionJob, isActiveStatus } from "../core/execution/execution-store.js";
+import { readLogEntries } from "../core/execution/execution-log-store.js";
+import type { ExecutionService } from "../core/execution/execution-service.js";
+import type { ExecutionJob } from "../core/execution/model.js";
+import { prepareExecutionPlan } from "../core/execution/prepare-plan.js";
+import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
+import type { ProjectManifest } from "../core/project/model.js";
+import { run } from "../infrastructure/persistence/database.js";
+import { MAX_RESULT_BYTES, type RunnerEvents, type RunnerResult, type RunnerTask, type SharedProject } from "../core/runners/protocol.js";
+import { RefusedError, type RunnerClient } from "./client.js";
+import { configVersion, readConfig, type SharedFolder } from "./config.js";
+
+/** How often the folders are read again, to notice new or changed tests. */
+const RESCAN_MS = 10 * 60_000;
+const REPORT_EVERY_MS = 1_500;
+const MAX_WAIT_MS = 60_000;
+const MAX_LINE = 20_000;
+const BATCH_CHARS = 1_000_000;
+/** Room for the report and the envelope of the request. */
+const MAX_FILES_BYTES = MAX_RESULT_BYTES - 1024 * 1024;
+
+export interface WorkerOptions {
+  client: RunnerClient;
+  inspection: ProjectInspectionService;
+  execution: ExecutionService;
+  log: (text: string) => void;
+  signal: AbortSignal;
+  reportEveryMs?: number | undefined;
+}
+
+/** A name of environment, never something the command line could read as an option. */
+const SAFE_ENVIRONMENT = /^[\p{L}\p{N}_][\p{L}\p{N}_. -]{0,119}$/u;
+
+/** What Qualnexa needs to choose tests: no path of this computer. */
+export function describeProject(manifest: ProjectManifest, folder: SharedFolder): SharedProject {
+  return {
+    id: folder.id,
+    name: folder.name,
+    runtimes: manifest.runtimes.map(({ source: _source, ...runtime }) => runtime),
+    buildTools: manifest.buildTools.map(({ outputDirectory: _directory, ...tool }) => tool),
+    frameworks: manifest.frameworks,
+    testCatalog: manifest.testCatalog,
+    environments: manifest.environments.map(({ source: _source, ...environment }) => environment),
+    executionProfiles: [],
+    inspectionStatus: manifest.inspectionStatus,
+    inspectedAt: manifest.inspectedAt,
+  };
+}
+
+/** Shares the folders, asks for work and does it, one execution at a time. */
+export class RunnerWorker {
+  private shared = "";
+  private scannedAt = 0;
+  private version = -1;
+
+  constructor(private readonly options: WorkerOptions) {}
+
+  /** Runs until `signal`, whatever happens to the connection. */
+  async run(): Promise<void> {
+    const { client, log, signal } = this.options;
+    let failures = 0;
+
+    while (!signal.aborted) {
+      try {
+        await this.share();
+        if (failures > 0) log("Connected again.");
+        failures = 0;
+        const task = await client.next(signal);
+        if (task) await this.execute(task);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof RefusedError && error.status === 401) throw error;
+        failures += 1;
+        if (failures === 1) log(`Qualnexa cannot be reached: ${messageOf(error)} Trying again.`);
+        await this.pause(failures);
+      }
+    }
+  }
+
+  private async pause(failures: number): Promise<void> {
+    await sleep(Math.min(MAX_WAIT_MS, 1_000 * 2 ** Math.min(failures, 6)), undefined, { signal: this.options.signal }).catch(() => undefined);
+  }
+
+  private inspect(folder: SharedFolder): Promise<ProjectManifest> {
+    return this.options.inspection.inspect(folder.name, { type: "LOCAL_PATH", location: folder.path });
+  }
+
+  /** Tells Qualnexa what can be run here, only when it has changed. */
+  async share(force = false): Promise<void> {
+    const version = configVersion();
+    if (!force && version === this.version && Date.now() - this.scannedAt < RESCAN_MS) return;
+
+    const projects: SharedProject[] = [];
+    for (const folder of readConfig().folders) {
+      try {
+        projects.push(describeProject(await this.inspect(folder), folder));
+      } catch (error) {
+        this.options.log(`${folder.name} cannot be read and is not shared: ${messageOf(error)}`);
+      }
+    }
+
+    // The moment it was read is not a change.
+    const content = JSON.stringify(projects.map((project) => ({ ...project, inspectedAt: undefined })));
+    if (content !== this.shared) {
+      await this.options.client.share(projects);
+      this.shared = content;
+      this.options.log(projects.length > 0 ? `Sharing: ${projects.map((project) => `${project.name} (${project.testCatalog.testCount} tests)`).join(", ")}.` : "No folder is shared yet.");
+    }
+    this.version = version;
+    this.scannedAt = Date.now();
+  }
+
+  /** Keeps trying: nothing is lost because the connection failed. Fails when Qualnexa refuses it, or on the way out. */
+  private async deliver<T>(send: () => Promise<T>): Promise<T> {
+    for (let failures = 1; ; failures += 1) {
+      try {
+        return await send();
+      } catch (error) {
+        if (error instanceof RefusedError || this.options.signal.aborted) throw error;
+        await this.pause(failures);
+      }
+    }
+  }
+
+  /** The end of an execution, or at least that it ended. */
+  private async report(executionId: string, report: RunnerResult, files: { name: string; path: string }[]): Promise<void> {
+    try {
+      await this.deliver(() => this.options.client.result(executionId, report, files));
+    } catch (error) {
+      this.options.log(`Qualnexa did not accept the result: ${messageOf(error)}`);
+      const { startedAt, finishedAt, durationMs } = report;
+      await this.deliver(() => this.options.client.result(executionId, { status: "ERROR", startedAt, finishedAt, durationMs, error: `The result could not be sent: ${messageOf(error)}` }, []))
+        .catch(() => undefined);
+    }
+  }
+
+  async execute(task: RunnerTask): Promise<void> {
+    const { execution, log } = this.options;
+    const folder = readConfig().folders.find((item) => item.id === task.projectId);
+    let job: ExecutionJob;
+
+    try {
+      if (!folder) throw new Error("This computer no longer shares the project.");
+      if (task.environment !== undefined && !SAFE_ENVIRONMENT.test(task.environment)) throw new Error("The name of the environment is not valid.");
+
+      // The code as it is now, and only tests that exist in it: the command is built here.
+      const project: ProjectManifest = { ...await this.inspect(folder), id: folder.id };
+      const selection = selectionSchema.parse(task.selection);
+      // A label ends in the options of the framework: only the ones written in this code.
+      if (selection.type === "LABELS" && !selection.labels.every((label) => project.testCatalog.labels.includes(label))) throw new Error("A chosen label no longer exists in the project.");
+      const plan = await prepareExecutionPlan(execution, project, { projectId: project.id, selection, environment: task.environment });
+      if (plan.status !== "READY") throw new Error(plan.readiness.filter((check) => check.status === "BLOCKED").map((check) => check.message).join(" "));
+      job = (await execution.start(project, plan, "MANUAL")).job;
+    } catch (error) {
+      const now = new Date().toISOString();
+      log(`Could not start: ${messageOf(error)}`);
+      await this.report(task.executionId, { status: "ERROR", startedAt: now, finishedAt: now, durationMs: 0, error: messageOf(error) }, []);
+      return;
+    }
+
+    log(`Running ${folder.name}${task.environment ? ` (${task.environment})` : ""}.`);
+    const finished = await this.follow(task, job.id);
+    const { files, left } = filesOf(finished);
+    if (left.length > 0) log(`Too large to send: ${left.join(", ")}.`);
+    const { status, startedAt, finishedAt, durationMs, exitCode, command, result } = finished;
+    const error = status === "CANCELLED" && this.options.signal.aborted ? "The runner was stopped on its computer." : finished.error;
+    await this.report(task.executionId, { status, startedAt, finishedAt, durationMs, exitCode, command, result, error }, files);
+    log(`Finished ${folder?.name}: ${finished.status}.`);
+
+    // Everything of it is in Qualnexa now.
+    await Promise.all([artifactsDirectoryFor(job.id), reportsDirectoryFor(job.id)].map((directory) => rm(directory, { recursive: true, force: true }).catch(() => undefined)));
+    await run("DELETE FROM execution_logs WHERE execution_id = ?", job.id);
+    await run("DELETE FROM executions WHERE id = ?", job.id);
+  }
+
+  /** Sends the output while it runs, until it ends. */
+  private async follow(task: RunnerTask, jobId: string): Promise<ExecutionJob> {
+    const { client, execution, signal } = this.options;
+    // The first line says that it is queued here: Qualnexa already said that.
+    let after = 1;
+    let started = false;
+    let stopping = false;
+
+    for (;;) {
+      // Read before the entries: a finished execution writes no more of them.
+      const job = await getExecutionJob(jobId);
+      if (!job) throw new Error("The execution disappeared.");
+      const active = isActiveStatus(job.status);
+      const page = await readLogEntries(jobId, after, 5_000);
+      const { events, last } = batch(page.entries, after);
+      if (job.startedAt && !started) events.started = { at: job.startedAt, command: job.command ?? "" };
+
+      // Refused: whatever Qualnexa thinks of this execution, it is not worth running.
+      const { stop } = await this.deliver(() => client.events(task.executionId, events)).catch(() => ({ stop: true }));
+      started ||= events.started !== undefined;
+
+      if (active && !stopping && (stop || signal.aborted)) {
+        stopping = await execution.requestCancellation(jobId);
+      }
+
+      const more = page.hasMore || (page.entries.at(-1)?.seq ?? after) > last;
+      after = last;
+      if (more) continue;
+      if (!active) return job;
+      await sleep(this.options.reportEveryMs ?? REPORT_EVERY_MS);
+    }
+  }
+}
+
+function batch(entries: { seq: number; stream: "stdout" | "stderr" | "system"; text: string }[], after: number): { events: RunnerEvents; last: number } {
+  const events: RunnerEvents = { from: after, entries: [] };
+  let size = 0;
+  let last = after;
+  for (const entry of entries) {
+    const text = entry.text.length > MAX_LINE ? `${entry.text.slice(0, MAX_LINE)}… (line cut)` : entry.text;
+    size += text.length;
+    if (size > BATCH_CHARS && events.entries.length > 0) break;
+    events.entries.push({ stream: entry.stream, text });
+    last = entry.seq;
+  }
+  return { events, last };
+}
+
+function filesOf(job: ExecutionJob): { files: { name: string; path: string }[]; left: string[] } {
+  const files: { name: string; path: string }[] = [];
+  const left: string[] = [];
+  let size = 0;
+  for (const artifact of job.artifacts) {
+    if (size + artifact.sizeBytes > MAX_FILES_BYTES || files.length >= 190) {
+      left.push(artifact.name);
+      continue;
+    }
+    size += artifact.sizeBytes;
+    files.push({ name: artifact.name, path: join(artifactsDirectoryFor(job.id), artifact.relativePath) });
+  }
+  return { files, left };
+}
+
+export function messageOf(error: unknown): string {
+  if (!(error instanceof Error)) return "Unknown problem.";
+  const cause = error.cause as { code?: unknown } | undefined;
+  return typeof cause?.code === "string" ? `${error.message} (${cause.code}).` : error.message;
+}

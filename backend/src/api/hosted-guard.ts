@@ -42,12 +42,26 @@ const HOSTED_ROUTES = new Set([
   "GET /api/ingest/recent",
   "GET /api/ingest/qualnexa-publish.sh",
 
+  "GET /api/runners",
+  "POST /api/runners/codes",
+  "PATCH /api/runners/:id",
+  "DELETE /api/runners/:id",
+  "POST /api/runner/v1/connect",
+  "POST /api/runner/v1/projects",
+  "POST /api/runner/v1/next",
+  "POST /api/runner/v1/executions/:id/events",
+  "POST /api/runner/v1/executions/:id/result",
+
   "GET /api/executions",
   "GET /api/executions/facets",
   "GET /api/executions/jobs",
   "GET /api/executions/jobs/:id",
   "GET /api/executions/jobs/:id/logs",
   "GET /api/executions/jobs/:id/plan",
+  // These three only act on the projects of a connected computer.
+  "POST /api/executions/plan",
+  "POST /api/executions/jobs",
+  "POST /api/executions/jobs/:id/cancel",
   "GET /api/executions/jobs/:id/artifacts/:index/download",
   "GET /api/executions/jobs/:id/artifacts/:index/view",
   "GET /api/reports/:id/:pass/*",
@@ -88,7 +102,7 @@ const HOSTED_ROUTES = new Set([
 
 export const NOT_IN_HOSTED_MODE = {
   code: "not_in_hosted_mode",
-  message: "This Qualnexa receives results from CI: it does not run projects or read their files. Connect the pipeline from Integrations.",
+  message: "This Qualnexa receives results from CI: it does not run projects or read their files. Connect a pipeline from Integrations or a computer from Settings.",
 };
 
 /** Install it after the auth guard: without a session the answer is still 401. */

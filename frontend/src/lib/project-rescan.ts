@@ -17,9 +17,9 @@ export interface RescanResponse {
 
 export type RescanAvailability = "AVAILABLE" | "REUPLOAD" | "HIDDEN";
 
-/** Local folders (and repositories) can be re-scanned; uploads are copies; CI-only projects have no code. */
+/** Local folders (and repositories) can be re-scanned; uploads are copies; CI-only projects have no code; a connected computer reads its own. */
 export function rescanAvailability(sourceType: string): RescanAvailability {
-  if (sourceType === "CI") return "HIDDEN";
+  if (sourceType === "CI" || sourceType === "RUNNER") return "HIDDEN";
   if (sourceType === "LOCAL_UPLOAD") return "REUPLOAD";
   return "AVAILABLE";
 }

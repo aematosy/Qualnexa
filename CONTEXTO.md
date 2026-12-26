@@ -149,7 +149,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - Probar los tests contra un PostgreSQL real: `TEST_DATABASE_URL=postgresql://… npm --prefix backend test` (crea esquemas `test_*`; usar una base desechable).
 - Copia de seguridad local: parar el backend y copiar `backend/.data` entero. Con servicios externos, copiar la base **y** el bucket: los logs terminados ya no están en la base.
 
+- **Equipos conectados** (`connected-computers`): Run en la versión publicada ejecuta en el equipo del usuario. Servidor: `core/runners/`, `api/runner-routes.ts`. Programa del equipo: `backend/src/runner/` (`npm run runner -- help`), con datos en `~/.qualnexa-runner`. Usa el mismo motor (`composition.ts`).
+
 ## 6. Limitaciones conocidas
+
+- Equipos conectados: sin Custom Command, elección de JDK ni ver el código desde la versión publicada; una ejecución a la vez por equipo. El arranque automático de Linux y Windows no se ha probado en máquinas reales (solo el archivo que genera). Necesita la carpeta de Qualnexa instalada en el equipo. Un equipo sin actualizar puede dejar de entenderse con una versión publicada más nueva: actualizar los dos.
 
 - Modo nube: en Render responden la web, la API, el control de sesión y Neon; falta comprobar allí el guardado de archivos, el correo, la copia diaria y `cf-connecting-ip`. Antes de publicar se probó con los comandos de `render.yaml` en macOS, PostgreSQL y S3 locales y un Resend simulado. Para un solo equipo y una sola instancia (límites de intentos en memoria). La copia es diaria y solo mientras el servidor está despierto. La copia y los archivos comparten cuenta. Sin dominio en Resend, los invitados no pueden recuperar la contraseña por correo.
 
@@ -232,8 +236,14 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 | 2026-12-25 | **PostgreSQL en todas partes, sin SQLite** (pedido del usuario; sustituye la decisión del 2026-12-05): `pg` con `DATABASE_URL`, PGlite embebido sin ella. Un solo dialecto. La transacción viaja por `AsyncLocalStorage`; lo que debe ocurrir una vez usa bloqueos consultivos o índices únicos. Un corte de la base es 503, nunca sesión caducada ni lista vacía. |
 | 2026-12-25 | Almacén de archivos con dos implementaciones (carpeta y S3) y `aws4fetch` para firmar, sin el SDK de AWS. Credenciales solo en el entorno. Lo que queda en la carpeta local es lo pendiente de subir, sin otra lista. Un fallo del almacén nunca cambia un resultado: 503 al leer y reintento al guardar. Conservación desactivada por defecto; al vencer se borran archivos o log, nunca la ejecución. |
 | 2026-12-25 | Modo nube con interruptor propio (`QUALNEXA_HOSTED`, no `NODE_ENV`) y lista de rutas permitidas, no prohibidas. Render sin Docker: se prueba lo mismo que se despliega. Direcciones configurables solo públicas, comprobadas al conectar. IP del visitante solo de la cabecera que se configure. Las guardas deciden por la ruta que va a responder (`request.routeOptions.url`), nunca por el texto de la dirección. |
+| 2026-12-26 | Run en la versión publicada con un ejecutor propio en el equipo del usuario, no con GitHub Actions (lo pidió el usuario). El equipo siempre llama; el servidor nunca envía comandos ni rutas. Lo que un equipo pide en vacío no puede leer la base, para no agotar las horas gratuitas de Neon. |
 
 ## 9. Bitácora (versionada)
+
+### 1.20.0 — 2026-12-26
+- **Ejecutar desde la página publicada, en el equipo del usuario y sin GitHub:** se conecta una vez con un código (Settings → Computers), arranca con la sesión y ejecuta solo las carpetas compartidas. Change archivado `2026-12-26-connected-computers`.
+- Verificado con una copia en modo nube (PostgreSQL y S3) y `serenity-screenplay` real, entorno `ci`: login por feature con su reporte, también desde el botón y con el entorno exacto del arranque automático de macOS; cancelar, parar el ejecutor, esperar con el equipo apagado y reiniciar Qualnexa a mitad de una ejecución.
+- Pendiente: instalar el arranque automático en el Mac del usuario (lo hace él con el comando) y publicarlo.
 
 ### 1.19.1 — 2026-12-26
 - **Serenity/Cucumber con `tags = "${tags}"` en el runner:** ejecutar todo, una feature o un scenario daba 0 tests (`NO_RESULTS`). Ahora se envía `cucumber.filter.tags` con una expresión que cumplen todos, salvo que el proyecto tenga un filtro real. Un valor vacío no sirve: Cucumber lo ignora. Change archivado `2026-12-26-cucumber-runner-tags`.

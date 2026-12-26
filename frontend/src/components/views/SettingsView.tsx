@@ -6,6 +6,7 @@ import { HOSTED } from "../../lib/platform";
 import { formatRoute, type SettingsTab } from "../../lib/app-route";
 import { formatBytes, formatDateTime } from "../../lib/execution-format";
 import { useTheme, type ThemeMode } from "../../theme";
+import { ComputersSettings } from "../settings/ComputersSettings";
 import { ConfigSettings } from "../settings/ConfigSettings";
 import { NotificationsSettings } from "../settings/NotificationsSettings";
 import { ProfileSettings } from "../settings/ProfileSettings";
@@ -29,11 +30,11 @@ interface HostedSummary {
   backup: { last?: string; problem?: string };
 }
 
-const ADMIN_TABS: SettingsTab[] = ["TEAM", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "STORAGE"];
+const ADMIN_TABS: SettingsTab[] = ["TEAM", "COMPUTERS", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "STORAGE"];
 
 const GROUPS: { title: string; admin?: boolean; tabs: { id: SettingsTab; label: string }[] }[] = [
   { title: "Account", tabs: [{ id: "PROFILE", label: "Profile and security" }, { id: "APPEARANCE", label: "Appearance" }] },
-  { title: "Workspace", admin: true, tabs: [{ id: "TEAM", label: "Team" }, { id: "NOTIFICATIONS", label: "Notifications" }, { id: "AI", label: "AI provider" }, { id: "EMAIL", label: "Email" }, { id: "SIGN_IN", label: "Sign-in and access" }, { id: "STORAGE", label: "Storage" }] },
+  { title: "Workspace", admin: true, tabs: [{ id: "TEAM", label: "Team" }, ...(HOSTED ? [{ id: "COMPUTERS" as const, label: "Computers" }] : []), { id: "NOTIFICATIONS", label: "Notifications" }, { id: "AI", label: "AI provider" }, { id: "EMAIL", label: "Email" }, { id: "SIGN_IN", label: "Sign-in and access" }, { id: "STORAGE", label: "Storage" }] },
   HOSTED ? { title: "Server", tabs: [{ id: "ABOUT", label: "About" }] } : { title: "Server", tabs: [{ id: "GENERAL", label: "General" }, { id: "EXECUTION", label: "Execution" }, { id: "RUNTIMES", label: "Runtimes and tools" }, { id: "PROJECT_ACCESS", label: "Project access" }, { id: "ABOUT", label: "About" }] },
 ];
 
@@ -181,6 +182,7 @@ export function SettingsView({ session, tab: requested, onOpenReport }: { sessio
         <div key={tab} className="animate-fade-in min-w-0">
           {tab === "PROFILE" ? <ProfileSettings user={session.user} onUserChange={session.setUser} onSignOut={() => void session.signOut()} />
             : tab === "TEAM" ? <TeamSettings currentUser={session.user} />
+              : tab === "COMPUTERS" && HOSTED ? <ComputersSettings />
               : tab === "NOTIFICATIONS" ? <NotificationsSettings onOpenReport={onOpenReport} />
                 : tab === "AI" || tab === "EMAIL" || tab === "SIGN_IN" || tab === "STORAGE" ? <ConfigSettings section={tab === "AI" ? "ai" : tab === "EMAIL" ? "email" : tab === "STORAGE" ? "storage" : "signin"} currentEmail={session.user.email} />
                   : tab === "APPEARANCE" ? (

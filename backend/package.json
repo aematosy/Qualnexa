@@ -10,6 +10,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "runner": "tsx src/runner/main.ts",
     "restore": "tsx src/scripts/restore-backup.ts",
     "import:sqlite": "tsx src/scripts/import-sqlite.ts",
     "typecheck": "tsc --noEmit",

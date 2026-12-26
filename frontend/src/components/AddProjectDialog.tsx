@@ -1,19 +1,25 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { FolderArchive, FolderOpen, HardDrive, Loader2, Webhook } from "lucide-react";
+import { FolderArchive, FolderOpen, HardDrive, Loader2, Monitor, Webhook } from "lucide-react";
 
 import type { AddProjectRequest } from "../types/project";
+import { formatRoute } from "../lib/app-route";
 import { HOSTED } from "../lib/platform";
 import { Alert, Dialog } from "./ui";
 
 const DirectoryBrowserDialog = lazy(async () => ({ default: (await import("./DirectoryBrowserDialog")).DirectoryBrowserDialog }));
 
-type Source = "PATH" | "FOLDER" | "ZIP" | "CI";
+type Source = "PATH" | "FOLDER" | "ZIP" | "CI" | "COMPUTER";
 
-const SOURCES: { id: Source; title: string; text: string; icon: ReactNode }[] = [
+const CI = { id: "CI" as const, title: "Only results from CI", text: "Tests run in your pipelines", icon: <Webhook size={17} /> };
+
+const SOURCES: { id: Source; title: string; text: string; icon: ReactNode }[] = HOSTED ? [
+  { id: "COMPUTER", title: "On my computer", text: "Run them from here, with its own tools", icon: <Monitor size={17} /> },
+  CI,
+] : [
   { id: "PATH", title: "Folder on this machine", text: "Runs in place, always up to date", icon: <HardDrive size={17} /> },
   { id: "FOLDER", title: "Upload a folder", text: "Qualnexa keeps its own copy", icon: <FolderOpen size={17} /> },
   { id: "ZIP", title: "Upload a ZIP", text: "The whole project, compressed", icon: <FolderArchive size={17} /> },
-  { id: "CI", title: "Only results from CI", text: "Tests run in your pipelines", icon: <Webhook size={17} /> },
+  CI,
 ];
 
 function FilePicker({ folder, label, hint, onFiles }: { folder: boolean; label: string; hint: string; onFiles: (files: File[]) => void }) {
@@ -28,7 +34,7 @@ function FilePicker({ folder, label, hint, onFiles }: { folder: boolean; label: 
 
 /** Registers a project; stays open with the message if it cannot be analyzed. */
 export function AddProjectDialog({ onClose, onSubmit }: { onClose: () => void; onSubmit: (request: AddProjectRequest) => Promise<void> }) {
-  const [source, setSource] = useState<Source>(HOSTED ? "CI" : "PATH");
+  const [source, setSource] = useState<Source>(HOSTED ? "COMPUTER" : "PATH");
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
   const [folder, setFolder] = useState<File[]>([]);
@@ -37,7 +43,7 @@ export function AddProjectDialog({ onClose, onSubmit }: { onClose: () => void; o
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = name.trim() !== "" && (source === "CI" || (source === "PATH" ? path.trim() !== "" : source === "ZIP" ? archive !== undefined : folder.length > 0));
+  const ready = source !== "COMPUTER" && name.trim() !== "" && (source === "CI" || (source === "PATH" ? path.trim() !== "" : source === "ZIP" ? archive !== undefined : folder.length > 0));
 
   function choosePath(value: string) {
     setPath(value);
@@ -71,13 +77,13 @@ export function AddProjectDialog({ onClose, onSubmit }: { onClose: () => void; o
         footer={(
           <>
             <button type="button" onClick={onClose} disabled={saving} className="qn-btn qn-btn-secondary">Cancel</button>
-            <button type="submit" form="add-project" disabled={!ready || saving} className="qn-btn qn-btn-primary">{saving && <Loader2 size={14} className="animate-spin" />}{saving ? "Reading the project" : source === "CI" ? "Create project" : "Add project"}</button>
+            {source === "COMPUTER" ? <a href={formatRoute({ view: "SETTINGS", tab: "COMPUTERS" })} className="qn-btn qn-btn-primary">Open Computers</a> : <button type="submit" form="add-project" disabled={!ready || saving} className="qn-btn qn-btn-primary">{saving && <Loader2 size={14} className="animate-spin" />}{saving ? "Reading the project" : source === "CI" ? "Create project" : "Add project"}</button>}
           </>
         )}>
         <form id="add-project" className="space-y-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           {error && <Alert className="">{error}</Alert>}
 
-          {!HOSTED && <fieldset>
+          <fieldset>
             <legend className="mb-2 text-[13px] font-medium">Where are the tests?</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {SOURCES.map((item) => (
@@ -88,7 +94,7 @@ export function AddProjectDialog({ onClose, onSubmit }: { onClose: () => void; o
                 </label>
               ))}
             </div>
-          </fieldset>}
+          </fieldset>
 
           <div key={source} className="animate-fade-in">
             {source === "PATH" && (
@@ -102,13 +108,20 @@ export function AddProjectDialog({ onClose, onSubmit }: { onClose: () => void; o
             )}
             {source === "FOLDER" && <FilePicker folder label={folder.length > 0 ? `${folder.length.toLocaleString("en-US")} files chosen` : "Choose the project folder"} hint="Leave out node_modules and build folders to upload faster" onFiles={setFolder} />}
             {source === "ZIP" && <FilePicker folder={false} label={archive?.name ?? "Choose the ZIP file"} hint="The whole project, with its configuration files" onFiles={(files) => setArchive(files[0])} />}
+            {source === "COMPUTER" && (
+              <div className="space-y-2 text-[13px] leading-5 text-[var(--text-tertiary)]">
+                <p>Connect the computer once, from Settings → Computers. Its tests then appear here and you run them from any device.</p>
+                <p>If it is already connected, share another folder with this line, in its Qualnexa folder:</p>
+                <code className="block overflow-x-auto rounded-control bg-[var(--fill-quinary)] px-3 py-2 font-mono text-[12px] text-[var(--text-primary)]">npm run runner -- add "/path/to/your/tests"</code>
+              </div>
+            )}
             {source === "CI" && <p className="text-[13px] leading-5 text-[var(--text-tertiary)]">Next, Integrations gives you the token and the snippet for GitHub Actions, GitLab CI or Jenkins.</p>}
           </div>
 
-          <label className="block">
+          {source !== "COMPUTER" && <label className="block">
             <span className="mb-1.5 block text-[13px] font-medium">Name</span>
             <input autoFocus={HOSTED} value={name} onChange={(event) => setName(event.target.value)} placeholder="Checkout tests" className="qn-input w-full" />
-          </label>
+          </label>}
         </form>
       </Dialog>
 

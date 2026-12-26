@@ -6,6 +6,7 @@ import type { ExecutionJobStatus, ExecutionSummary } from "../types/execution-jo
 import { describeRun, formatDateTime, formatDuration } from "../lib/execution-format";
 import { fetchExecutions, isActive } from "../lib/executions-api";
 import { HOSTED } from "../lib/platform";
+import { onlyResults } from "../lib/project-source";
 import { CiOriginBadge } from "./CiOriginBadge";
 import { JobStatusPill, jobStatusLabel } from "./JobStatusPill";
 import { Alert, EmptyState, RowsSkeleton } from "./ui";
@@ -174,7 +175,7 @@ export function ExecutionList({ project, projects = [], refreshKey, onOpen }: Pr
 
       {loading && items.length === 0 ? <RowsSkeleton rows={8} /> : shown.length === 0 ? (
         !error && <EmptyState icon={<History size={24} />} title={filtered || search ? "No execution matches" : "No executions yet"} action={filtered || search ? <button type="button" onClick={clear} className="qn-btn qn-btn-secondary">Clear filters</button> : undefined}>
-          {filtered || search ? undefined : HOSTED || project?.source.type === "CI" ? <>The runs arrive from your pipelines. <a href="#/integrations" className="font-medium text-[var(--accent-strong)]">Open Integrations</a> for the token and the steps.</> : "Run the tests or publish results from CI and they stay here."}
+          {filtered || search ? undefined : (project ? onlyResults(project.source.type, HOSTED) : HOSTED) ? <>The runs arrive from your pipelines. <a href="#/integrations" className="font-medium text-[var(--accent-strong)]">Open Integrations</a> for the token and the steps.</> : "Run the tests or publish results from CI and they stay here."}
         </EmptyState>
       ) : (
         <div className={`overflow-x-auto transition-opacity duration-150 ${loading ? "opacity-60" : ""}`}>

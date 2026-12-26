@@ -1,0 +1,47 @@
+import type { ExecutionJob, ExecutionLogStream, ExecutionSelection } from "../execution/model.js";
+import type { ProjectManifest } from "../project/model.js";
+
+/**
+ * What a published Qualnexa and a connected computer tell each other. The
+ * computer always calls. It never receives a command, a path or a file: only
+ * which tests of a project it chose to share, and it builds the command.
+ */
+export const RUNNER_API = "/api/runner/v1";
+
+/** How long a computer without work waits for it in one request. */
+export const NEXT_WAIT_MS = 25_000;
+
+export const MAX_RESULT_BYTES = 50 * 1024 * 1024;
+export const MAX_RESULT_FILES = 200;
+
+export interface ConnectAnswer {
+  token: string;
+  name: string;
+}
+
+/** A project as the computer describes it: `id` is its own, and no path leaves it. */
+export type SharedProject = Omit<ProjectManifest, "source" | "available">;
+
+export interface RunnerTask {
+  executionId: string;
+  /** The computer's own id of the project. */
+  projectId: string;
+  selection: ExecutionSelection;
+  environment?: string | undefined;
+}
+
+export interface RunnerEvents {
+  /** Present once the process is about to start. */
+  started?: { at: string; command: string } | undefined;
+  /** Position of the first entry, so a repeated request adds nothing twice. */
+  from: number;
+  entries: { stream: ExecutionLogStream; text: string }[];
+}
+
+/** `stop`: end it. Asked by a person, or Qualnexa already closed the execution. */
+export interface EventsAnswer {
+  stop: boolean;
+}
+
+export type RunnerResult = Pick<ExecutionJob, "status" | "startedAt" | "finishedAt" | "durationMs" | "exitCode" | "error" | "command" | "result">;
+

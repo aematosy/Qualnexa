@@ -7,6 +7,7 @@ import type { JdkCandidate } from "../types/environment";
 import type { ExecutionSelection } from "../types/execution";
 import type { CustomCommandConfig, ExecutionPreferences } from "../types/execution-job";
 import { formatCommandArguments, parseCommandArguments } from "../lib/command-line";
+import { onComputer } from "../lib/project-source";
 import { Alert, Dialog, Segmented } from "./ui";
 
 interface Props {
@@ -45,6 +46,8 @@ function labelsOf(project: ProjectManifest, selection: ExecutionSelection): stri
 }
 
 export function ExecutionConfigurationDialog({ project, selection, onClose, onConfirm }: Props) {
+  // A connected computer chooses its own Java and command: nothing of it is set from here.
+  const remote = onComputer(project.source.type);
   const [environment, setEnvironment] = useState(() => (project.environments.find((item) => item.isDefault) ?? project.environments[0])?.id ?? "");
   const [labels, setLabels] = useState<string[]>(selection.type === "LABELS" ? selection.labels : []);
   const [labelMatch, setLabelMatch] = useState<"ANY" | "ALL">(selection.type === "LABELS" ? selection.labelMatch : "ANY");
@@ -53,7 +56,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
   const [command, setCommand] = useState<CommandForm>(NO_COMMAND);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // Saving before the stored preferences are known would erase them.
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(remote);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -62,6 +65,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
   const projectId = project.id;
 
   useEffect(() => {
+    if (remote) return;
     let cancelled = false;
     setError(null);
 
@@ -88,9 +92,9 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
       .catch(() => { if (!cancelled) setError("The saved settings of this project could not be loaded."); });
 
     return () => { cancelled = true; };
-  }, [projectId, attempt]);
+  }, [projectId, attempt, remote]);
 
-  const needsJava = Boolean(java);
+  const needsJava = Boolean(java) && !remote;
   useEffect(() => {
     if (!needsJava) return;
     void fetch("/api/environment/jdks").then(async (response) => { if (response.ok) setJdks((await response.json()) as JdkCandidate[]); }).catch(() => undefined);
@@ -109,6 +113,12 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
     if (!canPrepare) return;
     setSaving(true);
     setError(null);
+
+    const chosen: ExecutionSelection = selection.type === "LABELS" ? { type: "LABELS", labels, labelMatch, ...(selection.containerId ? { containerId: selection.containerId } : {}) } : selection;
+    if (remote) {
+      onConfirm(projectId, chosen, environment.trim() || undefined);
+      return;
+    }
 
     const customCommand: CustomCommandConfig | null = command.enabled ? {
       executable: command.executable.trim(),
@@ -130,7 +140,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
         const body = (await response.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message ?? "The settings could not be saved, so nothing was run.");
       }
-      onConfirm(projectId, selection.type === "LABELS" ? { type: "LABELS", labels, labelMatch, ...(selection.containerId ? { containerId: selection.containerId } : {}) } : selection, environment.trim() || undefined);
+      onConfirm(projectId, chosen, environment.trim() || undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The settings could not be saved, so nothing was run.");
       setSaving(false);
@@ -179,7 +189,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
           <datalist id="qn-environments">{project.environments.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}</datalist>
         </Field>
 
-        {java && (
+        {java && !remote && (
           <Field label="Java version" hint="Automatic uses the installed version closest to what the project asks for. Your system default is never changed.">
             <select value={jdkPath} onChange={(event) => setJdkPath(event.target.value)} className="qn-input w-full">
               <option value="">{java.versionConstraint ? `Automatic (Java ${java.versionConstraint})` : "Automatic"}</option>
@@ -189,7 +199,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
           </Field>
         )}
 
-        <div>
+        {!remote && <div>
           <button type="button" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen(!advancedOpen)} className="flex items-center gap-1.5 text-[13px] font-medium"><ChevronRight size={15} className={`transition-transform duration-200 ${advancedOpen ? "rotate-90" : ""}`} />Custom command{command.enabled && !advancedOpen && <span className="font-normal text-[var(--text-quaternary)]">in use</span>}</button>
           <div className="qn-collapse" data-open={advancedOpen} inert={!advancedOpen}>
             <div>
@@ -208,7 +218,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
               </div>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </Dialog>
   );

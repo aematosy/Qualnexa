@@ -50,9 +50,30 @@ Si falta algo, Qualnexa no arranca y los logs de Render dicen qué variable es.
 1. **Settings → Team**: invita y, si el correo no llega, copia el enlace.
 2. **Projects → Add project**, y en **Integrations** crea un token y copia los pasos para GitHub Actions, GitLab CI o Jenkins.
 
+## Ejecutar los tests desde la página
+
+Los tests corren en tu equipo, con su Java, su Maven y sus navegadores. No hace falta GitHub.
+
+1. En la página: **Settings → Computers → Connect a computer**. Escribe la carpeta de tus tests y copia el comando.
+2. En tu equipo, abre una terminal en la carpeta de Qualnexa y pega el comando. Solo se hace una vez: después arranca al iniciar sesión.
+3. El proyecto aparece en **Projects** con el botón **Run**.
+
+| Para | Comando, en la carpeta de Qualnexa |
+|---|---|
+| Compartir otra carpeta | `npm run runner -- add "/ruta/de/tus/tests"` |
+| Dejar de compartirla | `npm run runner -- remove "/ruta/de/tus/tests"` |
+| Ver cómo está | `npm run runner -- status` |
+| Pararlo y que no arranque más | `npm run runner -- uninstall` |
+
+- Con el equipo apagado o suspendido, la ejecución espera a que vuelva.
+- Al principio solo ejecutan los administradores. En **Computers** puedes permitirlo al resto del equipo.
+- El equipo solo ejecuta tests de las carpetas compartidas, y no envía su código. La salida de cada ejecución sí se ve en Qualnexa, con las rutas que escriba tu herramienta.
+- Si mueves la carpeta de Qualnexa o actualizas Java, vuelve a conectar el equipo con un código nuevo.
+- En macOS, si la carpeta está en Escritorio, Documentos o Descargas, el sistema puede impedir que se lea en segundo plano: usa otra.
+
 ## Qué esperar del plan gratuito
 
-- El servidor se duerme tras 15 minutos sin visitas y tarda cerca de un minuto en despertar. El script del CI espera y reintenta.
+- Mientras un equipo está conectado, el servidor no se duerme. Sin ninguno, se duerme tras 15 minutos sin visitas y tarda cerca de un minuto en despertar. El script del CI espera y reintenta.
 - Neon guarda 1 GB de datos y 5 GB de archivos, con 5 GB de descargas al mes entre los dos. Al agotar las descargas, Qualnexa deja de funcionar hasta el mes siguiente. En **Settings → Storage** puedes limitar cuántos días se conservan reportes y logs.
 
 ## Copias de seguridad

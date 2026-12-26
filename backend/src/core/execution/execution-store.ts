@@ -210,13 +210,18 @@ export async function getExecutionJob(
  * Marks as ERROR every execution left QUEUED or RUNNING by a previous
  * backend process, closing its log with a `system` entry. Must run at
  * startup, before any execution starts. Returns how many were recovered.
+ *
+ * Those of a connected computer did not stop with this process: they go back
+ * to memory and the computer says what became of them.
  */
 export async function recoverInterruptedExecutions(
   now: number = Date.now(),
 ): Promise<number> {
 
   const rows =
-    await all("SELECT data FROM executions WHERE status IN ('QUEUED', 'RUNNING')") as { data: string }[];
+    await all("SELECT data FROM executions WHERE status IN ('QUEUED', 'RUNNING') ORDER BY created_at, id") as { data: string }[];
+
+  let recovered = 0;
 
   const finishedAt =
     new Date(now).toISOString();
@@ -226,6 +231,13 @@ export async function recoverInterruptedExecutions(
       JSON.parse(row.data) as ExecutionJob;
 
     await resumeLogs(job.id);
+
+    if (job.runner) {
+      liveJobs.set(job.id, withDerivedStatus(job));
+      continue;
+    }
+
+    recovered += 1;
 
     appendLogEntries(
       job.id,
@@ -259,7 +271,7 @@ export async function recoverInterruptedExecutions(
     );
   }
 
-  return rows.length;
+  return recovered;
 }
 
 export interface ExecutionListFilters {

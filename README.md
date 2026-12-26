@@ -68,8 +68,8 @@ To keep reports, evidence and logs in Neon Object Storage or Cloudflare R2, set 
 variables in the same file and restart the backend: the files it already has
 are moved there. How long they are kept is set in Settings → Storage.
 
-To publish Qualnexa on the internet for your team (results from CI, no local
-execution), follow `docs/PUBLICAR.md`. It uses `render.yaml` and
+To publish Qualnexa on the internet for your team (results from CI, and tests
+that run on the computers you connect with `npm run runner`), follow `docs/PUBLICAR.md`. It uses `render.yaml` and
 `QUALNEXA_HOSTED=true`.
 
 Coming from Qualnexa 1.13 or earlier: stop the backend and run

@@ -1,0 +1,362 @@
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+
+import { artifactsDirectoryFor } from "../../config/artifacts-dir.js";
+import type { Role } from "../accounts/account-store.js";
+import { emitExecutionFinished } from "../execution/execution-events.js";
+import { appendLogEntries } from "../execution/execution-log-store.js";
+import { ExecutionPlanner } from "../execution/execution-planner.js";
+import { getExecutionJob, getLiveExecutionJob, isActiveStatus, listActiveExecutionJobs, saveExecutionJob } from "../execution/execution-store.js";
+import type { ExecutionArtifact, ExecutionJob, ExecutionPlan, ExecutionRequest } from "../execution/model.js";
+import { withoutLongLogs } from "../ingestion/ingestion-service.js";
+import type { ProjectManifest } from "../project/model.js";
+import { getProject, listProjects, saveProject } from "../project/project-store.js";
+import { storeExecutionFiles } from "../storage/storage-keeper.js";
+import type { ConnectAnswer, EventsAnswer, RunnerEvents, RunnerResult, RunnerTask, SharedProject } from "./protocol.js";
+import { allowMembers, findRunnerByToken, getRunner, listRunners, registerRunner, revokeRunner, type Runner } from "./runner-store.js";
+
+export const CODE_TTL_MS = 10 * 60_000;
+/** A computer asks at least this often, with or without work. */
+const ONLINE_MS = 60_000;
+/** Without news for this long, a run in progress is given up. */
+export const LOST_MS = 15 * 60_000;
+
+// Without the characters that are confused when read aloud or copied by hand.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export interface RunnerInfo extends Runner {
+  online: boolean;
+  projects: { id: string; name: string }[];
+}
+
+const locationPrefix = (runnerId: string) => `runner:${runnerId}/`;
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+
+function runnerIdOf(project: ProjectManifest): string | undefined {
+  return /^runner:([^/]+)\//.exec(project.source.location)?.[1];
+}
+
+/**
+ * The connected computers: what each one shares, the work waiting for it and
+ * what it reports. A computer asks for work all day long, so while there is
+ * none nothing here reads the database, which can sleep.
+ */
+export class RunnerService {
+  private readonly planner = new ExecutionPlanner();
+  /** Hash of a connection code → who asked for it. Short-lived: only in memory. */
+  private readonly codes = new Map<string, { createdBy: string; expiresAt: number }>();
+  /** Hash of a token → its computer. */
+  private readonly known = new Map<string, Runner>();
+  private readonly contact = new Map<string, number>();
+  /** Computers waiting for work: calling it answers them. */
+  private readonly waiting = new Map<string, () => void>();
+  private readonly stopping = new Set<string>();
+  /** Log entries received of each execution. */
+  private readonly received = new Map<string, number>();
+  private readonly startedPlans = new Map<string, Promise<ExecutionJob>>();
+  private readonly startedAt: number;
+
+  constructor(private readonly now: () => number = Date.now) {
+    this.startedAt = now();
+  }
+
+  // --- Connecting ---------------------------------------------------------------
+
+  createCode(createdBy: string): { code: string; expiresAt: string } {
+    for (const [key, value] of this.codes) if (value.expiresAt <= this.now()) this.codes.delete(key);
+
+    const letters = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
+    const expiresAt = this.now() + CODE_TTL_MS;
+    this.codes.set(hash(letters), { createdBy, expiresAt });
+    return { code: `${letters.slice(0, 4)}-${letters.slice(4)}`, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  /** Exchanges a code, once, for the token of the computer. */
+  async connect(input: { code: string; name: string; platform: string; earlierToken?: string | undefined }): Promise<ConnectAnswer | undefined> {
+    const key = hash(input.code.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+    const code = this.codes.get(key);
+    this.codes.delete(key);
+    if (!code || code.expiresAt <= this.now()) return undefined;
+
+    const { runner, token } = await registerRunner({ ...input, createdBy: code.createdBy });
+    this.forget(runner.id);
+    return { token, name: runner.name };
+  }
+
+  async authenticate(token: string): Promise<Runner | undefined> {
+    const key = hash(token);
+    const runner = this.known.get(key) ?? await findRunnerByToken(token);
+    if (!runner) return undefined;
+    this.known.set(key, runner);
+    this.contact.set(runner.id, this.now());
+    return runner;
+  }
+
+  /** Whether the token was already seen, without asking the database. */
+  knows(token: string): boolean {
+    return this.known.has(hash(token));
+  }
+
+  private forget(runnerId: string): void {
+    for (const [key, runner] of this.known) if (runner.id === runnerId) this.known.delete(key);
+    this.waiting.get(runnerId)?.();
+  }
+
+  isOnline(runnerId: string): boolean {
+    return this.waiting.has(runnerId) || this.now() - (this.contact.get(runnerId) ?? 0) < ONLINE_MS;
+  }
+
+  // --- Managing them ------------------------------------------------------------
+
+  async list(): Promise<RunnerInfo[]> {
+    const projects = await listProjects();
+    return (await listRunners()).map((runner) => ({
+      ...runner,
+      online: this.isOnline(runner.id),
+      projects: projects
+        .filter((project) => runnerIdOf(project) === runner.id && project.available !== false)
+        .map((project) => ({ id: project.id, name: project.name })),
+    }));
+  }
+
+  async allowMembers(id: string, allowed: boolean): Promise<Runner | undefined> {
+    return allowMembers(id, allowed);
+  }
+
+  /** Its token stops working, and what it had pending ends. Its projects keep their history. */
+  async disconnect(id: string): Promise<boolean> {
+    if (!await revokeRunner(id)) return false;
+    this.forget(id);
+    this.contact.delete(id);
+
+    for (const job of this.activeOf(id)) await this.close(job, "CANCELLED", "The computer was disconnected.");
+    for (const project of await listProjects()) {
+      if (runnerIdOf(project) === id) await saveProject({ ...project, available: false });
+    }
+    return true;
+  }
+
+  /** What the computer shares now. What it no longer shares keeps its history but does not run. */
+  async syncProjects(runner: Runner, shared: SharedProject[]): Promise<void> {
+    const locations = new Set<string>();
+    const stored = (await listProjects()).filter((project) => runnerIdOf(project) === runner.id);
+
+    for (const project of shared) {
+      const location = `${locationPrefix(runner.id)}${project.id}`;
+      locations.add(location);
+      // The id of the computer is only part of the location: here each project gets its own.
+      await saveProject({ ...project, id: randomUUID(), source: { type: "RUNNER", location, provider: runner.name } });
+    }
+
+    for (const project of stored) {
+      if (!locations.has(project.source.location) && project.available !== false) await saveProject({ ...project, available: false });
+    }
+  }
+
+  // --- Running --------------------------------------------------------------------
+
+  async mayRun(project: ProjectManifest, role: Role | undefined): Promise<boolean> {
+    if (role === "ADMIN") return true;
+    const id = runnerIdOf(project);
+    return role !== undefined && id !== undefined && (await getRunner(id))?.membersCanRun === true;
+  }
+
+  async plan(project: ProjectManifest, request: ExecutionRequest): Promise<ExecutionPlan> {
+    const plan = this.planner.createPlan(project, request);
+    const id = runnerIdOf(project);
+    const runner = id ? await getRunner(id) : undefined;
+
+    if (!runner) {
+      plan.readiness.push({ id: "computer", label: "Computer", status: "BLOCKED", message: "Its computer is no longer connected." });
+      plan.status = "BLOCKED";
+    } else if (this.isOnline(runner.id)) {
+      plan.readiness.push({ id: "computer", label: "Computer", status: "PASS", message: `${runner.name} is connected.` });
+    } else {
+      plan.readiness.push({ id: "computer", label: "Computer", status: "WARNING", message: `${runner.name} is off or asleep: the run waits until it is back.` });
+    }
+    return plan;
+  }
+
+  /** Leaves the execution waiting for its computer. The same plan again returns the same execution. */
+  async start(project: ProjectManifest, plan: ExecutionPlan): Promise<{ job: ExecutionJob; created: boolean }> {
+    const earlier = this.startedPlans.get(plan.id);
+    if (earlier) {
+      const { id } = await earlier;
+      return { job: await getExecutionJob(id) ?? await earlier, created: false };
+    }
+
+    const creating = this.createJob(project, plan);
+    this.startedPlans.set(plan.id, creating);
+    try {
+      const job = await creating;
+      if (job.runner) this.waiting.get(job.runner.id)?.();
+      return { job, created: true };
+    } catch (error) {
+      this.startedPlans.delete(plan.id);
+      throw error;
+    }
+  }
+
+  private async createJob(project: ProjectManifest, plan: ExecutionPlan): Promise<ExecutionJob> {
+    const id = runnerIdOf(project);
+    const runner = id ? await getRunner(id) : undefined;
+    if (!runner) throw new Error("The computer of this project is no longer connected.");
+
+    const job: ExecutionJob = {
+      id: randomUUID(),
+      planId: plan.id,
+      projectId: project.id,
+      projectName: project.name,
+      frameworks: project.frameworks.map((framework) => framework.displayName),
+      environment: plan.environment,
+      runner: { id: runner.id, name: runner.name },
+      selection: plan.selection,
+      plannedTestCount: plan.testCount,
+      lifecycleStatus: "QUEUED",
+      status: "QUEUED",
+      trigger: "MANUAL",
+      artifacts: [],
+    };
+    this.log(job.id, this.isOnline(runner.id) ? `Sent to ${runner.name}.` : `Waiting for ${runner.name}, which is off or asleep.`);
+    return saveExecutionJob(job);
+  }
+
+  async cancel(job: ExecutionJob): Promise<void> {
+    const live = getLiveExecutionJob(job.id);
+    if (!live || !isActiveStatus(live.status) || !live.runner) return;
+
+    if (live.status === "RUNNING" && this.isOnline(live.runner.id)) {
+      if (!this.stopping.has(live.id)) this.log(live.id, "Cancellation requested; the computer is stopping the process.");
+      this.stopping.add(live.id);
+      return;
+    }
+    await this.close(live, "CANCELLED", "Execution was stopped by the user.");
+  }
+
+  private activeOf(runnerId: string): ExecutionJob[] {
+    return listActiveExecutionJobs().filter((job) => job.runner?.id === runnerId);
+  }
+
+  private log(executionId: string, text: string): void {
+    appendLogEntries(executionId, [{ stream: "system", text }]);
+  }
+
+  private async close(job: ExecutionJob, status: "CANCELLED" | "ERROR", error: string): Promise<void> {
+    const finishedAt = new Date(this.now()).toISOString();
+    this.log(job.id, `Finished: ${status} — ${error}`);
+    this.stopping.delete(job.id);
+    this.received.delete(job.id);
+    emitExecutionFinished(await saveExecutionJob({
+      ...job, status, error, finishedAt,
+      durationMs: job.startedAt ? Date.parse(finishedAt) - Date.parse(job.startedAt) : undefined,
+    }));
+  }
+
+  /** Gives up the runs of computers that went silent. What is still waiting keeps waiting. */
+  async finishLost(): Promise<void> {
+    for (const job of listActiveExecutionJobs()) {
+      if (!job.runner || job.status !== "RUNNING" || this.waiting.has(job.runner.id)) continue;
+      const last = this.contact.get(job.runner.id) ?? this.startedAt;
+      if (this.now() - last >= LOST_MS) await this.close(job, "ERROR", `No news from ${job.runner.name} for ${LOST_MS / 60_000} minutes.`);
+    }
+  }
+
+  // --- What the computer calls ------------------------------------------------------
+
+  /** The next execution of the computer; waits for one up to `waitMs`. */
+  async next(runner: Runner, waitMs: number, closed?: AbortSignal): Promise<RunnerTask | undefined> {
+    // It does one thing at a time and reports it before asking again.
+    for (const job of this.activeOf(runner.id)) {
+      if (job.status === "RUNNING") await this.close(job, "ERROR", `${runner.name} stopped while this execution was running.`);
+    }
+
+    const task = await this.firstTask(runner);
+    if (closed?.aborted) return undefined;
+    if (task || waitMs <= 0) return task;
+
+    this.waiting.get(runner.id)?.();
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        closed?.removeEventListener("abort", done);
+        if (this.waiting.get(runner.id) === done) this.waiting.delete(runner.id);
+        // It hung up while waiting: it was turned off, or lost the network.
+        if (closed?.aborted) this.contact.delete(runner.id);
+        else this.contact.set(runner.id, this.now());
+        resolve();
+      };
+      const timer = setTimeout(done, waitMs);
+      this.waiting.set(runner.id, done);
+      closed?.addEventListener("abort", done);
+    });
+    return this.firstTask(runner);
+  }
+
+  /** Answers every computer that is waiting, before this server stops. */
+  releaseAll(): void {
+    for (const release of [...this.waiting.values()]) release();
+  }
+
+  private async firstTask(runner: Runner): Promise<RunnerTask | undefined> {
+    for (const job of this.activeOf(runner.id)) {
+      if (job.status !== "QUEUED") continue;
+      const project = await getProject(job.projectId);
+      const prefix = locationPrefix(runner.id);
+      if (project?.source.location.startsWith(prefix) && project.available !== false) {
+        return { executionId: job.id, projectId: project.source.location.slice(prefix.length), selection: job.selection ?? { type: "ALL" }, environment: job.environment };
+      }
+      await this.close(job, "ERROR", `${runner.name} no longer shares this project.`);
+    }
+    return undefined;
+  }
+
+  /** Start and output of a run. Tells the computer whether to stop it. */
+  async events(runner: Runner, executionId: string, events: RunnerEvents): Promise<EventsAnswer> {
+    const job = getLiveExecutionJob(executionId);
+    if (!job || job.runner?.id !== runner.id || !isActiveStatus(job.status)) return { stop: true };
+
+    const have = this.received.get(executionId) ?? events.from;
+    appendLogEntries(executionId, events.entries.slice(Math.max(0, have - events.from)));
+    this.received.set(executionId, Math.max(have, events.from + events.entries.length));
+
+    if (events.started && job.status === "QUEUED") {
+      await saveExecutionJob({ ...job, status: "RUNNING", startedAt: events.started.at, command: events.started.command });
+    }
+    return { stop: this.stopping.has(executionId) };
+  }
+
+  /** Whether the computer may still report this execution. */
+  awaits(runner: Runner, executionId: string): boolean {
+    const job = getLiveExecutionJob(executionId);
+    return job?.runner?.id === runner.id && isActiveStatus(job.status);
+  }
+
+  /** The end of a run. Its files are already in the artifacts directory of the execution. */
+  async finish(runner: Runner, executionId: string, report: RunnerResult, artifacts: ExecutionArtifact[]): Promise<ExecutionJob | undefined> {
+    const job = getLiveExecutionJob(executionId);
+    if (!job || job.runner?.id !== runner.id || !isActiveStatus(job.status)) {
+      await rm(artifactsDirectoryFor(executionId), { recursive: true, force: true });
+      return undefined;
+    }
+
+    const finished = await saveExecutionJob({
+      ...job,
+      status: report.status,
+      startedAt: report.startedAt ?? job.startedAt,
+      finishedAt: report.finishedAt ?? new Date(this.now()).toISOString(),
+      durationMs: report.durationMs,
+      exitCode: report.exitCode,
+      error: report.error,
+      command: report.command ?? job.command,
+      result: report.result && withoutLongLogs(report.result),
+      artifacts,
+    });
+    this.stopping.delete(executionId);
+    this.received.delete(executionId);
+
+    // The disk of the server may not survive a deploy: the computer waits for its files.
+    await storeExecutionFiles(finished);
+    emitExecutionFinished(finished);
+    return finished;
+  }
+}

@@ -54,6 +54,15 @@ export class ExecutionPlanner {
       });
     }
 
+    if (project.available === false) {
+      readiness.push({
+        id: "not-shared",
+        label: "Source",
+        status: "BLOCKED",
+        message: "The computer no longer shares this project. Its earlier runs are still here.",
+      });
+    }
+
     readiness.push({
       id: "framework",
       label: "Framework",

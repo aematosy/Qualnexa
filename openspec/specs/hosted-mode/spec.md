@@ -4,16 +4,15 @@
 
 Publicar Qualnexa en internet para un equipo sin exponer el servidor: qué ofrece y qué bloquea, qué exige para arrancar, cómo se protege y cómo se recuperan los datos.
 
-
 ## Requirements
 
 ### Requirement: Modo nube
 
-Con `QUALNEXA_HOSTED=true`, el sistema SHALL ofrecer solo las rutas de una lista explícita y responder 403 a las demás. MUST NOT ejecutar procesos de proyectos, listar carpetas, analizar rutas, recibir proyectos ni leer o editar su código. Sin esa variable, el comportamiento local MUST ser el mismo.
+Con `QUALNEXA_HOSTED=true`, el sistema SHALL ofrecer solo las rutas de una lista explícita y responder 403 a las demás. El servidor MUST NOT ejecutar procesos de proyectos, listar carpetas, analizar rutas, recibir proyectos ni leer o editar su código: los tests solo se ejecutan en equipos conectados. Sin esa variable, el comportamiento local MUST ser el mismo.
 
 #### Scenario: Ejecutar en la nube
 
-- **WHEN** una persona con sesión, incluso `ADMIN`, pide ejecutar, explorar carpetas o subir un proyecto
+- **WHEN** una persona con sesión, incluso `ADMIN`, pide ejecutar un proyecto que no es de un equipo conectado, explorar carpetas o subir un proyecto
 - **THEN** recibe 403 con el código `not_in_hosted_mode` y no se inicia ningún proceso
 
 #### Scenario: Ruta nueva
@@ -41,12 +40,12 @@ En modo nube, el backend SHALL servir la web compilada y la API desde la misma d
 
 ### Requirement: Interfaz en la nube
 
-La interfaz SHALL ocultar en modo nube las acciones que no existen y explicar cómo conectar el CI en su lugar. Settings MUST NOT mostrar rutas ni herramientas del servidor.
+La interfaz SHALL ocultar en modo nube las acciones que no existen y explicar cómo conectar un equipo o el CI en su lugar. Settings MUST NOT mostrar rutas ni herramientas del servidor.
 
 #### Scenario: Añadir un proyecto
 
 - **WHEN** alguien añade un proyecto en la nube
-- **THEN** solo se le pide el nombre y después ve cómo enviar los resultados desde su CI
+- **THEN** elige entre conectar su equipo o recibir resultados de su CI, y ve cómo hacerlo
 
 ### Requirement: Direcciones externas
 

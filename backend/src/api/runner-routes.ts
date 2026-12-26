@@ -1,0 +1,217 @@
+import { createWriteStream } from "node:fs";
+import { mkdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+
+import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
+import type { ExecutionArtifact } from "../core/execution/model.js";
+import { MAX_RESULT_BYTES, MAX_RESULT_FILES, NEXT_WAIT_MS, type RunnerResult, type SharedProject } from "../core/runners/protocol.js";
+import type { RunnerService } from "../core/runners/runner-service.js";
+import type { Runner } from "../core/runners/runner-store.js";
+import { withKarateDetails } from "../results/karate-report.js";
+import { inspectReportArchive, type PublishedReport } from "../results/report-archive.js";
+import { requireAdmin } from "./auth-guard.js";
+import { RateLimiter } from "./auth-routes.js";
+import { clientIp } from "./hosted-guard.js";
+import { safeName } from "./ingest-routes.js";
+
+const MB = 1024 * 1024;
+const text = (max: number) => z.string().max(max);
+const words = z.array(text(500)).max(5_000);
+const amount = z.number().finite().nonnegative();
+const vocabulary = z.object({ container: text(60), test: text(60), label: text(60) });
+const selectors = z.array(z.object({ id: text(60), displayName: text(120), kind: text(60) })).max(20);
+
+/** Only what is listed here is kept of what a computer says. */
+const projectSchema = z.object({
+  id: z.string().regex(/^[\w-]{1,80}$/),
+  name: z.string().trim().min(1).max(120),
+  runtimes: z.array(z.object({ type: z.enum(["JAVA", "NODE", "PYTHON", "DOTNET", "OTHER"]), versionConstraint: text(120).optional() })).max(20),
+  buildTools: z.array(z.object({ type: text(60), versionConstraint: text(120).optional(), wrapperAvailable: z.boolean() })).max(20),
+  frameworks: z.array(z.object({
+    id: text(60), displayName: text(120), version: text(120).optional(), capabilities: words, vocabulary, selectors, skippedLabels: words.optional(),
+  })).max(20),
+  testCatalog: z.object({
+    containers: z.array(z.object({
+      id: text(1_000), frameworkId: text(60), name: text(1_000), path: text(1_000), vocabulary, labels: words,
+      tests: z.array(z.object({ id: text(2_000), name: text(2_000), path: text(1_000), line: z.number().int().nonnegative().optional(), labels: words })).max(20_000),
+    })).max(20_000),
+    labels: words,
+    selectors,
+    testCount: z.number().int().nonnegative(),
+  }),
+  environments: z.array(z.object({ id: text(120), displayName: text(120), isDefault: z.boolean().optional() })).max(200),
+  executionProfiles: z.array(z.never()).max(0),
+  inspectionStatus: z.enum(["INSPECTED", "PARTIAL", "UNSUPPORTED", "FAILED"]),
+  inspectedAt: z.iso.datetime().optional(),
+});
+
+const eventsSchema = z.object({
+  started: z.object({ at: z.iso.datetime(), command: text(20_000) }).optional(),
+  from: z.number().int().nonnegative(),
+  entries: z.array(z.object({ stream: z.enum(["stdout", "stderr", "system"]), text: text(50_000) })).max(5_000),
+});
+
+const testStatus = z.enum(["PASSED", "FAILED", "SKIPPED", "FLAKY"]);
+
+const resultSchema = z.object({
+  status: z.enum(["PASSED", "FAILED", "NO_RESULTS", "ERROR", "CANCELLED", "TIMEOUT"]),
+  startedAt: z.iso.datetime().optional(),
+  finishedAt: z.iso.datetime().optional(),
+  durationMs: amount.optional(),
+  exitCode: z.number().int().optional(),
+  error: text(20_000).optional(),
+  command: text(20_000).optional(),
+  result: z.object({
+    total: amount, passed: amount, failed: amount, skipped: amount, flaky: amount, durationMs: amount.optional(), source: text(120),
+    tests: z.array(z.object({
+      id: text(4_000), name: text(4_000), suite: text(4_000), status: testStatus, durationMs: amount.optional(), retries: amount.optional(),
+      failureType: text(1_000).optional(), tags: words, failureMessage: text(200_000).optional(), stacktrace: text(200_000).optional(), catalogTestId: text(2_000).optional(),
+      steps: z.array(z.object({
+        prefix: text(200).optional(), keyword: text(200).optional(), text: text(50_000).optional(), status: testStatus.optional(), durationMs: amount.optional(),
+        logSegments: z.array(z.object({ text: z.string().optional(), lang: text(60).optional(), code: z.string().optional() })).optional(),
+      })).optional(),
+    })),
+    failures: z.array(z.object({
+      testId: text(4_000), testName: text(4_000), suite: text(4_000), message: text(200_000), stacktrace: text(200_000).optional(),
+      category: z.enum(["ASSERTION", "TIMEOUT", "HTTP_ERROR", "NETWORK", "ELEMENT_NOT_FOUND", "ENVIRONMENT", "CONFIGURATION", "TEST_DATA", "RUNTIME", "BUILD", "UNKNOWN"]),
+    })),
+  }).optional(),
+});
+
+/** Computers that run the tests of a published Qualnexa: their management and what they call. */
+export async function runnerRoutes(app: FastifyInstance, runners: RunnerService): Promise<void> {
+  // --- Management, with a session --------------------------------------------------
+
+  app.get("/api/runners", async () => runners.list());
+
+  app.post("/api/runners/codes", { preHandler: requireAdmin }, async (request, reply) =>
+    reply.code(201).header("Cache-Control", "no-store").send(runners.createCode(request.account?.email ?? "")));
+
+  app.patch<{ Params: { id: string } }>("/api/runners/:id", { preHandler: requireAdmin }, async (request, reply) => {
+    const parsed = z.object({ membersCanRun: z.boolean() }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ message: "membersCanRun must be true or false." });
+    return await runners.allowMembers(request.params.id, parsed.data.membersCanRun) ?? reply.code(404).send({ message: "Computer not found." });
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/runners/:id", { preHandler: requireAdmin }, async (request, reply) =>
+    await runners.disconnect(request.params.id) ? { ok: true } : reply.code(404).send({ message: "Computer not found." }));
+
+  // --- The computer, with its token --------------------------------------------------
+
+  const attempts = new RateLimiter(20, 60_000);
+  const invalid = (reply: FastifyReply, error: z.ZodError) => {
+    const issue = error.issues[0];
+    return reply.code(400).send({ message: `Invalid ${issue?.path.join(".") || "request"}: ${issue?.message ?? "invalid value"}` });
+  };
+
+  async function identify(request: FastifyRequest, reply: FastifyReply): Promise<Runner | undefined> {
+    const token = /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? "")?.[1] ?? "";
+    // Unknown tokens are looked up in the database: only a few a minute.
+    if (!runners.knows(token) && !attempts.allow(clientIp(request))) {
+      await reply.code(429).header("Retry-After", "60").send({ code: "rate_limited", message: "Too many attempts. Try again in a minute." });
+      return undefined;
+    }
+    const runner = await runners.authenticate(token);
+    if (!runner) await reply.code(401).send({ code: "unknown_computer", message: "This computer is not connected to Qualnexa." });
+    return runner;
+  }
+
+  app.post("/api/runner/v1/connect", async (request, reply) => {
+    if (!attempts.allow(clientIp(request))) return reply.code(429).header("Retry-After", "60").send({ code: "rate_limited", message: "Too many attempts. Try again in a minute." });
+    const parsed = z.object({
+      code: z.string().min(1).max(40), name: z.string().trim().min(1).max(80), platform: z.string().regex(/^[a-z0-9]{1,20}$/), earlierToken: text(200).optional(),
+    }).safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+
+    const answer = await runners.connect(parsed.data);
+    return answer
+      ? reply.code(201).header("Cache-Control", "no-store").send(answer)
+      : reply.code(400).send({ code: "invalid_code", message: "The code is not valid or has expired. Ask for a new one in Settings → Computers." });
+  });
+
+  app.post("/api/runner/v1/projects", { bodyLimit: 20 * MB }, async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const parsed = z.object({ projects: z.array(projectSchema).max(100) }).safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    await runners.syncProjects(runner, parsed.data.projects as SharedProject[]);
+    return { ok: true };
+  });
+
+  app.post("/api/runner/v1/next", async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const gone = new AbortController();
+    reply.raw.once("close", () => gone.abort());
+    return { task: await runners.next(runner, NEXT_WAIT_MS, gone.signal) ?? null };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runner/v1/executions/:id/events", { bodyLimit: 5 * MB }, async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const parsed = eventsSchema.safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    return runners.events(runner, request.params.id, parsed.data);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runner/v1/executions/:id/result", async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const { id } = request.params;
+    // Already closed (stopped here, or reported before): there is nothing to keep.
+    if (!runners.awaits(runner, id)) return { accepted: false };
+    if (!request.isMultipart()) return reply.code(415).send({ message: "Send multipart/form-data." });
+
+    const directory = artifactsDirectoryFor(id);
+    const artifacts: ExecutionArtifact[] = [];
+    const used = new Set<string>();
+    const karate: PublishedReport["karate"] = [];
+    let report: unknown;
+    let bytes = 0;
+
+    const fail = async (code: number, message: string) => {
+      await rm(directory, { recursive: true, force: true });
+      return reply.code(code).send({ message });
+    };
+
+    // An earlier attempt may have been cut half way.
+    await rm(directory, { recursive: true, force: true });
+
+    try {
+      for await (const part of request.parts({ limits: { fileSize: MAX_RESULT_BYTES, files: MAX_RESULT_FILES, fields: 1, fieldSize: 30 * MB } })) {
+        if (part.type === "field") {
+          if (part.fieldname === "report" && typeof part.value === "string") report = JSON.parse(part.value);
+          continue;
+        }
+        await mkdir(directory, { recursive: true });
+        const name = safeName(part.filename || "file", artifacts.length + 1, used);
+        const file = join(directory, name);
+        await pipeline(part.file, createWriteStream(file));
+        const { size } = await stat(file);
+        bytes += size;
+        if (part.file.truncated || bytes > MAX_RESULT_BYTES) return await fail(413, `The files exceed ${MAX_RESULT_BYTES / MB} MB.`);
+        const archive = /\.zip$/i.test(name) ? await inspectReportArchive(file) : undefined;
+        karate.push(...archive?.karate ?? []);
+        artifacts.push({ name, relativePath: name, sizeBytes: size, ...(archive?.hasReport ? { hasReport: true } : {}) });
+      }
+    } catch (error) {
+      request.log.warn({ err: error }, "result of a computer could not be read");
+      return await fail(400, "The result could not be read.");
+    }
+
+    const parsed = resultSchema.safeParse(report);
+    if (!parsed.success) {
+      await rm(directory, { recursive: true, force: true });
+      return invalid(reply, parsed.error);
+    }
+    const finished = parsed.data as RunnerResult;
+    if (finished.result) finished.result = withKarateDetails(finished.result, karate);
+    return { accepted: await runners.finish(runner, id, finished, artifacts) !== undefined };
+  });
+
+  app.addHook("preClose", async () => runners.releaseAll());
+}

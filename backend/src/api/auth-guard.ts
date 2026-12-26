@@ -93,6 +93,9 @@ export function installAuthGuard(app: FastifyInstance, accounts: AccountService)
     // The hosting asks this every few seconds: it must not keep the database awake.
     if (path === "/api/platform/status") return;
 
+    // Connected computers bring their own token and also ask all the time.
+    if (path.startsWith("/api/runner/v1/")) return;
+
     const config = await accounts.config();
     const origin = request.headers.origin;
 

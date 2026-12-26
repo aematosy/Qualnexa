@@ -56,7 +56,9 @@ Cada fase es un change de OpenSpec, se aprueba por separado y deja la app funcio
 - Copias de seguridad programadas y una restauración ensayada.
 - **Terminada cuando:** una persona invitada entra desde otra red, conecta un repositorio y ve su resultado.
 
-### Fase 5. Botón Run en la nube (`run-in-ci`)
+### Fase 5. Botón Run en la nube
+
+**Hecho en 1.20.0 de otra forma** (`connected-computers`): Run ejecuta en un equipo conectado del usuario, sin GitHub. Lo que sigue queda como alternativa sin fecha.
 
 - Run lanza el workflow del equipo en GitHub Actions y muestra su estado hasta recibir el resultado. Otros proveedores, después.
 - El permiso se limita a los repositorios que el equipo elija.

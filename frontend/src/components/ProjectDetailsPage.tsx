@@ -10,6 +10,7 @@ import { formatRoute, type ProjectTab } from "../lib/app-route";
 import { fetchExecutions } from "../lib/executions-api";
 import { formatRescanSummary, rescanAvailability, rescanProject } from "../lib/project-rescan";
 import { HOSTED } from "../lib/platform";
+import { onComputer, onlyResults } from "../lib/project-source";
 import { StatusStrip } from "./dashboard/charts";
 import { ExecutionList } from "./ExecutionList";
 import { TestTreePanel } from "./TestTreePanel";
@@ -38,7 +39,8 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
   const vocabulary = project.frameworks[0]?.vocabulary ?? { container: "File", test: "Test", label: "Tag" };
   const { containers, labels, testCount } = project.testCatalog;
   const rescan = rescanAvailability(project.source.type);
-  const ciOnly = HOSTED || project.source.type === "CI";
+  const ciOnly = onlyResults(project.source.type, HOSTED);
+  const computer = onComputer(project.source.type);
   // Without code here there are no tests to choose: its runs are the project.
   const tabs = ciOnly ? TABS.filter((item) => item.id === "RUNS") : TABS;
   const shownTab = ciOnly ? "RUNS" : tab;
@@ -79,7 +81,7 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
         <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
             <h1 className="qn-title">{project.name}</h1>
-            <p className="mt-0.5 break-all text-[13px] text-[var(--text-tertiary)]">{ciOnly ? "Results published from CI" : project.source.location}{project.inspectedAt && <span className="whitespace-nowrap"> · read {formatRelativeTime(project.inspectedAt, now)}</span>}</p>
+            <p className="mt-0.5 break-all text-[13px] text-[var(--text-tertiary)]">{ciOnly ? "Results published from CI" : computer ? (project.available === false ? `${project.source.provider ?? "Its computer"} no longer shares it` : `Runs on ${project.source.provider ?? "your computer"}`) : project.source.location}{project.inspectedAt && <span className="whitespace-nowrap"> · read {formatRelativeTime(project.inspectedAt, now)}</span>}</p>
           </div>
           {!ciOnly && (
             <div className="flex gap-2">
@@ -89,7 +91,7 @@ export function ProjectDetailsPage({ project, tab, refreshKey, onExecute, onOpen
                   <RefreshCw size={14} className={rescanning ? "animate-spin" : ""} />{rescanning ? "Reading" : "Re-scan"}
                 </button>
               )}
-              <button type="button" onClick={() => onExecute({ type: "ALL" })} className="qn-btn qn-btn-primary"><Play size={14} />Run all tests</button>
+              <button type="button" disabled={project.available === false} onClick={() => onExecute({ type: "ALL" })} className="qn-btn qn-btn-primary"><Play size={14} />Run all tests</button>
             </div>
           )}
         </header>

@@ -23,6 +23,11 @@ function parseRoots(
 let cachedRoots: string[] | null = null;
 let warnedUnrestricted = false;
 
+/** For a program that offers no folder to anyone: it only reads the ones its user wrote. */
+export function acceptAnyRoot(): void {
+  warnedUnrestricted = true;
+}
+
 export function getAllowedRoots(): string[] {
 
   if (cachedRoots === null) {

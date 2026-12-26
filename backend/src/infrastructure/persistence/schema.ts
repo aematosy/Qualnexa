@@ -189,4 +189,18 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE executions ADD COLUMN log_location ${T};
   ALTER TABLE executions ADD COLUMN files_expired_at ${T};
   `,
+  // Computers that run the tests of a published Qualnexa.
+  `
+  CREATE TABLE runners (
+    id ${T} PRIMARY KEY,
+    name TEXT NOT NULL,
+    platform ${T} NOT NULL,
+    prefix ${T} NOT NULL UNIQUE,
+    hash ${T} NOT NULL,
+    members_can_run INTEGER NOT NULL,
+    created_at ${T} NOT NULL,
+    created_by TEXT NOT NULL,
+    revoked_at ${T}
+  );
+  `,
 ];
