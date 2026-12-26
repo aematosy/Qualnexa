@@ -1,8 +1,4 @@
 import {
-  projectPath,
-} from "../../core/inspection/file-utils.js";
-
-import {
   isHosted,
 } from "../../config/hosted.js";
 
