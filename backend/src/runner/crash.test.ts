@@ -13,6 +13,7 @@ import Fastify from "fastify";
 
 import { executionRoutes } from "../api/execution-routes.js";
 import { runnerRoutes } from "../api/runner-routes.js";
+import { readLogEntries } from "../core/execution/execution-log-store.js";
 import { ExecutionService } from "../core/execution/execution-service.js";
 import { getExecutionJob, pendingExecutionWrites } from "../core/execution/execution-store.js";
 import type { ExecutionJob, ExecutionPlan } from "../core/execution/model.js";
@@ -41,13 +42,13 @@ function isAlive(pid: number): boolean {
   try { return process.kill(pid, 0); } catch { return false; }
 }
 
-async function until<T>(find: () => Promise<T | undefined | false> | T | undefined | false, what: string): Promise<T> {
+async function until<T>(find: () => Promise<T | undefined | false> | T | undefined | false, what: string, more?: () => Promise<string>): Promise<T> {
   for (const end = Date.now() + 40_000; Date.now() < end;) {
     const found = await find();
     if (found) return found;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return assert.fail(`timed out waiting for ${what}`);
+  return assert.fail(`timed out waiting for ${what}\n${await more?.() ?? ""}`);
 }
 
 test("an engine killed while it runs leaves no process, no phantom and no second run", async () => {
@@ -107,7 +108,7 @@ test("an engine killed while it runs leaves no process, no phantom and no second
     const first = begin();
     await until(async () => (await listProjects()).length > 0, "the project");
     const interrupted = await run();
-    const pid = await until(() => processes()[0], "the tests");
+    const pid = await until(() => processes()[0], "the tests", async () => [JSON.stringify(await getExecutionJob(interrupted)), ...(await readLogEntries(interrupted, 0, 200)).entries.map(({ text }) => text), output].join("\n"));
     await until(async () => (await getExecutionJob(interrupted))?.status === "RUNNING", "RUNNING");
     assert.ok(isAlive(pid));
 
