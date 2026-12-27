@@ -50,7 +50,7 @@ export function ProviderBadge({ status }: { status: AiStatus }) {
   const Icon = status.external ? Cloud : HardDrive;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-chip border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]" title={status.detail}>
-      <Icon size={13} className={status.ready ? "text-[var(--accent-strong)]" : "text-[var(--text-quaternary)]"} />
+      <Icon size={13} className={status.ready ? "text-[var(--ai-strong)]" : "text-[var(--text-quaternary)]"} />
       {status.label ?? status.provider}{status.model ? ` · ${status.model}` : ""}
       <span className={`h-1.5 w-1.5 rounded-full ${status.ready ? "bg-[var(--status-passed)]" : "bg-[var(--status-error)]"}`} />
     </span>
@@ -61,7 +61,7 @@ export function ProviderBadge({ status }: { status: AiStatus }) {
 export function ProviderSetup({ canManage, onConnect }: { canManage: boolean; onConnect: () => void }) {
   return (
     <div className="panel mb-5 flex flex-wrap items-center gap-3 rounded-panel px-4 py-3.5">
-      <Bot size={18} className="shrink-0 text-[var(--accent-strong)]" />
+      <Bot size={18} className="shrink-0 text-[var(--ai-strong)]" />
       <p className="min-w-0 flex-1 text-[13.5px]">{canManage ? "These analyses need an AI with its own key. Gemini has a free level." : "Ask an administrator to connect an AI."}</p>
       {canManage && <button type="button" onClick={onConnect} className="qn-btn qn-btn-primary">Add a key</button>}
     </div>

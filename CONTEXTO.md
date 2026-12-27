@@ -248,6 +248,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 - **Chat más rápido:** `chatSnapshot` da al modelo los datos básicos con la pregunta (se ahorra la vuelta de pedirlos) y `quick` pide a Gemini `reasoning_effort: minimal`, que solo admite `gemini-4-helium`; si otro lo rechaza, `low`. El chat muestra los segundos mientras espera y al terminar. Sin medir con Gemini real.
 - **Portada:** cada capítulo ocupa una pantalla bajo la barra (`100svh`), con tamaños según el alto de la ventana. Los dibujos ya no se vacían en cada vuelta.
+- **Marca nueva:** una Q que es un ciclo con el botón de ejecutar. La geometría y los tonos están en `frontend/src/lib/brand.ts` (app, favicon y PDF); por debajo de 40 px se usa el dibujo simple. Azul para la interfaz, cian solo de adorno, violeta solo para la IA; verde, rojo y naranja siguen reservados a los resultados. El ícono del Agent se cambiará en su próxima versión 0.5.x.
 
 ### 1.32.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 

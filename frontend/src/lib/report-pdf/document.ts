@@ -449,7 +449,7 @@ export function reportDocument(report: PdfReport): Node {
           widths: ["*", 104], heights: [BAND - 28 + 24],
           body: [[
             { stack: [
-              { columns: [{ svg: logo(18), width: 18 }, { text: "Qualnexa", color: "#ffffff", bold: true, fontSize: 11, margin: [0, 2, 0, 0] }], columnGap: 8 },
+              { columns: [{ svg: logo(18, "dark"), width: 18 }, { text: ["Qual", { text: "nexa", color: COLOR.cyan }], color: "#ffffff", bold: true, fontSize: 11, margin: [0, 2, 0, 0] }], columnGap: 8 },
               plain(kind, { color: "#8fb0ff", bold: true, fontSize: 10, margin: [0, title.length > 34 ? 9 : 18, 0, 0] }),
               plain(title, { color: "#ffffff", bold: true, fontSize: size, lineHeight: 1.1, margin: [0, 3, 0, 5] }),
               ...notes.filter(Boolean).map((note, index) => plain(note, { color: index === 0 ? "#b8c4dc" : "#ffffff", fontSize: 9.5, margin: [0, index, 0, 0] })),

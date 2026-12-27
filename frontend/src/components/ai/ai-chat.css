@@ -26,7 +26,7 @@
 .qc-question { width: fit-content; max-width: 82%; margin: 0 0 18px auto; padding: 10px 15px; border-radius: 16px 16px 4px 16px; background: var(--fill-tertiary); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .qc-answer { overflow-wrap: anywhere; }
 .qc-answer > div { font-size: 14px; line-height: 1.62; color: var(--text-primary); }
-.qc-answer[data-writing="true"] > div > :last-child::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 4px; border-radius: 2px; background: var(--accent-fill); vertical-align: -2px; animation: qc-blink 1s ease-in-out infinite; }
+.qc-answer[data-writing="true"] > div > :last-child::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-left: 4px; border-radius: 2px; background: var(--ai); vertical-align: -2px; animation: qc-blink 1s ease-in-out infinite; }
 .qc-thinking { width: fit-content; padding-top: 3px; font-size: 14px; color: var(--text-tertiary); animation: qc-breathe 1.8s ease-in-out infinite; }
 [data-thinking="true"] > svg { animation: qc-think 1.8s ease-in-out infinite; }
 .qc-steps { margin: 6px 0 10px 6px; padding-left: 12px; border-left: 2px solid var(--hairline-strong); }

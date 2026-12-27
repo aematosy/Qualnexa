@@ -45,7 +45,7 @@ export function PipelineArt({ className = "" }: { className?: string }) {
       </svg>
       <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
         <span className="qn-pulse-ring absolute inset-0 rounded-2xl bg-[var(--accent-fill)] opacity-40" />
-        <span className="qn-float relative block rounded-[16px] shadow-[0_14px_34px_-10px_rgb(43_92_230_/_0.65)]"><Logo size={64} /></span>
+        <span className="qn-float relative block rounded-[18px] border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] p-2 shadow-[0_14px_34px_-12px_rgb(20_120_220_/_0.6)]"><Logo size={56} /></span>
       </span>
     </div>
   );

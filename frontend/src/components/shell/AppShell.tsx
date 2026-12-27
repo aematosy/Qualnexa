@@ -60,6 +60,7 @@ import {
 
 import {
   Logo,
+  Wordmark,
 } from "./Logo";
 
 const NAV: { title: string; items: { section: Section; route: AppRoute; label: string; icon: ReactNode }[] }[] = [
@@ -118,7 +119,7 @@ function Navigation({ active, activeRuns }: { active: Section; activeRuns: numbe
   return (
     <nav ref={list} aria-label="Main" className="relative flex-1 overflow-y-auto px-3 pb-3">
       {highlight && (
-        <span aria-hidden className="absolute inset-x-3 top-0 rounded-control bg-[linear-gradient(90deg,rgb(63_108_240/0.42),rgb(63_108_240/0.16))] shadow-[inset_3px_0_0_#7d9dff] transition-transform duration-[380ms] ease-[var(--ease)]" style={{ height: highlight.height, transform: `translateY(${highlight.top}px)` }} />
+        <span aria-hidden className="absolute inset-x-3 top-0 rounded-control bg-[linear-gradient(90deg,rgb(63_108_240/0.42),rgb(63_108_240/0.16))] shadow-[inset_3px_0_0_var(--brand-cyan)] transition-transform duration-[380ms] ease-[var(--ease)]" style={{ height: highlight.height, transform: `translateY(${highlight.top}px)` }} />
       )}
       {NAV.map((group) => (
         <div key={group.title} className="pt-4 first:pt-1">
@@ -128,7 +129,7 @@ function Navigation({ active, activeRuns }: { active: Section; activeRuns: numbe
             return (
               <a key={item.section} href={formatRoute(item.route)} aria-current={current ? "page" : undefined}
                 className={`relative flex h-9 items-center gap-3 rounded-control px-3 text-[13.5px] transition-colors ${current ? "font-semibold text-white" : "font-medium text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)]"}`}>
-                <span className={current ? "" : "text-[var(--text-quaternary)]"}>{item.icon}</span>
+                <span className={item.section === "AI_INSIGHTS" ? "text-[var(--ai-strong)]" : current ? "" : "text-[var(--text-quaternary)]"}>{item.icon}</span>
                 {item.label}
                 {item.section === "EXECUTIONS" && activeRuns > 0 && (
                   <span className="animate-pop-in ml-auto min-w-5 rounded-chip bg-[var(--accent-fill)] px-1.5 text-center text-[11px] font-semibold leading-[18px] text-white tabular-nums">{activeRuns}</span>
@@ -229,9 +230,9 @@ export function AppShell({ active, jobs, user, onOpenJob, onSignOut, children }:
     <div className="qn-canvas min-h-screen lg:pl-[228px]">
       {menuOpen && <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="qn-overlay fixed inset-0 z-30 lg:hidden" />}
 
-      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[228px] qn-side flex-col border-r border-[var(--hairline)] transition-[transform,visibility] duration-[240ms] ease-[var(--ease)] lg:visible lg:translate-x-0 ${menuOpen ? "visible translate-x-0" : "invisible -translate-x-full"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 flex w-[228px] on-night qn-side flex-col border-r border-[var(--hairline)] transition-[transform,visibility] duration-[240ms] ease-[var(--ease)] lg:visible lg:translate-x-0 ${menuOpen ? "visible translate-x-0" : "invisible -translate-x-full"}`}>
         <div className="flex h-[58px] shrink-0 items-center justify-between px-5">
-          <a href="#/" className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em]"><Logo />Qualnexa</a>
+          <a href="#/" className="flex items-center gap-2.5 text-[16.5px]"><Logo size={28} /><Wordmark /></a>
           <button type="button" aria-label="Close menu" onClick={() => setMenuOpen(false)} className="qn-btn qn-btn-ghost qn-btn-icon lg:hidden"><X size={17} /></button>
         </div>
         <Navigation active={active} activeRuns={activeRuns} />
@@ -241,7 +242,7 @@ export function AppShell({ active, jobs, user, onOpenJob, onSignOut, children }:
 
       <div className="sticky top-0 z-20 flex h-12 items-center gap-2 border-b border-[var(--hairline)] bg-[var(--surface)] px-3 lg:hidden">
         <button type="button" aria-label="Open menu" onClick={() => setMenuOpen(true)} className="qn-btn qn-btn-ghost qn-btn-icon"><Menu size={18} /></button>
-        <span className="flex items-center gap-2 text-[14px] font-semibold"><Logo size={20} />Qualnexa</span>
+        <span className="flex items-center gap-2 text-[15px]"><Logo size={24} /><Wordmark /></span>
       </div>
 
       <main className="mx-auto max-w-[1480px] px-4 py-7 sm:px-6 lg:px-9">{children}</main>

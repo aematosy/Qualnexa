@@ -58,7 +58,7 @@ export function RunAnalysis({ executionId, finishedAt }: { executionId: string; 
     <section className="panel animate-fade-in mb-5 rounded-panel px-4 py-3.5" aria-label="Analysis of the failure" aria-live="polite">
       {(error ?? analysis?.error) && <Alert className="mb-3">{error ?? analysis?.error}</Alert>}
         <div className="flex flex-wrap items-center gap-3">
-          <Sparkles size={17} className="shrink-0 text-[var(--accent-strong)]" />
+          <Sparkles size={17} className="shrink-0 text-[var(--ai-strong)]" />
           <p className="min-w-0 flex-1 basis-60 text-[13.5px]">{status.ready ? "The analyst can find the cause of this failure and how to fix it." : "The analyst can explain this failure when Qualnexa has an AI with its key."}</p>
           {status.ready ? <button type="button" onClick={() => void analyze()} className="qn-btn qn-btn-primary">{analysis ? "Try again" : "Find the cause"}</button>
             : <a href={formatRoute({ view: "AI" })} className="qn-btn qn-btn-secondary">Set up the AI</a>}

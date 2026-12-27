@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 
+import { Mark } from "../shell/Logo";
+
 import "./auth-orbit.css";
 
 const OUTER = ["Playwright", "Selenium", "Karate", "Cypress", "Appium"];
@@ -40,12 +42,7 @@ export function AuthOrbit() {
               <path d="M100 13v13" className="qo-tick" stroke={FAILED.has(index) ? "#ff6469" : "#2fd17c"} style={style({ "--at": `${(0.6 + index * 0.065).toFixed(2)}s` })} />
             </g>
           ))}
-          <rect x="54" y="54" width="92" height="92" rx="25" fill="#3f6cf0" stroke="#fff" strokeOpacity=".24" />
-          <g transform="translate(57 57) scale(3.58)" stroke="#fff" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5.5 9.5v5M9 7v10" strokeOpacity=".62" strokeWidth="2" />
-            <path d="m12.400 13 2.400 2.600 4.200-6.800" strokeOpacity=".2" strokeWidth="2.200" />
-            <path d="m12.400 13 2.400 2.600 4.200-6.800" pathLength={1} className="qo-check" strokeWidth="2.200" />
-          </g>
+          <g transform="translate(36 36) scale(.64)"><Mark turning="#0b1428" /></g>
         </svg>
       </div>
     </div>

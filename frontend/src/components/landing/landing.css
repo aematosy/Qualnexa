@@ -30,8 +30,8 @@
   z-index: -2;
   background:
     radial-gradient(38% 42% at 70% 34%, rgb(56 104 255 / 0.5), transparent 70%),
-    radial-gradient(30% 34% at 30% 26%, rgb(18 170 205 / 0.28), transparent 70%),
-    radial-gradient(34% 36% at 54% 78%, rgb(43 70 200 / 0.36), transparent 70%);
+    radial-gradient(30% 34% at 30% 26%, rgb(18 190 225 / 0.32), transparent 70%),
+    radial-gradient(34% 36% at 54% 78%, rgb(98 60 220 / 0.32), transparent 70%);
   animation: ql-drift 22s ease-in-out infinite alternate;
 }
 .ql-night::after {
@@ -86,7 +86,7 @@
 .ql-board svg { display: block; width: 100%; overflow: visible; }
 .ql-chip { animation: qn-rise 700ms var(--ease) backwards; }
 .ql-wire { stroke: rgb(150 178 255 / 0.24); stroke-width: 1.5; }
-.ql-packet { stroke: #8fb0ff; stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 11 200; stroke-dashoffset: 13; animation: ql-packet 2.7s ease-in-out infinite; }
+.ql-packet { stroke: #3fd3f2; stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 11 200; stroke-dashoffset: 13; animation: ql-packet 2.7s ease-in-out infinite; }
 .ql-hub { transform-box: fill-box; transform-origin: center; animation: ql-hub 2.7s ease-in-out infinite; }
 .ql-ring { transform-box: fill-box; transform-origin: center; animation: ql-ring 2.7s ease-out infinite; }
 .ql-wall { display: grid; grid-template-columns: repeat(18, minmax(0, 1fr)); gap: clamp(3px, 0.45vw, 8px); border: 1px solid rgb(150 178 255 / 0.2); border-radius: clamp(14px, 1.4vw, 24px); background: rgb(13 22 42 / 0.72); padding: clamp(12px, 1.4vw, 26px); box-shadow: 0 40px 90px -40px rgb(0 0 0 / 0.9), 0 1px 0 rgb(255 255 255 / 0.07) inset; }

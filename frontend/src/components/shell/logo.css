@@ -1,0 +1,23 @@
+/* The tones of the mark are the ones in lib/brand.ts: a set for white, a set for dark surfaces. */
+:root {
+  --mark-cyan-a: #06b6d4; --mark-cyan-b: #1f7ae8;
+  --mark-green-a: #0db877; --mark-green-b: #10c983;
+  --mark-blue-a: #2f7bf5; --mark-blue-b: #2457dc;
+  --mark-violet-a: #7a3ff0; --mark-violet-b: #5b35d5;
+  --mark-play-a: #0fc584; --mark-play-b: #1f7ae8;
+  --mark-gate-a: #1590c4; --mark-gate-b: #1590c4;
+}
+.dark, .on-night {
+  --mark-cyan-a: #19e3f5; --mark-cyan-b: #1f8cf0;
+  --mark-green-a: #0fd98a; --mark-green-b: #12f08f;
+  --mark-blue-a: #2f7bf5; --mark-blue-b: #2457dc;
+  --mark-violet-a: #7a3ff0; --mark-violet-b: #5b35d5;
+  --mark-play-a: #19f59a; --mark-play-b: #1f8cf0;
+  --mark-gate-a: #1fa9dc; --mark-gate-b: #1fa9dc;
+}
+
+/* The turning mark of the front page and the sign-in. */
+.qn-cycle, .qn-gate { transform-origin: 100px 100px; animation: qn-cycle 26s linear infinite; }
+.qn-gate { animation-duration: 40s; animation-direction: reverse; }
+@keyframes qn-cycle { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qn-cycle, .qn-gate { animation: none; } }

@@ -1,10 +1,11 @@
 import type { Level } from "../../types/ai.ts";
 import { niceTicks } from "../analytics-format.ts";
+import { BRAND_TONES, markSvg } from "../brand.ts";
 
 /** Green and red differ also in lightness, so they are told apart without seeing color. */
 export const COLOR = {
   ink: "#111a2e", text: "#3b465c", muted: "#6b7689", line: "#dfe4ec", soft: "#f4f6fa",
-  brand: "#2b5ce6", navy: "#0c1629",
+  brand: "#2b5ce6", navy: "#0c1629", cyan: "#22d3ee",
   passed: "#35b779", failed: "#c0272d", warning: "#e8833a", other: "#a9b2c1",
 };
 
@@ -116,7 +117,7 @@ export function band(width: number, height: number): string {
     const length = 14 + ((index * 37) % 46);
     return `<line x1="${width - 14 - index * 11}" y1="${height}" x2="${width - 14 - index * 11}" y2="${height - length}" stroke="#2b5ce6" stroke-opacity="${n(0.3 - index * 0.011)}" stroke-width="3"/>`;
   });
-  return svg(width, height, `<rect width="${width}" height="${height}" fill="${COLOR.navy}"/>${ticks.join("")}<rect y="${height - 3}" width="${width}" height="3" fill="${COLOR.brand}"/>`);
+  return svg(width, height, `<rect width="${width}" height="${height}" fill="${COLOR.navy}"/>${ticks.join("")}<rect y="${height - 3}" width="${width}" height="3" fill="${COLOR.cyan}"/>`);
 }
 
-export const logo = (size: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#2b5ce6"/><path d="M5.5 9.5v5M9 7v10" stroke="#aabef5" stroke-width="2" stroke-linecap="round" fill="none"/><path d="m12.4 13 2.4 2.6 4.2-6.8" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+export const logo = (size: number, on: "light" | "dark" = "light") => markSvg(size, BRAND_TONES[on]);

@@ -5,7 +5,7 @@ import type { AuthProviders } from "../../types/auth";
 import { HOSTED } from "../../lib/platform";
 import { landingCtas, type LandingCtas } from "../../lib/public-route";
 import { useTheme } from "../../theme";
-import { Logo } from "../shell/Logo";
+import { Logo, Wordmark } from "../shell/Logo";
 import { AlertVisual, ConnectVisual, TimelineVisual } from "./ChapterVisuals";
 import { HeroBoard } from "./HeroBoard";
 import "./landing.css";
@@ -179,9 +179,9 @@ export function LandingPage() {
 
   return (
     <div className="ql min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0a1120] text-white">
+      <header className="on-night sticky top-0 z-30 border-b border-white/10 bg-[#0a1120] text-white">
         <div className="ql-wrap ql-bar">
-          <a href="#/" className="flex items-center gap-2.5 text-[1.12em]"><Logo size={30} />Qualnexa</a>
+          <a href="#/" className="flex items-center gap-2.5 text-[1.12em]"><Logo size={34} /><Wordmark /></a>
           <nav aria-label="Sections" className="hidden gap-[1.8em] text-[#a9b8d3] md:flex">{CHAPTERS.map((chapter) => <JumpLink key={chapter.id} id={chapter.id}>{chapter.title}</JumpLink>)}</nav>
           <div className="ml-auto flex items-center gap-2">
             <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} className="grid size-11 place-items-center rounded-control text-[#a9b8d3] transition-colors hover:bg-white/10 hover:text-white">{theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}</button>
@@ -191,7 +191,7 @@ export function LandingPage() {
       </header>
 
       <main>
-        <OnScreen className="ql-night">
+        <OnScreen className="on-night ql-night">
           <div className="ql-wrap ql-hero">
             <div>
               <Title text={COPY.title} />
@@ -230,7 +230,7 @@ export function LandingPage() {
           </OnScreen>
         ))}
 
-        <OnScreen className="ql-night">
+        <OnScreen className="on-night ql-night">
           <div className="ql-wrap flex flex-col items-start gap-[clamp(28px,3.4vw,64px)] py-[clamp(80px,11vw,220px)]">
             <h2 className="ql-display ql-reveal max-w-[13em]">{COPY.closing}</h2>
             <div className="ql-reveal" style={wait(140)}><Cta ctas={ctas} /></div>

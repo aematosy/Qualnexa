@@ -1,6 +1,8 @@
 import type { CSSProperties } from "react";
 import { BellRing, GitCompareArrows, Lightbulb } from "lucide-react";
 
+import { Mark } from "../shell/Logo";
+
 const FRAMEWORKS = ["Playwright", "Karate", "Pytest", "Cypress", "Serenity"];
 const COLUMNS = 18;
 const ROWS = 5;
@@ -39,14 +41,9 @@ export function HeroBoard() {
         })}
         <path d="M380 196 V250" className="ql-wire" />
         <path d="M380 196 V250" pathLength={100} className="ql-packet" style={{ animationDelay: "1.4s" }} />
-        <rect x="341" y="138" width="78" height="78" rx="21" className="ql-ring" fill="#5b86ff" />
-        <g className="ql-hub">
-          <rect x="341" y="138" width="78" height="78" rx="21" fill="#3f6cf0" stroke="#fff" strokeOpacity=".22" />
-          <g transform="translate(344 141) scale(3)" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5.500 9.500v5M9 7v10" stroke="#fff" strokeOpacity=".62" strokeWidth="2" />
-            <path d="m12.400 13 2.400 2.600 4.200-6.800" stroke="#fff" strokeWidth="2.200" />
-          </g>
-        </g>
+        <circle cx="380" cy="176" r="42" className="ql-ring" fill="#19c9ee" />
+        <circle cx="380" cy="176" r="46" fill="#0a1120" />
+        <g className="ql-hub"><g transform="translate(336 132) scale(.44)"><Mark turning="#0a1120" /></g></g>
       </svg>
 
       <div className="ql-wall" aria-hidden>

@@ -70,7 +70,7 @@ export function AiInsightsView({ executionId, tab: asked, canManage, onOpenRepor
           <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => change(item.id)}
             className={`relative flex shrink-0 items-center gap-1.5 pb-2.5 text-[13.5px] transition-colors ${tab === item.id ? "font-semibold" : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"}`}>
             {item.icon}{item.label}
-            {tab === item.id && <span className="qn-grow-x absolute inset-x-0 bottom-0 h-0.5 bg-[var(--accent-fill)]" />}
+            {tab === item.id && <span className="qn-grow-x absolute inset-x-0 bottom-0 h-0.5 bg-[var(--ai)]" />}
           </button>
         ))}
       </nav>

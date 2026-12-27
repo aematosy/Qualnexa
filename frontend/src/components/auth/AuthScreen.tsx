@@ -35,6 +35,7 @@ import {
 
 import {
   Logo,
+  Wordmark,
 } from "../shell/Logo";
 
 import {
@@ -97,8 +98,8 @@ function Notice({ tone, children }: { tone: "error" | "success" | "info"; childr
 /** As tall as the window, and it stays in place when the form is longer. */
 function Brand() {
   return (
-    <aside className="ql ql-night sticky top-0 hidden h-svh flex-col gap-[clamp(18px,4vh,44px)] p-[clamp(28px,5vh,56px)] lg:flex">
-      <a href="#/" className="flex items-center gap-2.5 self-start text-[16px] font-semibold"><Logo size={28} />Qualnexa</a>
+    <aside className="on-night ql ql-night sticky top-0 hidden h-svh flex-col gap-[clamp(18px,4vh,44px)] p-[clamp(28px,5vh,56px)] lg:flex">
+      <a href="#/" className="flex items-center gap-2.5 self-start text-[18px]"><Logo size={34} /><Wordmark /></a>
       <div className="qn-page">
         <h1 className="max-w-[17em] text-[clamp(28px,min(3.1vw,6vh),50px)] font-semibold leading-[1.06] tracking-[-0.035em] text-balance">Run your tests from anywhere. Understand every result.</h1>
         <p className="mt-3 max-w-md text-[15px] leading-6 text-[#a9b8d4]">Choose the folder of your project on your computer, press Run, and follow it here.</p>
@@ -242,7 +243,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
         <div className="panel qn-page w-full max-w-[430px] rounded-panel p-7 sm:p-9">
           <div className="mb-7">
             <div className="mb-6 flex items-center justify-between gap-3 lg:mb-5">
-              <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:hidden"><Logo size={22} />Qualnexa</div>
+              <div className="flex items-center gap-2 text-[16px] lg:hidden"><Logo size={26} /><Wordmark /></div>
               <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Home</a>
             </div>
             <h2 className="text-[26px] font-semibold tracking-[-0.025em]">{heading.title}</h2>

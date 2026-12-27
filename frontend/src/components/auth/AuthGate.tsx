@@ -47,7 +47,7 @@ const RETRY_MS = 3_000;
 function Opening({ unavailable = false }: { unavailable?: boolean }) {
   return (
     <div className="qn-late flex min-h-screen flex-col items-center justify-center gap-4" role="status" aria-label="Loading Qualnexa">
-      <span className="animate-pulse"><Logo size={34} /></span>
+      <span className="animate-pulse"><Logo size={44} /></span>
       {unavailable && <p className="text-sm text-gray-500 dark:text-gray-400">Qualnexa is not available right now. Trying again…</p>}
     </div>
   );

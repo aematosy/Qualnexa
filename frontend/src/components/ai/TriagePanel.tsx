@@ -150,7 +150,7 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
                     {describeRun(execution)} · {execution.result ? `${execution.result.failed} failed` : "no results"} · {formatRelativeTime(execution.createdAt, now)}
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    {item?.status === "RUNNING" && <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent-strong)]"><Bot size={11} />Analyzing…</span>}
+                    {item?.status === "RUNNING" && <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--ai-strong)]"><Bot size={11} />Analyzing…</span>}
                     {item?.status === "FAILED" && <span className="text-[12px] font-semibold text-[var(--badge-red-text)]">Analysis failed</span>}
                     {verdicts.map((verdict) => (
                       <span key={verdict} className="inline-flex items-center gap-1 text-[12px] text-[var(--text-tertiary)]"><span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[verdict].dot }} />{VERDICTS[verdict].label}</span>
