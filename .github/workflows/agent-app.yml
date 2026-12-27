@@ -71,7 +71,10 @@ jobs:
             Linux) xvfb-run -a node test/app_e2e.mjs src-tauri/target/release/qualnexa-agent ;;
           esac
       - if: runner.os == 'macOS'
-        run: brew install --quiet postgresql@17 && echo "PGBIN=$(brew --prefix postgresql@17)/bin" >> "$GITHUB_ENV"
+        # Already built: on Intel, Homebrew takes longer than the whole job.
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/postgres" @embedded-postgres/${{ matrix.platform }}@19.0.0-beta.20
+          echo "PGBIN=$RUNNER_TEMP/postgres/node_modules/@embedded-postgres/${{ matrix.platform }}/native/bin" >> "$GITHUB_ENV"
       - name: Connect it to a published Qualnexa
         run: |
           (cd ../../frontend && npm ci --no-audit --no-fund && npm run build)
