@@ -4,9 +4,9 @@ import { reportsDirectoryFor } from "../../config/reports-dir.js";
 import { all, run, transaction } from "../../infrastructure/persistence/database.js";
 import { StorageUnavailableError } from "../../infrastructure/storage/file-store.js";
 import { archiveLog, expireLog } from "../execution/execution-log-archive.js";
-import { getExecutionJob, getLiveExecutionJob, isActiveStatus } from "../execution/execution-store.js";
+import { getExecutionJobOfAnySpace, getLiveExecutionJob, isActiveStatus } from "../execution/execution-store.js";
 import type { ExecutionJob } from "../execution/model.js";
-import { effectiveEnv } from "../settings/settings-store.js";
+import { installationEnv } from "../settings/settings-store.js";
 import { executionsWithLocalArtifacts, hasRemoteStore, removeArtifacts, uploadArtifacts, uploadLocalLogs } from "./execution-files.js";
 
 export const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -89,7 +89,7 @@ async function expireFiles(executionId: string, now: Date): Promise<void> {
 }
 
 async function applyRetention(now: Date): Promise<void> {
-  const env = await effectiveEnv();
+  const env = await installationEnv();
   const files = retentionDays(env.QUALNEXA_FILES_RETENTION_DAYS);
   const logs = retentionDays(env.QUALNEXA_LOGS_RETENTION_DAYS);
 
@@ -109,7 +109,7 @@ async function applyRetention(now: Date): Promise<void> {
 async function uploadPending(): Promise<void> {
   if (!hasRemoteStore()) return;
   for (const id of await executionsWithLocalArtifacts()) {
-    const job = await getExecutionJob(id);
+    const job = await getExecutionJobOfAnySpace(id);
     // Folders of runs in progress, or that are not ours, are left alone.
     if (job && !isActiveStatus(job.status) && !getLiveExecutionJob(id)) await uploadArtifacts(job);
   }

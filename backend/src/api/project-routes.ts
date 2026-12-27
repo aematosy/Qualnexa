@@ -1,4 +1,8 @@
 import {
+  workspaceOf,
+} from "./auth-guard.js";
+
+import {
   DatabaseUnavailableError,
 } from "../infrastructure/persistence/database.js";
 
@@ -60,8 +64,8 @@ export async function projectRoutes(
 
   app.get(
     "/api/projects",
-    async () => {
-      return listProjects();
+    async (request) => {
+      return listProjects(workspaceOf(request));
     },
   );
 
@@ -112,6 +116,7 @@ export async function projectRoutes(
 
         // Re-registering a location keeps its id: return what was stored.
         return await saveProject(
+          workspaceOf(request),
           manifest,
         );
       } catch (error) {
@@ -140,6 +145,7 @@ export async function projectRoutes(
 
       const stored =
         await getProject(
+          workspaceOf(request),
           request.params.id,
         );
 
@@ -178,7 +184,7 @@ export async function projectRoutes(
           );
 
         const project =
-          await saveProject({
+          await saveProject(workspaceOf(request), {
             ...manifest,
             id: stored.id,
           });

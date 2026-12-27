@@ -28,6 +28,7 @@ import type {
 import {
   redactSecrets,
 } from "./redact.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 /** Replays scripted completions and records every request. */
 function scripted(completions: Partial<AiCompletion>[]): AiProvider & { requests: AiCompletionRequest[] } {
@@ -95,7 +96,7 @@ test("the agent loop runs validated tools, returns errors to the model and keeps
   ]);
 
   const steps: AgentStep[] = [];
-  const result = await runAgent(provider, {
+  const result = await runAgent(provider, { workspace: INITIAL_WORKSPACE,
     system: "s",
     messages: [{ role: "user", content: [{ type: "text", text: "what failed?" }] }],
     tools: [{
@@ -121,7 +122,7 @@ test("the agent loop stops at its iteration limit", async () => {
   const loop = { stopReason: "tool_use" as const, content: [{ type: "tool_call" as const, id: "x", name: "t", input: {} }] };
   const provider = scripted([loop, loop, loop]);
   await assert.rejects(
-    runAgent(provider, { system: "s", messages: [], maxIterations: 2, tools: [{ definition: { name: "t", description: "", inputSchema: {} }, input: z.object({}), run: async () => "ok" }] }),
+    runAgent(provider, { workspace: INITIAL_WORKSPACE, system: "s", messages: [], maxIterations: 2, tools: [{ definition: { name: "t", description: "", inputSchema: {} }, input: z.object({}), run: async () => "ok" }] }),
     /did not finish within 2 steps/,
   );
 });

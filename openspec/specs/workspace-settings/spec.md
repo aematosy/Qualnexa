@@ -8,7 +8,7 @@ Permitir que un administrador configure Qualnexa desde la interfaz (proveedor de
 
 ### Requirement: Configuración editable por administradores
 
-Un `ADMIN` SHALL poder ver y cambiar desde Settings la configuración de IA, correo, inicio de sesión con Google y GitHub, y política de acceso, y los cambios SHALL aplicarse sin reiniciar el backend. Un `MEMBER` MUST recibir 403 al leer o cambiar esta configuración. Solo se SHALL aceptar la lista cerrada de claves conocidas, cada una validada según su tipo.
+Un `ADMIN` SHALL poder cambiar la IA, GitHub y los avisos de su espacio; solo el dueño de la instalación, el correo, el inicio de sesión, el acceso y el almacenamiento. Los cambios SHALL aplicarse sin reiniciar. Los demás MUST recibir 403. Solo se SHALL aceptar la lista cerrada de claves conocidas, validadas por tipo. Las claves de un espacio MUST NOT usarse en otro.
 
 #### Scenario: Cambiar el proveedor de IA
 
@@ -19,6 +19,11 @@ Un `ADMIN` SHALL poder ver y cambiar desde Settings la configuración de IA, cor
 
 - **WHEN** se guarda una duración de sesión de 0 días o un proveedor de IA desconocido
 - **THEN** la respuesta es 400 y no cambia nada
+
+#### Scenario: Clave de IA de otro espacio
+
+- **WHEN** un espacio sin clave de IA pide un análisis y otro espacio sí tiene una
+- **THEN** se pide poner una clave propia y no se usa la ajena
 
 ### Requirement: Secretos protegidos
 

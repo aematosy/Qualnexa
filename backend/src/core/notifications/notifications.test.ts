@@ -71,6 +71,7 @@ import {
 import type {
   NotificationRule,
 } from "./model.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 afterEach(async () => {
@@ -211,21 +212,21 @@ async function setup() {
 test("channels keep the webhook encrypted and never expose it", async () => {
   await setup();
   const secretUrl = "https://hooks.slack.com/services/T000/B000/XXXXsecretWXYZ";
-  const channel = await saveChannel({ type: "SLACK", name: "QA", enabled: true, url: secretUrl }, "admin");
+  const channel = await saveChannel(INITIAL_WORKSPACE, { type: "SLACK", name: "QA", enabled: true, url: secretUrl }, "admin");
   assert.equal(channel.hint, "hooks.slack.com/…WXYZ");
   assert.ok(!JSON.stringify(await all("SELECT * FROM notification_channels")).includes("XXXXsecret"));
-  assert.ok(!JSON.stringify((await listChannels()).map(viewOf)).includes("XXXXsecret"));
-  assert.equal((await listChannels())[0]?.url, secretUrl, "readable by the backend to send");
-  const renamed = await saveChannel({ id: channel.id, type: "SLACK", name: "QA alerts", enabled: false }, "admin");
+  assert.ok(!JSON.stringify((await listChannels(INITIAL_WORKSPACE)).map(viewOf)).includes("XXXXsecret"));
+  assert.equal((await listChannels(INITIAL_WORKSPACE))[0]?.url, secretUrl, "readable by the backend to send");
+  const renamed = await saveChannel(INITIAL_WORKSPACE, { id: channel.id, type: "SLACK", name: "QA alerts", enabled: false }, "admin");
   assert.equal(renamed.url, secretUrl, "editing without a URL keeps it");
   assert.equal(renamed.enabled, false);
 });
 
 test("an alert is sent once per 6 hours, retried on 5xx and recorded as failed on 4xx", async () => {
   await setup();
-  const slack = await saveChannel({ type: "SLACK", name: "QA", enabled: true, url: "https://hooks.slack.com/services/A" }, "admin");
-  const teams = await saveChannel({ type: "TEAMS", name: "Team", enabled: true, url: "https://x.webhook.office.com/hook" }, "admin");
-  await saveRule({ ...rule({ channelIds: [slack.id, teams.id], events: ["EXECUTION_FAILED"] }), id: undefined }, "admin");
+  const slack = await saveChannel(INITIAL_WORKSPACE, { type: "SLACK", name: "QA", enabled: true, url: "https://hooks.slack.com/services/A" }, "admin");
+  const teams = await saveChannel(INITIAL_WORKSPACE, { type: "TEAMS", name: "Team", enabled: true, url: "https://x.webhook.office.com/hook" }, "admin");
+  await saveRule(INITIAL_WORKSPACE, { ...rule({ channelIds: [slack.id, teams.id], events: ["EXECUTION_FAILED"] }), id: undefined }, "admin");
 
   const { calls, fetchImpl } = fakeWebhooks({ "https://hooks.slack.com/services/A": [500, 200], "https://x.webhook.office.com/hook": [404] });
   const service = new NotificationService({ fetchImpl, retryDelaysMs: [1, 1, 1], sleep: async () => undefined, config: () => readAccountConfig({ FRONTEND_URL: "http://app.test" }) });
@@ -245,13 +246,13 @@ test("an alert is sent once per 6 hours, retried on 5xx and recorded as failed o
   await saveExecutionJob(second);
   const again = await service.handleExecutionFinished(second);
   assert.equal(again.find((item) => item.channelId === slack.id)?.status, "SUPPRESSED");
-  assert.equal((await listDeliveries({ status: "SUPPRESSED" })).length, 1);
+  assert.equal((await listDeliveries(INITIAL_WORKSPACE, { status: "SUPPRESSED" })).length, 1);
 });
 
 test("email channels use the mailer; cancelled runs never notify; AI follow-up after triage", async () => {
   await setup();
-  const email = await saveChannel({ type: "EMAIL", name: "Leads", enabled: true, recipients: ["lead@example.com"] }, "admin");
-  await saveRule({ ...rule({ channelIds: [email.id], events: ["EXECUTION_FAILED"], includeAi: true }), id: undefined }, "admin");
+  const email = await saveChannel(INITIAL_WORKSPACE, { type: "EMAIL", name: "Leads", enabled: true, recipients: ["lead@example.com"] }, "admin");
+  await saveRule(INITIAL_WORKSPACE, { ...rule({ channelIds: [email.id], events: ["EXECUTION_FAILED"], includeAi: true }), id: undefined }, "admin");
 
   const triage: TriageSource = {
     status: async () => ({ ready: true }),
@@ -272,20 +273,20 @@ test("email channels use the mailer; cancelled runs never notify; AI follow-up a
   const mails = devMailboxMessages().filter((mail) => mail.to === "lead@example.com");
   assert.ok(mails.some((mail) => mail.subject === "[Qualnexa] Execution failed · checkout-web"));
   assert.ok(mails.some((mail) => mail.subject === "[Qualnexa] AI analysis · checkout-web" && mail.text.includes("Product bug")));
-  assert.equal((await listDeliveries()).filter((item) => item.kind === "AI_FOLLOW_UP" && item.status === "SENT").length, 1);
+  assert.equal((await listDeliveries(INITIAL_WORKSPACE)).filter((item) => item.kind === "AI_FOLLOW_UP" && item.status === "SENT").length, 1);
 });
 
 test("the AI follow-up is skipped (and recorded) without a ready provider", async () => {
   await setup();
-  const slack = await saveChannel({ type: "SLACK", name: "QA", enabled: true, url: "https://hooks.slack.com/services/A" }, "admin");
-  await saveRule({ ...rule({ channelIds: [slack.id], events: ["EXECUTION_FAILED"], includeAi: true }), id: undefined }, "admin");
+  const slack = await saveChannel(INITIAL_WORKSPACE, { type: "SLACK", name: "QA", enabled: true, url: "https://hooks.slack.com/services/A" }, "admin");
+  await saveRule(INITIAL_WORKSPACE, { ...rule({ channelIds: [slack.id], events: ["EXECUTION_FAILED"], includeAi: true }), id: undefined }, "admin");
   const { fetchImpl } = fakeWebhooks({});
   const service = new NotificationService({ fetchImpl, ai: { status: async () => ({ ready: false }), startExecutionTriage: async () => { throw new Error("no"); }, getAnalysis: async () => ({ status: "FAILED" }) } });
   const failing = job(1, [t("pays", "FAILED")]);
   await saveExecutionJob(failing);
   await service.handleExecutionFinished(failing);
   await new Promise((resolve) => setTimeout(resolve, 10));
-  const skipped = await listDeliveries({ status: "SKIPPED" });
+  const skipped = await listDeliveries(INITIAL_WORKSPACE, { status: "SKIPPED" });
   assert.equal(skipped.length, 1);
   assert.match(skipped[0]?.error ?? "", /No AI provider/);
 });

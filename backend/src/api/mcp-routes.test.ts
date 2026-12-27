@@ -20,7 +20,7 @@ let app: FastifyInstance;
 
 beforeEach(async () => {
   database = await useTempDatabase();
-  for (const id of ["ana", "bob"]) await run("INSERT INTO users (id, email, name, role, status, created_at) VALUES (?, ?, ?, 'MEMBER', 'ACTIVE', ?)", id, `${id}@team.test`, id, new Date().toISOString());
+  for (const id of ["ana", "bob"]) await run("INSERT INTO users (id, email, name, role, status, created_at, workspace_id) VALUES (?, ?, ?, 'MEMBER', 'ACTIVE', ?, 'initial')", id, `${id}@team.test`, id, new Date().toISOString());
   app = Fastify();
   app.addHook("onRequest", async (request) => { if (request.headers["x-user"]) request.account = { id: request.headers["x-user"] } as typeof request.account; });
   mcpRoutes(app, async () => ({ publicUrl: HOME, frontendUrl: HOME }) as AccountConfig);

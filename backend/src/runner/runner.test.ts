@@ -30,6 +30,7 @@ import { RefusedError, RunnerClient } from "./client.js";
 import { readConfig, serverAddress, withFolder, writeConfig } from "./config.js";
 import { beginWork } from "./work.js";
 import { RunnerWorker, type WorkerOptions } from "./worker.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 /** Runs the process as the test says; ends as cancelled when it is killed. */
 class FakeExecutor implements ProcessExecutor {
@@ -87,7 +88,7 @@ async function startServer(): Promise<void> {
   runners = new RunnerService(() => now);
   await app.register(multipart);
   app.addHook("onRequest", async (request) => {
-    request.account = { id: role, email: `${role.toLowerCase()}@team.test`, name: role, role } as NonNullable<typeof request.account>;
+    request.account = { workspace: INITIAL_WORKSPACE, id: role, email: `${role.toLowerCase()}@team.test`, name: role, role } as NonNullable<typeof request.account>;
   });
   await executionRoutes(app, new ExecutionService([], [], new FakeExecutor()), runners);
   await runnerRoutes(app, runners);
@@ -107,7 +108,7 @@ function folder(name: string): string {
 }
 
 async function connected(name = "Laptop"): Promise<RunnerClient> {
-  const { code } = runners.createCode("admin@team.test");
+  const { code } = runners.createCode(INITIAL_WORKSPACE, "admin@team.test");
   const { token } = await new RunnerClient(server).connect({ code, name, platform: "darwin" });
   return new RunnerClient(server, token);
 }
@@ -125,7 +126,7 @@ async function working(executor = new FakeExecutor(), pickFolder?: WorkerOptions
   const running = worker.run();
   const end = async () => { stop.abort(); await running; };
   cleanup.push(end);
-  const project = await until(async () => (await listProjects()).find((item) => item.name === "shop"), "the project");
+  const project = await until(async () => (await listProjects(INITIAL_WORKSPACE)).find((item) => item.name === "shop"), "the project");
   return { client, executor, project, messages, worker, end };
 }
 
@@ -153,28 +154,28 @@ async function start(project: ProjectManifest, selection?: ExecutionSelection, e
 }
 
 const status = (id: string, ...wanted: string[]) => until(async () => {
-  const job = await getExecutionJob(id);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, id);
   return job && wanted.includes(job.status) && job;
 }, `${id} to be ${wanted.join(" or ")}`);
 const ended = (id: string) => status(id, "PASSED", "FAILED", "NO_RESULTS", "ERROR", "CANCELLED", "TIMEOUT");
 const logOf = async (id: string) => (await readLogEntries(id, 0, 1_000)).entries.map((entry) => entry.text);
 
 test("a code connects one computer, once and for ten minutes", async () => {
-  const { code } = runners.createCode("admin@team.test");
+  const { code } = runners.createCode(INITIAL_WORKSPACE, "admin@team.test");
   const connect = (value: string) => new RunnerClient(server).connect({ code: value, name: "Laptop", platform: "linux" });
   await assert.rejects(connect("AAAA-AAAA"), RefusedError);
   assert.match((await connect(` ${code.toLowerCase()} `)).token, /^qnr_/);
   await assert.rejects(connect(code), /not valid or has expired/);
 
-  const late = runners.createCode("admin@team.test");
+  const late = runners.createCode(INITIAL_WORKSPACE, "admin@team.test");
   now += CODE_TTL_MS;
   await assert.rejects(connect(late.code), RefusedError);
-  assert.equal((await runners.list()).length, 1);
+  assert.equal((await runners.list(INITIAL_WORKSPACE)).length, 1);
 });
 
 test("only administrators connect, change and disconnect computers", async () => {
   await connected();
-  const [runner] = await runners.list();
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   role = "MEMBER";
   assert.equal((await post("/api/runners/codes")).statusCode, 403);
   assert.equal((await app.inject({ method: "PATCH", url: `/api/runners/${runner?.id}`, payload: { membersCanRun: true } })).statusCode, 403);
@@ -260,7 +261,7 @@ test("when the network fails after sending and before the answer, Qualnexa has i
   await until(() => messages.some((text) => text.includes("does not have all the files")), "the message");
 
   assert.deepEqual(answers, [true, false], "the second one changes nothing");
-  const job = await getExecutionJob(id);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, id);
   assert.deepEqual([job?.status, job?.finishedAt], [outcome, finishedAt]);
   assert.deepEqual(workOf(), [id], "without the answer its files are not deleted");
   assert.equal(executor.specifications.length, 1);
@@ -279,7 +280,7 @@ test("the network can fail after accepting a run: it runs once and tells it late
   };
   const id = await start(project);
   await until(() => executor.specifications.length > 0, "the process");
-  assert.equal((await getExecutionJob(id))?.status, "QUEUED", "Qualnexa only says what it knows");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, id))?.status, "QUEUED", "Qualnexa only says what it knows");
   assert.equal((await ended(id)).status, "NO_RESULTS");
   assert.equal((await logOf(id)).filter((line) => /^line \d+$/.test(line)).length, 50);
   assert.equal(executor.specifications.length, 1);
@@ -296,7 +297,7 @@ test("the same execution sent again is not run twice", async () => {
   assert.equal((await ended(id)).status, "NO_RESULTS");
   const next = await start(project);
   await ended(next);
-  assert.equal((await getExecutionJob(id))?.status, "NO_RESULTS");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, id))?.status, "NO_RESULTS");
   assert.equal(executor.specifications.length, 2, "one for each execution");
 
   // The engine died before saying that it had begun.
@@ -346,23 +347,23 @@ test("with the computer off a run waits, can be cancelled, and starts when it is
   // Turned off while it waits for work, not on its way to ask for it.
   await until(() => runners["waiting"].size > 0, "it to wait for work");
   await end();
-  await until(async () => !(await runners.list())[0]?.online, "it to be off");
+  await until(async () => !(await runners.list(INITIAL_WORKSPACE))[0]?.online, "it to be off");
 
   assert.ok((await prepare(project)).readiness.some((check) => check.id === "computer" && check.status === "WARNING"));
   const [first, second] = [await start(project), await start(project)];
   assert.equal((await post(`/api/executions/jobs/${first}/cancel`)).statusCode, 202);
-  assert.equal((await getExecutionJob(first))?.status, "CANCELLED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, first))?.status, "CANCELLED");
   now += LOST_MS * 10;
   await runners.finishLost();
-  assert.equal((await getExecutionJob(second))?.status, "QUEUED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, second))?.status, "QUEUED");
 });
 
 test("a restart of Qualnexa loses neither what waits nor what runs", async () => {
   const client = await connected();
-  const [runner] = await runners.list();
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   assert.ok(runner);
   await client.share([{ ...describe(), id: "one" }]);
-  const [project] = await listProjects();
+  const [project] = await listProjects(INITIAL_WORKSPACE);
   assert.ok(project);
   const [running, waiting] = [await start(project), await start(project)];
   assert.equal((await client.next()).task?.executionId, running);
@@ -378,7 +379,7 @@ test("a restart of Qualnexa loses neither what waits nor what runs", async () =>
 
   assert.deepEqual(await again.events(running, { from: 2, entries: [{ stream: "stdout", text: "after" }] }), { stop: false });
   await again.result(running, { status: "PASSED", exitCode: 0, durationMs: 5 }, []);
-  assert.equal((await getExecutionJob(running))?.status, "PASSED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, running))?.status, "PASSED");
   // It forgot what the computer offered, and asks first.
   assert.deepEqual((await again.next()).change, { type: "SEND_AGAIN" });
   await again.share([{ ...describe(), id: "one" }]);
@@ -388,7 +389,7 @@ test("a restart of Qualnexa loses neither what waits nor what runs", async () =>
 test("a repeated report adds no line and a repeated result changes nothing", async () => {
   const client = await connected();
   await client.share([describe()]);
-  const [project] = await listProjects();
+  const [project] = await listProjects(INITIAL_WORKSPACE);
   assert.ok(project);
   const id = await start(project);
   await client.next();
@@ -402,7 +403,7 @@ test("a repeated report adds no line and a repeated result changes nothing", asy
   writeFileSync(file, "evidence");
   await client.result(id, { status: "FAILED", exitCode: 1 }, [{ name: "../../log.txt", path: file }]);
   await client.result(id, { status: "PASSED", exitCode: 0 }, []);
-  const job = await getExecutionJob(id);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, id);
   assert.equal(job?.status, "FAILED");
   assert.deepEqual(job?.artifacts.map((artifact) => [artifact.relativePath.includes("/"), artifact.sizeBytes]), [[false, 8]]);
 });
@@ -410,7 +411,7 @@ test("a repeated report adds no line and a repeated result changes nothing", asy
 test("a computer that stops half way does not leave a run in progress", async () => {
   const client = await connected();
   await client.share([describe()]);
-  const [project] = await listProjects();
+  const [project] = await listProjects(INITIAL_WORKSPACE);
   assert.ok(project);
   const started = { started: { at: new Date(now).toISOString(), command: "x" }, from: 1, entries: [] };
 
@@ -420,63 +421,63 @@ test("a computer that stops half way does not leave a run in progress", async ()
   await client.next();
   await client.events(first, started);
   assert.equal((await client.next()).task?.executionId, second);
-  assert.equal((await getExecutionJob(first))?.status, "ERROR");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, first))?.status, "ERROR");
 
   // It never came back.
   await client.events(second, started);
   now += LOST_MS - 1;
   await runners.finishLost();
-  assert.equal((await getExecutionJob(second))?.status, "RUNNING");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, second))?.status, "RUNNING");
   now += 1;
   await runners.finishLost();
-  assert.match((await getExecutionJob(second))?.error ?? "", /No news from Laptop/);
+  assert.match((await getExecutionJob(INITIAL_WORKSPACE, second))?.error ?? "", /No news from Laptop/);
   assert.deepEqual(await client.events(second, { from: 1, entries: [] }), { stop: true });
 });
 
 test("members run on a computer only when an administrator allows it", async () => {
   const client = await connected();
   await client.share([describe()]);
-  const [project] = await listProjects();
-  const [runner] = await runners.list();
+  const [project] = await listProjects(INITIAL_WORKSPACE);
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   assert.ok(project && runner);
   const plan = await prepare(project);
 
   role = "MEMBER";
   assert.equal((await post("/api/executions/plan", { projectId: project.id, selection: { type: "ALL" } })).statusCode, 403);
   assert.equal((await post("/api/executions/jobs", { planId: plan.id })).statusCode, 403);
-  await runners.allowMembers(runner.id, true);
+  await runners.allowMembers(INITIAL_WORKSPACE, runner.id, true);
   assert.equal((await post("/api/executions/jobs", { planId: plan.id })).statusCode, 202);
 });
 
 test("one computer cannot touch the runs of another", async () => {
   const [mine, other] = [await connected("Mine"), await connected("Other")];
   await mine.share([describe()]);
-  const [project] = await listProjects();
+  const [project] = await listProjects(INITIAL_WORKSPACE);
   assert.ok(project);
   const id = await start(project);
   assert.deepEqual(await other.events(id, { started: { at: new Date(now).toISOString(), command: "x" }, from: 1, entries: [] }), { stop: true });
   await other.result(id, { status: "PASSED" }, []);
-  assert.equal((await getExecutionJob(id))?.status, "QUEUED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, id))?.status, "QUEUED");
 });
 
 test("a disconnected computer is refused, and connecting it again keeps its projects", async () => {
   const client = await connected();
   await client.share([describe()]);
-  const [project] = await listProjects();
-  const [runner] = await runners.list();
+  const [project] = await listProjects(INITIAL_WORKSPACE);
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   assert.ok(project && runner);
   const id = await start(project);
 
   assert.equal((await app.inject({ method: "DELETE", url: `/api/runners/${runner.id}` })).statusCode, 200);
-  assert.equal((await getExecutionJob(id))?.status, "CANCELLED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, id))?.status, "CANCELLED");
   await assert.rejects(client.next(), (error) => error instanceof RefusedError && error.status === 401);
-  assert.equal((await listProjects())[0]?.available, false);
+  assert.equal((await listProjects(INITIAL_WORKSPACE))[0]?.available, false);
   assert.equal((await post("/api/executions/plan", { projectId: project.id, selection: { type: "ALL" } })).json<ExecutionPlan>().status, "BLOCKED");
 
-  const { code } = runners.createCode("admin@team.test");
+  const { code } = runners.createCode(INITIAL_WORKSPACE, "admin@team.test");
   const { token } = await new RunnerClient(server).connect({ code, name: "Laptop", platform: "darwin", earlierToken: (client as unknown as { token: string }).token });
   await new RunnerClient(server, token).share([describe()]);
-  const projects = await listProjects();
+  const projects = await listProjects(INITIAL_WORKSPACE);
   assert.deepEqual([projects.length, projects[0]?.id, projects[0]?.available], [1, project.id, undefined]);
 });
 
@@ -534,9 +535,9 @@ test("an authorized folder offers its projects, and one is added and removed fro
 });
 
 test("after a restart the server asks for the offer again, and an older runner is not asked anything", async () => {
-  const { token } = await new RunnerClient(server).connect({ code: runners.createCode("admin@team.test").code, name: "Laptop", platform: "darwin" });
+  const { token } = await new RunnerClient(server).connect({ code: runners.createCode(INITIAL_WORKSPACE, "admin@team.test").code, name: "Laptop", platform: "darwin" });
   await new RunnerClient(server, token).share([], [{ id: "a", name: "orders", path: "all/orders", frameworks: ["Playwright"] }]);
-  const [runner] = await runners.list();
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   assert.equal(runner?.found.length, 1);
 
   const again = new RunnerService(() => now);
@@ -555,14 +556,14 @@ test("a folder is chosen in a window of the computer, and its project is added",
     if (path instanceof Error) throw path;
     return path;
   });
-  const [runner] = await until(async () => { const list = await runners.list(); return list[0]?.choosesFolders && list; }, "it to say what it understands");
+  const [runner] = await until(async () => { const list = await runners.list(INITIAL_WORKSPACE); return list[0]?.choosesFolders && list; }, "it to say what it understands");
   const url = `/api/runners/${runner?.id}/folder`;
   const choose = async (path: string | undefined | Error) => {
     paths.push(path);
     const asked = await post(url);
     assert.equal(asked.statusCode, 202, asked.body);
     return until(async () => {
-      const [item] = await runners.list();
+      const [item] = await runners.list(INITIAL_WORKSPACE);
       const choice = item?.choosing;
       return choice?.id === asked.json<{ id: string }>().id && choice.status !== "OPEN" && (choice.status !== "ADDED" || choice.projectId !== undefined) && { ...choice, found: item?.found };
     }, "the answer");
@@ -573,7 +574,7 @@ test("a folder is chosen in a window of the computer, and its project is added",
   role = "ADMIN";
 
   const added = await choose(folder("orders"));
-  assert.equal((await listProjects()).find((item) => item.id === added.projectId)?.name, "orders");
+  assert.equal((await listProjects(INITIAL_WORKSPACE)).find((item) => item.id === added.projectId)?.name, "orders");
   assert.equal(startedIn[0], base, "it opens where the last project was");
   assert.equal((await choose(join(base, "orders"))).projectId, added.projectId, "a folder already shared opens its project");
 
@@ -587,20 +588,20 @@ test("a folder is chosen in a window of the computer, and its project is added",
   mkdirSync(join(base, "all"));
   folder("all/claims");
   assert.equal((await choose(join(base, "all"))).status, "SEVERAL");
-  await until(async () => (await runners.list())[0]?.found.some((item) => item.path === "all/claims"), "the projects to choose from");
+  await until(async () => (await runners.list(INITIAL_WORKSPACE))[0]?.found.some((item) => item.path === "all/claims"), "the projects to choose from");
 });
 
 test("a window is not asked of a computer that cannot open it", async () => {
   await connected();
-  const [runner] = await runners.list();
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   const response = await post(`/api/runners/${runner?.id}/folder`);
   assert.equal(response.statusCode, 409);
-  assert.equal((await post("/api/runners/unknown/folder")).statusCode, 409);
+  assert.equal((await post("/api/runners/unknown/folder")).statusCode, 404);
 });
 
 test("a computer says what it has installed and shows a test when asked, with no path of it", async () => {
   const { project } = await working();
-  const [runner] = await runners.list();
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
   // The computer shares its projects a moment before it asks for work.
   let tools = await app.inject(`/api/runners/${runner?.id}/tools`);
   await until(async () => (tools.statusCode === 200 ? tools : tools = await app.inject(`/api/runners/${runner?.id}/tools`)).statusCode === 200, "what it has installed");

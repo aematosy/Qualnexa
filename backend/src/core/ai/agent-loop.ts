@@ -11,10 +11,13 @@ import {
   type AiUsage,
 } from "./model.js";
 
+import type { WorkspaceId } from "../workspaces/workspace.js";
+
 export interface AgentTool<Input> {
   definition: AiToolDefinition;
   input: z.ZodType<Input>;
-  run: (input: Input) => Promise<unknown>;
+  /** Only reads what is of that space, whatever the model asks for. */
+  run: (input: Input, workspace: WorkspaceId) => Promise<unknown>;
 }
 
 export interface AgentStep {
@@ -46,7 +49,7 @@ function serialize(value: unknown): string {
  * Runs read-only tools by name with validated input. Errors are results for
  * the model, never exceptions.
  */
-export function toolRunner(tools: AgentTool<any>[]): (name: string, input: unknown) => Promise<{ content: string; isError: boolean; step: AgentStep }> {
+export function toolRunner(tools: AgentTool<any>[], workspace: WorkspaceId): (name: string, input: unknown) => Promise<{ content: string; isError: boolean; step: AgentStep }> {
   const byName = new Map(tools.map((tool) => [tool.definition.name, tool]));
 
   return async (name, raw) => {
@@ -63,7 +66,7 @@ export function toolRunner(tools: AgentTool<any>[]): (name: string, input: unkno
     }
 
     try {
-      const content = serialize(await tool.run(parsed.data));
+      const content = serialize(await tool.run(parsed.data, workspace));
       return { content, isError: false, step: { tool: name, input: parsed.data, ok: true, summary: content.slice(0, 160), durationMs: Date.now() - started } };
     } catch (error) {
       return failed(error instanceof Error ? error.message : "Tool failed.", parsed.data);
@@ -82,6 +85,7 @@ export async function runAgent(
     system: string;
     messages: AiMessage[];
     tools: AgentTool<any>[];
+    workspace: WorkspaceId;
     maxIterations?: number;
     onStep?: (step: AgentStep) => unknown;
     /** The answer as it is written. Starts again when the model goes on to use more tools. */
@@ -96,7 +100,7 @@ export async function runAgent(
   const messages = [...options.messages];
   const steps: AgentStep[] = [];
   const usage: AiUsage = options.usage ?? { inputTokens: 0, outputTokens: 0 };
-  const runTool = toolRunner(options.tools);
+  const runTool = toolRunner(options.tools, options.workspace);
   const limit = options.maxIterations ?? MAX_AGENT_ITERATIONS;
   const { onDraft, signal } = options;
   let draft = "";

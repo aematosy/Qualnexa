@@ -37,6 +37,7 @@ import {
 import {
   useTempDatabase,
 } from "../../test-support/temp-database.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
@@ -98,8 +99,8 @@ test("a finished execution reads the same after a restart", async () => {
   restart();
 
   // Derived fields are filled in on save.
-  assert.deepEqual(await getExecutionJob("e1"), { ...finished, lifecycleStatus: "COMPLETED", testResultStatus: "FAILED" });
-  assert.equal(await getExecutionJob("missing"), undefined);
+  assert.deepEqual(await getExecutionJob(INITIAL_WORKSPACE, "e1"), { ...finished, lifecycleStatus: "COMPLETED", testResultStatus: "FAILED" });
+  assert.equal(await getExecutionJob(INITIAL_WORKSPACE, "missing"), undefined);
 });
 
 test("every state change writes pending log entries", async () => {
@@ -141,7 +142,7 @@ test("startup recovery marks only active executions as ERROR and closes their lo
   assert.equal(recovered, 2);
 
   for (const status of ["QUEUED", "RUNNING"] as const) {
-    const recoveredJob = await getExecutionJob(status);
+    const recoveredJob = await getExecutionJob(INITIAL_WORKSPACE, status);
 
     assert.equal(recoveredJob?.status, "ERROR");
     assert.equal(recoveredJob?.error, INTERRUPTED_EXECUTION_MESSAGE);
@@ -158,8 +159,8 @@ test("startup recovery marks only active executions as ERROR and closes their lo
   }
 
   for (const status of ["PASSED", "FAILED", "ERROR", "CANCELLED", "TIMEOUT"] as const) {
-    assert.equal((await getExecutionJob(status))?.status, status);
-    assert.equal((await getExecutionJob(status))?.error, undefined);
+    assert.equal((await getExecutionJob(INITIAL_WORKSPACE, status))?.status, status);
+    assert.equal((await getExecutionJob(INITIAL_WORKSPACE, status))?.error, undefined);
     assert.equal((await readLogEntries(status, 0, 10)).entries.length, 1);
   }
 
@@ -176,18 +177,18 @@ test("history is newest first, filterable by project and statuses, without logs"
   await saveExecutionJob(job("d", "RUNNING", { projectId: "p1" }), t0 + 3000);
   appendLogEntries("d", [{ stream: "stdout", text: "secret log line" }]);
 
-  assert.deepEqual((await listExecutions({}, 50)).items.map((item) => item.id), ["d", "c", "b", "a"]);
-  assert.deepEqual((await listExecutions({ projectId: "p1" }, 50)).items.map((item) => item.id), ["d", "c", "a"]);
-  assert.deepEqual((await listExecutions({ statuses: ["FAILED", "ERROR"] }, 50)).items.map((item) => item.id), ["c", "b"]);
-  assert.deepEqual((await listExecutions({ projectId: "p1", statuses: ["RUNNING"] }, 50)).items.map((item) => item.id), ["d"]);
+  assert.deepEqual((await listExecutions(INITIAL_WORKSPACE, {}, 50)).items.map((item) => item.id), ["d", "c", "b", "a"]);
+  assert.deepEqual((await listExecutions(INITIAL_WORKSPACE, { projectId: "p1" }, 50)).items.map((item) => item.id), ["d", "c", "a"]);
+  assert.deepEqual((await listExecutions(INITIAL_WORKSPACE, { statuses: ["FAILED", "ERROR"] }, 50)).items.map((item) => item.id), ["c", "b"]);
+  assert.deepEqual((await listExecutions(INITIAL_WORKSPACE, { projectId: "p1", statuses: ["RUNNING"] }, 50)).items.map((item) => item.id), ["d"]);
 
-  const [running, errored] = (await listExecutions({ projectId: "p1" }, 2)).items;
+  const [running, errored] = (await listExecutions(INITIAL_WORKSPACE, { projectId: "p1" }, 2)).items;
   assert.equal(running?.status, "RUNNING");
   assert.equal(running?.createdAt, new Date(t0 + 3000).toISOString());
   assert.equal(errored?.artifactCount, 1);
-  assert.ok(!JSON.stringify(await listExecutions({}, 50)).includes("secret log line"), "no logs in summaries");
+  assert.ok(!JSON.stringify(await listExecutions(INITIAL_WORKSPACE, {}, 50)).includes("secret log line"), "no logs in summaries");
 
-  const failed = (await listExecutions({ statuses: ["FAILED"] }, 50)).items[0];
+  const failed = (await listExecutions(INITIAL_WORKSPACE, { statuses: ["FAILED"] }, 50)).items[0];
   assert.deepEqual([failed?.selection, failed?.plannedTestCount], [{ type: "ALL" }, 3]);
 });
 
@@ -198,8 +199,8 @@ test("summaries carry the counts of the results, not every test", async () => {
     result: { ...counts, tests: [{ id: "t", name: "t", suite: "s", status: "FAILED", tags: [] }], failures: [] },
   } as Partial<ExecutionJob>));
 
-  assert.deepEqual((await listExecutions({}, 10)).items[0]?.result, counts);
-  assert.equal((await getExecutionJob("a"))?.result?.tests.length, 1, "the execution keeps them");
+  assert.deepEqual((await listExecutions(INITIAL_WORKSPACE, {}, 10)).items[0]?.result, counts);
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, "a"))?.result?.tests.length, 1, "the execution keeps them");
 });
 
 test("cursor pages return every execution once, even with ties and new executions", async () => {
@@ -212,20 +213,20 @@ test("cursor pages return every execution once, even with ties and new execution
   }
 
   const seen: string[] = [];
-  let page = await listExecutions({}, 3);
+  let page = await listExecutions(INITIAL_WORKSPACE, {}, 3);
   seen.push(...page.items.map((item) => item.id));
 
   // A new execution between pages must not shift or repeat anything.
   await saveExecutionJob(job("newer", "QUEUED"), t0 + 60_000);
 
   while (page.nextCursor) {
-    page = await listExecutions({}, 3, page.nextCursor);
+    page = await listExecutions(INITIAL_WORKSPACE, {}, 3, page.nextCursor);
     seen.push(...page.items.map((item) => item.id));
   }
 
   assert.deepEqual(seen, ["e6", "e5", "e4", "e3", "e2", "e1", "e0"]);
-  assert.equal((await listExecutions({}, 100)).nextCursor, undefined);
-  await assert.rejects(() => listExecutions({}, 3, "not-a-cursor"), InvalidCursorError);
+  assert.equal((await listExecutions(INITIAL_WORKSPACE, {}, 100)).nextCursor, undefined);
+  await assert.rejects(() => listExecutions(INITIAL_WORKSPACE, {}, 3, "not-a-cursor"), InvalidCursorError);
 });
 
 test("analytics reads: executions since a date, latest per project and active ones", async () => {
@@ -238,16 +239,16 @@ test("analytics reads: executions since a date, latest per project and active on
   await saveExecutionJob(job("b-run", "RUNNING", { projectId: "b" }), day(5));
 
   assert.deepEqual(
-    (await listExecutionsCreatedSince("2026-12-03T00:00:00.000Z")).map((item) => [item.job.id, item.createdAt]),
+    (await listExecutionsCreatedSince(INITIAL_WORKSPACE, "2026-12-03T00:00:00.000Z")).map((item) => [item.job.id, item.createdAt]),
     [["b-run", "2026-12-05T12:00:00.000Z"], ["a-new", "2026-12-04T12:00:00.000Z"]],
   );
 
   assert.deepEqual(
-    (await listLatestExecutionPerProject()).map((item) => item.job.id).sort(),
+    (await listLatestExecutionPerProject(INITIAL_WORKSPACE)).map((item) => item.job.id).sort(),
     ["a-new", "b-run"],
   );
 
-  assert.deepEqual(listActiveExecutionJobs().map((item) => item.id), ["b-run"]);
+  assert.deepEqual((await listActiveExecutionJobs(INITIAL_WORKSPACE)).map((item) => item.id), ["b-run"]);
 });
 
 test("a finished execution never goes back to an earlier state", async () => {
@@ -257,5 +258,5 @@ test("a finished execution never goes back to an earlier state", async () => {
   restart();
   await saveExecutionJob(job("late", "RUNNING"));
   restart();
-  assert.equal((await getExecutionJob("late"))?.status, "PASSED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, "late"))?.status, "PASSED");
 });

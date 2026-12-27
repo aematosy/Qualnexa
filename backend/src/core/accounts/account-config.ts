@@ -3,7 +3,7 @@ import {
 } from "../../config/hosted.js";
 
 import {
-  effectiveEnv,
+  installationEnv,
 } from "../settings/settings-store.js";
 
 export interface OAuthClientConfig {
@@ -37,7 +37,7 @@ function trimUrl(value: string): string {
 
 /** Reads the account configuration (UI settings + environment) at the time of the call. */
 export async function readAccountConfig(given?: NodeJS.ProcessEnv): Promise<AccountConfig> {
-  const env = given ?? await effectiveEnv();
+  const env = given ?? await installationEnv();
   const frontendUrl = trimUrl(env.FRONTEND_URL?.trim() || "http://127.0.0.1:5173");
   const publicUrl = trimUrl(env.QUALNEXA_PUBLIC_URL?.trim() || frontendUrl);
   const days = Number(env.QUALNEXA_SESSION_DAYS);

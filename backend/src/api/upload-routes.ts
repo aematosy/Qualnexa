@@ -1,4 +1,8 @@
 import {
+  workspaceOf,
+} from "./auth-guard.js";
+
+import {
   DatabaseUnavailableError,
 } from "../infrastructure/persistence/database.js";
 
@@ -146,6 +150,7 @@ export async function uploadRoutes(
 
         // Re-registering a location keeps its id: return what was stored.
         return await saveProject(
+          workspaceOf(request),
           manifest,
         );
       } catch (error) {

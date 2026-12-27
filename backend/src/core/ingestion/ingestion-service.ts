@@ -1,3 +1,7 @@
+import type {
+  WorkspaceId,
+} from "../workspaces/workspace.js";
+
 import {
   isUniqueViolation,
 } from "../../infrastructure/persistence/database.js";
@@ -36,7 +40,7 @@ import {
   findExecutionByExternalId,
   getLiveExecutionJob,
   isActiveStatus,
-  listActiveExecutionJobs,
+  listActiveExecutionJobsOfAnySpace,
   saveExecutionJob,
 } from "../execution/execution-store.js";
 
@@ -63,7 +67,8 @@ import {
 } from "../execution/result-linking.js";
 
 import {
-  getProject,
+  getProjectOfAnySpace,
+  workspaceOfProject,
 } from "../project/project-store.js";
 
 import type {
@@ -182,7 +187,7 @@ export interface IngestOutcome {
 
 /** Triage hook (AI Insights); optional so ingestion works without it. */
 export interface TriageStarter {
-  startExecutionTriage(executionId: string): Promise<{ id: string; status: string }>;
+  startExecutionTriage(workspace: WorkspaceId, executionId: string): Promise<{ id: string; status: string }>;
 }
 
 const PROVIDER_LABEL: Record<CiProvider, string> = {
@@ -312,7 +317,7 @@ export class IngestionService {
    */
   async complete(projectId: string, executionId: string, metadata: IngestMetadata): Promise<IngestOutcome> {
     const run = metadata.ciProvider === "github" ? gitHubRunOf(metadata) : undefined;
-    const waiting = run === undefined ? undefined : listActiveExecutionJobs()
+    const waiting = run === undefined ? undefined : listActiveExecutionJobsOfAnySpace()
       .find((job) => job.projectId === projectId && job.github?.runId === run && !this.completing.has(job.id));
     if (!waiting) return this.store(projectId, executionId, metadata);
 
@@ -327,7 +332,7 @@ export class IngestionService {
   }
 
   private async store(projectId: string, executionId: string, metadata: IngestMetadata): Promise<IngestOutcome> {
-    const project = await getProject(projectId);
+    const project = await getProjectOfAnySpace(projectId);
 
     if (!project) {
       throw new IngestionError("The token's project no longer exists.");
@@ -477,7 +482,7 @@ export class IngestionService {
         analysis = { status: "UNAVAILABLE", message: "AI analysis is not available." };
       } else {
         try {
-          const started = await this.triage.startExecutionTriage(executionId);
+          const started = await this.triage.startExecutionTriage(await workspaceOfProject(project.id), executionId);
           analysis = { id: started.id, status: started.status };
         } catch (cause) {
           analysis = { status: "NOT_STARTED", message: cause instanceof Error ? cause.message : "AI analysis could not start." };

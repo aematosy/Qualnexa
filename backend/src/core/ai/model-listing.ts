@@ -62,6 +62,7 @@ export async function listProviderModels(
 
   switch (entry.models) {
     case "anthropic-list": {
+      if (!config.apiKey && config.ownKeys) throw new ModelListingError("Save your Anthropic API key first.");
       const client = options.anthropic?.() ?? new Anthropic(config.apiKey ? { apiKey: config.apiKey } : {});
       models = [];
       try {

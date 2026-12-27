@@ -7,19 +7,20 @@ import { closeExecution } from "../execution/close-execution.js";
 import { emitExecutionFinished } from "../execution/execution-events.js";
 import { appendLogEntries } from "../execution/execution-log-store.js";
 import { ExecutionPlanner } from "../execution/execution-planner.js";
-import { getExecutionJob, getLiveExecutionJob, isActiveStatus, listActiveExecutionJobs, saveExecutionJob } from "../execution/execution-store.js";
+import { getExecutionJobOfAnySpace, getLiveExecutionJob, isActiveStatus, listActiveExecutionJobsOfAnySpace, saveExecutionJob } from "../execution/execution-store.js";
 import type { ExecutionArtifact, ExecutionJob, ExecutionPlan, ExecutionRequest } from "../execution/model.js";
 import { withoutLongLogs } from "../ingestion/ingestion-service.js";
 import type { RemoteExecutor } from "../execution/remote-executor.js";
 import type { ProjectManifest } from "../project/model.js";
-import { getProject, listProjects, saveProject } from "../project/project-store.js";
+import { getProject, getProjectOfAnySpace, listProjects, saveProject } from "../project/project-store.js";
 import { storeExecutionFiles } from "../storage/storage-keeper.js";
 import type { TestSource } from "../../adapters/source/test-source-reader.js";
 import type { ComputerTools } from "../../environment/computer-tools.js";
+import type { WorkspaceId } from "../workspaces/workspace.js";
 import { Pairings, type PairingRequest } from "./pairing.js";
 import { DEVICE_PROTOCOL, RUNNER_PROTOCOL } from "./protocol.js";
 import type { ConnectAnswer, EngineStatus, Heartbeat, PairingState, EventsAnswer, FolderAnswer, FoundSummary, NextAnswer, Question, QuestionAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
-import { allowMembers, findRunnerByToken, getRunner, listRunners, registerDevice, registerRunner, revokeRunner, saveLastSeen, updateDevice, type Runner } from "./runner-store.js";
+import { allowMembers, connectedDevice, findRunnerByToken, getRunner, getRunnerOfAnySpace, listRunners, registerDevice, registerRunner, revokeRunner, saveLastSeen, updateDevice, type Runner } from "./runner-store.js";
 
 export const CODE_TTL_MS = 10 * 60_000;
 /** A computer asks at least this often, with or without work. */
@@ -41,7 +42,7 @@ const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /** `ERROR`: it is there, but its Agent is of a version that is not understood. */
 export type DeviceStatus = "ONLINE" | "OFFLINE" | "REVOKED" | "ERROR";
 
-export interface RunnerInfo extends Omit<Runner, "deviceId"> {
+export interface RunnerInfo extends Omit<Runner, "deviceId" | "workspace"> {
   online: boolean;
   status: DeviceStatus;
   /** Of its engine, while its Agent is there. */
@@ -78,8 +79,8 @@ function runnerIdOf(project: ProjectManifest): string | undefined {
  */
 export class RunnerService implements RemoteExecutor {
   private readonly planner = new ExecutionPlanner();
-  /** Hash of a connection code → who asked for it. Short-lived: only in memory. */
-  private readonly codes = new Map<string, { createdBy: string; expiresAt: number }>();
+  /** Hash of a connection code → who asked for it, and for which space. Short-lived: only in memory. */
+  private readonly codes = new Map<string, { workspace: WorkspaceId; createdBy: string; expiresAt: number }>();
   /** Hash of a token → its computer. */
   private readonly known = new Map<string, Runner>();
   private readonly contact = new Map<string, number>();
@@ -113,12 +114,12 @@ export class RunnerService implements RemoteExecutor {
 
   // --- Connecting ---------------------------------------------------------------
 
-  createCode(createdBy: string): { code: string; expiresAt: string } {
+  createCode(workspace: WorkspaceId, createdBy: string): { code: string; expiresAt: string } {
     for (const [key, value] of this.codes) if (value.expiresAt <= this.now()) this.codes.delete(key);
 
     const letters = Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
     const expiresAt = this.now() + CODE_TTL_MS;
-    this.codes.set(hash(letters), { createdBy, expiresAt });
+    this.codes.set(hash(letters), { workspace, createdBy, expiresAt });
     return { code: `${letters.slice(0, 4)}-${letters.slice(4)}`, expiresAt: new Date(expiresAt).toISOString() };
   }
 
@@ -129,7 +130,9 @@ export class RunnerService implements RemoteExecutor {
     this.codes.delete(key);
     if (!code || code.expiresAt <= this.now()) return undefined;
 
-    const { runner, token } = await registerRunner({ ...input, createdBy: code.createdBy });
+    const earlier = input.earlierToken ? await findRunnerByToken(input.earlierToken) : undefined;
+    if (earlier && earlier.workspace !== code.workspace) await this.disconnect(earlier.workspace, earlier.id);
+    const { runner, token } = await registerRunner(code.workspace, { ...input, createdBy: code.createdBy });
     this.forget(runner.id);
     return { token, name: runner.name };
   }
@@ -151,9 +154,12 @@ export class RunnerService implements RemoteExecutor {
   }
 
   /** Someone allowed the request of an Agent: from now on its token opens the door. */
-  async allowPairing(id: string, allowedBy: string): Promise<Runner | PairingState | undefined> {
+  async allowPairing(workspace: WorkspaceId, id: string, allowedBy: string): Promise<Runner | PairingState | undefined> {
     return this.pairings.allow(id, async (request: PairingRequest) => {
-      const runner = await registerDevice(request, allowedBy);
+      // A computer is in one space: the one it leaves keeps its history.
+      const earlier = await connectedDevice(request.deviceId);
+      if (earlier && earlier.workspace !== workspace) await this.disconnect(earlier.workspace, earlier.id);
+      const runner = await registerDevice(workspace, request, allowedBy);
       // The token it had before stops working at once.
       this.forget(runner.id);
       this.devices.delete(runner.id);
@@ -197,7 +203,7 @@ export class RunnerService implements RemoteExecutor {
     }
   }
 
-  private statusOf(runner: Runner): DeviceStatus {
+  private statusOf(runner: Pick<Runner, "id" | "revokedAt">): DeviceStatus {
     if (runner.revokedAt) return "REVOKED";
     if (!this.isOnline(runner.id)) return "OFFLINE";
     return (this.devices.get(runner.id)?.protocol ?? DEVICE_PROTOCOL) === DEVICE_PROTOCOL ? "ONLINE" : "ERROR";
@@ -220,10 +226,15 @@ export class RunnerService implements RemoteExecutor {
 
   // --- Managing them ------------------------------------------------------------
 
+  /** Whether a computer is connected to that space. */
+  async isOf(workspace: WorkspaceId, id: string): Promise<boolean> {
+    return await getRunner(workspace, id) !== undefined;
+  }
+
   /** `withRevoked`: also the Agents that were disconnected. */
-  async list(withRevoked = false): Promise<RunnerInfo[]> {
-    const projects = await listProjects();
-    return (await listRunners(withRevoked)).map(({ deviceId: _own, ...runner }) => ({
+  async list(workspace: WorkspaceId, withRevoked = false): Promise<RunnerInfo[]> {
+    const projects = await listProjects(workspace);
+    return (await listRunners(workspace, withRevoked)).map(({ deviceId: _own, workspace: _space, ...runner }) => ({
       ...runner,
       online: this.isOnline(runner.id),
       status: this.statusOf(runner),
@@ -238,13 +249,13 @@ export class RunnerService implements RemoteExecutor {
     }));
   }
 
-  private seenAt(runner: Runner): string | undefined {
+  private seenAt(runner: Pick<Runner, "id" | "lastSeenAt">): string | undefined {
     const seen = this.lastSeen.get(runner.id);
     return seen ? new Date(seen.at).toISOString() : runner.lastSeenAt;
   }
 
-  async allowMembers(id: string, allowed: boolean): Promise<Runner | undefined> {
-    return allowMembers(id, allowed);
+  async allowMembers(workspace: WorkspaceId, id: string, allowed: boolean): Promise<Runner | undefined> {
+    return allowMembers(workspace, id, allowed);
   }
 
   /** Asks the computer to share one of the projects it offered. False when it cannot be asked now. */
@@ -254,8 +265,8 @@ export class RunnerService implements RemoteExecutor {
     return true;
   }
 
-  async stopSharing(id: string, projectId: string): Promise<boolean> {
-    const project = await getProject(projectId);
+  async stopSharing(workspace: WorkspaceId, id: string, projectId: string): Promise<boolean> {
+    const project = await getProject(workspace, projectId);
     if (!project || runnerIdOf(project) !== id || !this.isOnline(id)) return false;
     this.askFor(id, { type: "STOP_SHARING", id: project.source.location.slice(locationPrefix(id).length) });
     return true;
@@ -349,8 +360,8 @@ export class RunnerService implements RemoteExecutor {
   }
 
   /** Its token stops working, and what it had pending ends. Its projects keep their history. */
-  async disconnect(id: string): Promise<boolean> {
-    if (!await revokeRunner(id)) return false;
+  async disconnect(workspace: WorkspaceId, id: string): Promise<boolean> {
+    if (!await getRunner(workspace, id) || !await revokeRunner(id)) return false;
     this.forget(id);
     this.contact.delete(id);
     this.devices.delete(id);
@@ -362,8 +373,8 @@ export class RunnerService implements RemoteExecutor {
     this.protocols.delete(id);
 
     for (const job of this.activeOf(id)) await this.close(job, "CANCELLED", "The computer was disconnected.");
-    for (const project of await listProjects()) {
-      if (runnerIdOf(project) === id) await saveProject({ ...project, available: false });
+    for (const project of await listProjects(workspace)) {
+      if (runnerIdOf(project) === id) await saveProject(workspace, { ...project, available: false });
     }
     return true;
   }
@@ -372,17 +383,17 @@ export class RunnerService implements RemoteExecutor {
   async syncProjects(runner: Runner, shared: SharedProject[], found: FoundSummary[] = []): Promise<void> {
     this.found.set(runner.id, found);
     const locations = new Set<string>();
-    const stored = (await listProjects()).filter((project) => runnerIdOf(project) === runner.id);
+    const stored = (await listProjects(runner.workspace)).filter((project) => runnerIdOf(project) === runner.id);
 
     for (const project of shared) {
       const location = `${locationPrefix(runner.id)}${project.id}`;
       locations.add(location);
       // The id of the computer is only part of the location: here each project gets its own.
-      await saveProject({ ...project, id: randomUUID(), source: { type: "RUNNER", location, provider: runner.name } });
+      await saveProject(runner.workspace, { ...project, id: randomUUID(), source: { type: "RUNNER", location, provider: runner.name } });
     }
 
     for (const project of stored) {
-      if (!locations.has(project.source.location) && project.available !== false) await saveProject({ ...project, available: false });
+      if (!locations.has(project.source.location) && project.available !== false) await saveProject(runner.workspace, { ...project, available: false });
     }
   }
 
@@ -391,13 +402,13 @@ export class RunnerService implements RemoteExecutor {
   async mayRun(project: ProjectManifest, role: Role | undefined): Promise<boolean> {
     if (role === "ADMIN") return true;
     const id = runnerIdOf(project);
-    return role !== undefined && id !== undefined && (await getRunner(id))?.membersCanRun === true;
+    return role !== undefined && id !== undefined && (await getRunnerOfAnySpace(id))?.membersCanRun === true;
   }
 
   async plan(project: ProjectManifest, request: ExecutionRequest): Promise<ExecutionPlan> {
     const plan = this.planner.createPlan(project, request);
     const id = runnerIdOf(project);
-    const runner = id ? await getRunner(id) : undefined;
+    const runner = id ? await getRunnerOfAnySpace(id) : undefined;
 
     if (!runner) {
       plan.readiness.push({ id: "computer", label: "Computer", status: "BLOCKED", message: "Its computer is no longer connected." });
@@ -427,7 +438,7 @@ export class RunnerService implements RemoteExecutor {
     const earlier = this.startedPlans.get(plan.id);
     if (earlier) {
       const { id } = await earlier;
-      return { job: await getExecutionJob(id) ?? await earlier, created: false };
+      return { job: await getExecutionJobOfAnySpace(id) ?? await earlier, created: false };
     }
 
     const creating = this.createJob(project, plan);
@@ -444,7 +455,7 @@ export class RunnerService implements RemoteExecutor {
 
   private async createJob(project: ProjectManifest, plan: ExecutionPlan): Promise<ExecutionJob> {
     const id = runnerIdOf(project);
-    const runner = id ? await getRunner(id) : undefined;
+    const runner = id ? await getRunnerOfAnySpace(id) : undefined;
     if (!runner) throw new Error("The computer of this project is no longer connected.");
 
     const job: ExecutionJob = {
@@ -480,7 +491,7 @@ export class RunnerService implements RemoteExecutor {
   }
 
   private activeOf(runnerId: string): ExecutionJob[] {
-    return listActiveExecutionJobs().filter((job) => job.runner?.id === runnerId);
+    return listActiveExecutionJobsOfAnySpace().filter((job) => job.runner?.id === runnerId);
   }
 
   private log(executionId: string, text: string): void {
@@ -501,7 +512,7 @@ export class RunnerService implements RemoteExecutor {
   /** Gives up the runs of computers that went silent. What is still waiting keeps waiting. */
   async finishLost(): Promise<void> {
     await this.saveLastSeen();
-    for (const job of listActiveExecutionJobs()) {
+    for (const job of listActiveExecutionJobsOfAnySpace()) {
       if (!job.runner || job.status !== "RUNNING" || this.waiting.has(job.runner.id)) continue;
       const last = this.contact.get(job.runner.id) ?? this.startedAt;
       if (this.now() - last >= LOST_MS) await this.close(job, "ERROR", `No news from ${job.runner.name} for ${LOST_MS / 60_000} minutes.`);
@@ -562,7 +573,7 @@ export class RunnerService implements RemoteExecutor {
   private async firstTask(runner: Runner): Promise<RunnerTask | undefined> {
     for (const job of this.activeOf(runner.id)) {
       if (job.status !== "QUEUED") continue;
-      const project = await getProject(job.projectId);
+      const project = await getProjectOfAnySpace(job.projectId);
       const prefix = locationPrefix(runner.id);
       if (project?.source.location.startsWith(prefix) && project.available !== false) {
         return { executionId: job.id, projectId: project.source.location.slice(prefix.length), selection: job.selection ?? { type: "ALL" }, environment: job.environment, toolVersions: job.toolVersions };

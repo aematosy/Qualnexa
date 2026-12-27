@@ -45,6 +45,10 @@ import {
   testHistory,
 } from "./quality-data.js";
 
+import type {
+  WorkspaceId,
+} from "../../workspaces/workspace.js";
+
 import {
   prepareText,
 } from "../redact.js";
@@ -69,7 +73,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({}),
     },
     input: z.object({}),
-    run: async () => (await listProjects()).map((project) => ({
+    run: async (_input: unknown, workspace: WorkspaceId) => (await listProjects(workspace)).map((project) => ({
       id: project.id,
       name: project.name,
       frameworks: project.frameworks.map((framework) => framework.displayName),
@@ -85,13 +89,13 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({ days: { type: "integer", description: "7, 14 or 30" } }),
     },
     input: z.object({ days: z.number().int().positive().max(30).default(14) }),
-    run: async ({ days }: { days: number }) => {
+    run: async ({ days }: { days: number }, workspace: WorkspaceId) => {
       const options = periodOptions(days);
       const dashboard = buildDashboard({
-        executions: await listExecutionsCreatedSince(new Date(periodBounds(options).previousStart).toISOString()),
-        latestPerProject: await listLatestExecutionPerProject(),
-        active: listActiveExecutionJobs(),
-        projects: await listProjects(),
+        executions: await listExecutionsCreatedSince(workspace, new Date(periodBounds(options).previousStart).toISOString()),
+        latestPerProject: await listLatestExecutionPerProject(workspace),
+        active: await listActiveExecutionJobs(workspace),
+        projects: await listProjects(workspace),
       }, options);
 
       return {
@@ -117,8 +121,8 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       }),
     },
     input: z.object({ projectId: z.string().optional(), statuses: z.array(z.enum(STATUSES)).optional(), limit: z.number().int().min(1).max(30).default(10) }),
-    run: async ({ projectId, statuses, limit }: { projectId?: string; statuses?: ExecutionJobStatus[]; limit: number }) =>
-      (await listExecutions({ projectId, statuses }, limit)).items.map((execution) => ({
+    run: async ({ projectId, statuses, limit }: { projectId?: string; statuses?: ExecutionJobStatus[]; limit: number }, workspace: WorkspaceId) =>
+      (await listExecutions(workspace, { projectId, statuses }, limit)).items.map((execution) => ({
         id: execution.id,
         project: execution.projectName,
         projectId: execution.projectId,
@@ -138,8 +142,8 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({ executionId: { type: "string" } }, ["executionId"]),
     },
     input: z.object({ executionId: z.string().min(1) }),
-    run: async ({ executionId }: { executionId: string }) => {
-      const job = await requireExecution(executionId);
+    run: async ({ executionId }: { executionId: string }, workspace: WorkspaceId) => {
+      const job = await requireExecution(workspace, executionId);
       return {
         id: job.id,
         project: job.projectName,
@@ -170,16 +174,16 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     },
     input: z.object({ projectId: z.string().min(1), catalogTestId: z.string().optional(), name: z.string().optional() })
       .refine((value) => Boolean(value.catalogTestId || value.name), "catalogTestId or name is required"),
-    run: async ({ projectId, catalogTestId, name }: { projectId: string; catalogTestId?: string; name?: string }) => {
+    run: async ({ projectId, catalogTestId, name }: { projectId: string; catalogTestId?: string; name?: string }, workspace: WorkspaceId) => {
       if (catalogTestId) {
-        return testHistory(projectId, { catalogTestId, suite: "", name: name ?? "" }, 20);
+        return testHistory(workspace, projectId, { catalogTestId, suite: "", name: name ?? "" }, 20);
       }
 
       // By name: find the first stored result whose name contains it.
       const needle = (name ?? "").toLowerCase();
-      for (const execution of (await listExecutions({ projectId }, 60)).items) {
-        const match = (await getExecutionJob(execution.id))?.result?.tests.find((test) => test.name.toLowerCase().includes(needle));
-        if (match) return { test: match.name, history: await testHistory(projectId, match, 20) };
+      for (const execution of (await listExecutions(workspace, { projectId }, 60)).items) {
+        const match = (await getExecutionJob(workspace, execution.id))?.result?.tests.find((test) => test.name.toLowerCase().includes(needle));
+        if (match) return { test: match.name, history: await testHistory(workspace, projectId, match, 20) };
       }
       return { test: name, history: [] };
     },
@@ -191,7 +195,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({ projectId: { type: "string" }, catalogTestId: { type: "string" } }, ["projectId", "catalogTestId"]),
     },
     input: z.object({ projectId: z.string().min(1), catalogTestId: z.string().min(1) }),
-    run: async ({ projectId, catalogTestId }: { projectId: string; catalogTestId: string }) => catalogTestSource(projectId, catalogTestId),
+    run: async ({ projectId, catalogTestId }: { projectId: string; catalogTestId: string }, workspace: WorkspaceId) => catalogTestSource(workspace, projectId, catalogTestId),
   },
   {
     definition: {
@@ -200,8 +204,8 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({ executionId: { type: "string" }, lines: { type: "integer", description: "10-200, default 80" } }, ["executionId"]),
     },
     input: z.object({ executionId: z.string().min(1), lines: z.number().int().min(10).max(200).default(80) }),
-    run: async ({ executionId, lines }: { executionId: string; lines: number }) => {
-      await requireExecution(executionId);
+    run: async ({ executionId, lines }: { executionId: string; lines: number }, workspace: WorkspaceId) => {
+      await requireExecution(workspace, executionId);
       return (await logTail(executionId, lines)).join("\n");
     },
   },
@@ -212,10 +216,10 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({ days: { type: "integer" }, query: { type: "string" } }),
     },
     input: z.object({ days: z.number().int().positive().max(30).default(14), query: z.string().optional() }),
-    run: async ({ days, query }: { days: number; query?: string }) => {
+    run: async ({ days, query }: { days: number; query?: string }, workspace: WorkspaceId) => {
       const options = periodOptions(days);
       const reports = buildReports(
-        await listExecutionsCreatedSince(new Date(periodBounds(options).start).toISOString()),
+        await listExecutionsCreatedSince(workspace, new Date(periodBounds(options).start).toISOString()),
         [],
         {},
         options,
@@ -233,8 +237,8 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       inputSchema: objectSchema({ executionId: { type: "string" } }, ["executionId"]),
     },
     input: z.object({ executionId: z.string().min(1) }),
-    run: async ({ executionId }: { executionId: string }) => {
-      const [analysis] = await latestAnalyses("execution", [executionId]);
+    run: async ({ executionId }: { executionId: string }, workspace: WorkspaceId) => {
+      const [analysis] = await latestAnalyses(workspace, "execution", [executionId]);
       return analysis?.status === "COMPLETED" ? analysis.result : { message: "No completed AI triage for this execution." };
     },
   },

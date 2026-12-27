@@ -36,6 +36,7 @@ import {
 import {
   settingsRoutes,
 } from "./settings-routes.js";
+import { signedIn } from "../test-support/signed-in.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 const saved = { days: process.env.QUALNEXA_SESSION_DAYS, limit: process.env.QUALNEXA_MAX_CONCURRENT_EXECUTIONS };
@@ -61,6 +62,7 @@ test("the list of executions is bounded and only has summaries", async () => {
   }
 
   const app = Fastify();
+  signedIn(app);
   await executionRoutes(app, new ExecutionService([], [], { execute: () => Promise.reject(new Error("not used")) }));
   const get = (query: string) => app.inject({ method: "GET", url: `/api/executions/jobs${query}` });
 
@@ -77,6 +79,7 @@ test("the settings summary reports the values in force", async () => {
   setEnv("QUALNEXA_SESSION_DAYS", "3");
   setEnv("QUALNEXA_MAX_CONCURRENT_EXECUTIONS", "4");
   const app = Fastify();
+  signedIn(app);
   await settingsRoutes(app);
 
   const summary = (await app.inject({ method: "GET", url: "/api/settings/summary" })).json();

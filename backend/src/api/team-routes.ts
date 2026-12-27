@@ -21,6 +21,7 @@ import {
   publicAccount,
   requireAdmin,
   sendKnownError,
+  workspaceOf,
 } from "./auth-guard.js";
 
 function body(request: FastifyRequest): Record<string, unknown> {
@@ -31,9 +32,9 @@ function body(request: FastifyRequest): Record<string, unknown> {
 export async function teamRoutes(app: FastifyInstance, accounts: AccountService): Promise<void> {
   const admin = { preHandler: requireAdmin };
 
-  app.get("/api/team", admin, async () => ({
-    users: await Promise.all((await listAccounts()).map(async (account) => ({ ...publicAccount(account), sessions: await countUserSessions(account.id) }))),
-    invitations: await accounts.listInvitations(),
+  app.get("/api/team", admin, async (request) => ({
+    users: await Promise.all((await listAccounts(workspaceOf(request))).map(async (account) => ({ ...publicAccount(account), sessions: await countUserSessions(account.id) }))),
+    invitations: await accounts.listInvitations(workspaceOf(request)),
   }));
 
   app.patch("/api/team/users/:id", admin, async (request, reply) => {
@@ -51,7 +52,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
     }
 
     try {
-      const updated = await updateMembership((request.params as { id: string }).id, changes);
+      const updated = await updateMembership(workspaceOf(request), (request.params as { id: string }).id, changes);
       return { user: { ...publicAccount(updated), sessions: await countUserSessions(updated.id) } };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -60,7 +61,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.post("/api/team/invitations", admin, async (request, reply) => {
     try {
-      const sent = await accounts.invite(request.account as Account, body(request).email, body(request).role);
+      const sent = await accounts.invite(request.account as Account, body(request).email, body(request).role, body(request).shares);
       return reply.code(201).header("Cache-Control", "no-store").send(sent);
     } catch (error) {
       return sendKnownError(reply, error);
@@ -78,7 +79,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
 
   app.delete("/api/team/invitations/:id", admin, async (request, reply) => {
     try {
-      await accounts.cancelInvitation((request.params as { id: string }).id);
+      await accounts.cancelInvitation(workspaceOf(request), (request.params as { id: string }).id);
       return { ok: true };
     } catch (error) {
       if (error instanceof AccountError) return sendKnownError(reply, error);

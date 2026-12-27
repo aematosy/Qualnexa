@@ -19,7 +19,7 @@ CI de cada equipo ───┘
 | Base de datos | SQLite en `backend/.data`, 80 funciones de acceso, todas síncronas | PostgreSQL es asíncrono: cambian esas funciones y quien las llama |
 | Archivos de ejecuciones | Disco del servidor | Un hosting sin disco persistente los pierde |
 | Resultados desde CI | Funciona, con token por proyecto | Se reutiliza tal cual |
-| Equipos | Un único espacio: todos ven todo | Hay que separar los datos antes de abrirla a varios equipos |
+| Equipos | Cada cuenta tiene su espacio, desde la 1.33.0 | Pertenecer a varios espacios queda para más adelante |
 | Ejecución local | Un usuario con sesión puede lanzar comandos en el servidor | **No se puede publicar así**: hay que desactivarlo en la nube |
 | Web y API | Dos procesos; en desarrollo los une el proxy de Vite | En la nube, un solo servicio y una sola dirección |
 
@@ -41,7 +41,7 @@ Cada fase es un change de OpenSpec, se aprueba por separado y deja la app funcio
 - Conservación configurable: cuánto tiempo se guardan archivos y logs.
 - **Terminada cuando:** se borra el disco del servidor y los reportes siguen descargándose.
 
-### Fase 3. Espacios de equipo (`team-workspaces`)
+### Fase 3. Espacios de equipo (hecha en la 1.33.0, `private-spaces`: una cuenta, un espacio)
 
 - Cada equipo tiene su espacio: proyectos, ejecuciones, ajustes, canales, análisis y tokens.
 - Una persona puede pertenecer a varios espacios, con un rol en cada uno. La administración de la instancia (correo, acceso con Google) queda aparte.

@@ -46,6 +46,7 @@ import {
 import {
   settingsConfigRoutes,
 } from "./settings-config-routes.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 afterEach(async () => {
@@ -56,9 +57,9 @@ afterEach(async () => {
 async function setup() {
   current = await useTempDatabase();
   configureSecretKey(randomBytes(32));
-  const accounts = new AccountService(async () => readAccountConfig({ FRONTEND_URL: "http://app.test", ...await effectiveEnv({}) }));
+  const accounts = new AccountService(async () => readAccountConfig({ FRONTEND_URL: "http://app.test", ...await effectiveEnv(INITIAL_WORKSPACE, {}) }));
   const calls: string[] = [];
-  const ai = new AiService(async () => readAiConfig(await effectiveEnv({})), (config) => ({
+  const ai = new AiService(async () => readAiConfig(await effectiveEnv(INITIAL_WORKSPACE, {})), (config) => ({
     id: config.provider,
     model: config.model ?? "none",
     complete: async () => {
@@ -69,7 +70,7 @@ async function setup() {
 
   const app = Fastify();
   app.addHook("onRequest", async (request) => {
-    request.account = {
+    request.account = { workspace: INITIAL_WORKSPACE, owner: true,
       id: "u1", email: "ada@example.com", name: "Ada", role: request.headers["x-test-role"] === "MEMBER" ? "MEMBER" : "ADMIN",
       status: "ACTIVE", verified: true, hasPassword: true, providers: [], createdAt: "2026-12-06T00:00:00.000Z",
     };

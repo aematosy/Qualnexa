@@ -18,6 +18,7 @@ import {
 import {
   useTempDatabase,
 } from "../../test-support/temp-database.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
@@ -48,25 +49,25 @@ function manifest(
 test("projects survive a reopen", async () => {
   current = await useTempDatabase();
 
-  await saveProject(manifest("a", "/projects/a", "A"));
-  await saveProject(manifest("b", "/projects/b", "B"));
+  await saveProject(INITIAL_WORKSPACE, manifest("a", "/projects/a", "A"));
+  await saveProject(INITIAL_WORKSPACE, manifest("b", "/projects/b", "B"));
 
 
-  assert.deepEqual((await listProjects()).map((project) => project.id), ["a", "b"]);
-  assert.equal((await getProject("b"))?.name, "B");
-  assert.equal(await getProject("missing"), undefined);
+  assert.deepEqual((await listProjects(INITIAL_WORKSPACE)).map((project) => project.id), ["a", "b"]);
+  assert.equal((await getProject(INITIAL_WORKSPACE, "b"))?.name, "B");
+  assert.equal(await getProject(INITIAL_WORKSPACE, "missing"), undefined);
 });
 
 test("re-registering a location keeps the id and replaces the manifest", async () => {
   current = await useTempDatabase();
 
-  await saveProject(manifest("original", "/projects/a", "First"));
+  await saveProject(INITIAL_WORKSPACE, manifest("original", "/projects/a", "First"));
 
   const stored =
-    await saveProject(manifest("new-random-id", "/projects/a", "Second"));
+    await saveProject(INITIAL_WORKSPACE, manifest("new-random-id", "/projects/a", "Second"));
 
   assert.equal(stored.id, "original");
-  assert.equal((await listProjects()).length, 1);
-  assert.equal((await getProject("original"))?.name, "Second");
-  assert.equal(await getProject("new-random-id"), undefined);
+  assert.equal((await listProjects(INITIAL_WORKSPACE)).length, 1);
+  assert.equal((await getProject(INITIAL_WORKSPACE, "original"))?.name, "Second");
+  assert.equal(await getProject(INITIAL_WORKSPACE, "new-random-id"), undefined);
 });

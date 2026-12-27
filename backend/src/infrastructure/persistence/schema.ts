@@ -1,6 +1,12 @@
 // Same ordering for text everywhere, whatever the locale of the server.
 const T = `TEXT COLLATE "C"`;
 
+/** With an owner of their own; the rest (logs, preferences, keys of CI) belongs to a project, an execution or an account. */
+const OWNED_TABLES = [
+  "projects", "executions", "runners", "ai_analyses", "ai_conversations", "settings",
+  "notification_channels", "notification_rules", "notification_deliveries", "users",
+];
+
 /**
  * Ordered schema migrations. Index + 1 is the version recorded in
  * `schema_migrations`; never edit an applied migration, append a new one.
@@ -233,5 +239,24 @@ export const MIGRATIONS: readonly string[] = [
     last_used_at ${T}
   );
   CREATE INDEX app_connections_by_user ON app_connections (user_id);
+  `,
+  // Private spaces: everything that there was, and its accounts, stay together in the initial one.
+  `
+  ${OWNED_TABLES.map((table) => `
+  ALTER TABLE ${table} ADD COLUMN workspace_id ${T} NOT NULL DEFAULT 'initial';
+  ALTER TABLE ${table} ALTER COLUMN workspace_id DROP DEFAULT;`).join("")}
+  ALTER TABLE projects DROP CONSTRAINT projects_location_key;
+  CREATE UNIQUE INDEX projects_by_location ON projects (workspace_id, location);
+  CREATE INDEX executions_by_workspace ON executions (workspace_id, created_at, id);
+  ALTER TABLE settings DROP CONSTRAINT settings_pkey;
+  ALTER TABLE settings ADD PRIMARY KEY (workspace_id, key);
+  DROP INDEX runners_by_device;
+  CREATE UNIQUE INDEX runners_by_device ON runners (workspace_id, device_id);
+  CREATE UNIQUE INDEX runners_connected_once ON runners (device_id) WHERE revoked_at IS NULL;
+  CREATE INDEX users_by_workspace ON users (workspace_id);
+  ALTER TABLE users ADD COLUMN instance_admin INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE auth_tokens ADD COLUMN workspace_id ${T};
+  ALTER TABLE auth_tokens ADD COLUMN shares INTEGER NOT NULL DEFAULT 0;
+  UPDATE auth_tokens SET workspace_id = 'initial', shares = 1 WHERE kind = 'INVITE';
   `,
 ];

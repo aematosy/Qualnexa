@@ -75,9 +75,9 @@ const HOSTED_CHAPTERS: Chapter[] = [
   {
     id: "team",
     title: "Share",
-    text: "One place for the whole team, open from any browser. Only invited people can enter.",
+    text: "Open from any browser. Everyone has their own projects, and shares them only with who they invite.",
     items: [
-      { title: "Your team", text: "Administrators invite people and choose what each one can manage." },
+      { title: "Your team", text: "Invite people to your projects and choose what each one can manage." },
       { title: "Your alerts", text: "Slack, Microsoft Teams or email when a run fails, a test regresses or the pass rate drops." },
       { title: "Your AI provider", text: "Claude, OpenAI, Gemini, Azure and others, with your own key, stored encrypted." },
     ],

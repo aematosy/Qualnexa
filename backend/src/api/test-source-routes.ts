@@ -1,3 +1,7 @@
+import {
+  workspaceOf,
+} from "./auth-guard.js";
+
 import type { RunnerService } from "../core/runners/runner-service.js";
 import type {
   FastifyInstance,
@@ -57,7 +61,7 @@ export async function testSourceRoutes(
         return reply.code(400).send({ message: "testId, examplesLine, version and rows are required." });
       }
 
-      const project = await getProject(id);
+      const project = await getProject(workspaceOf(request), id);
       const test = project?.testCatalog.containers
         .flatMap((container) => container.tests)
         .find((candidate) => candidate.id === parsed.data.testId);
@@ -73,7 +77,7 @@ export async function testSourceRoutes(
         // catalog (ids are path:line) is rebuilt from disk.
         const updatedProject =
           saved.origin === "inline"
-            ? await saveProject(await inspectionService.inspect(project.name, project.source))
+            ? await saveProject(workspaceOf(request), await inspectionService.inspect(project.name, project.source))
             : project;
 
         request.log.info({ projectId: id, file: saved.file }, "Examples data saved");
@@ -109,7 +113,7 @@ export async function testSourceRoutes(
         return reply.code(400).send({ message: "testId is required." });
       }
 
-      const project = await getProject(id);
+      const project = await getProject(workspaceOf(request), id);
 
       if (!project) {
         return reply.code(404).send({ message: "Project not found." });

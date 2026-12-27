@@ -142,7 +142,7 @@ test("members cannot manage the team; admins invite and members join", async () 
   const { app } = await setup();
   const admin = await signUp(app, "ada@example.com");
 
-  const invited = await app.inject({ method: "POST", url: "/api/team/invitations", cookies: { [SESSION_COOKIE]: admin }, payload: { email: "bo@else.org", role: "MEMBER" } });
+  const invited = await app.inject({ method: "POST", url: "/api/team/invitations", cookies: { [SESSION_COOKIE]: admin }, payload: { email: "bo@else.org", role: "MEMBER", shares: true } });
   assert.equal(invited.statusCode, 201, invited.body);
 
   const token = tokenFromMailbox("bo@else.org", "invite");

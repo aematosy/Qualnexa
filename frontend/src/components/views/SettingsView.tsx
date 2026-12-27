@@ -26,15 +26,20 @@ interface SettingsSummary {
 interface HostedSummary {
   general: { workspaceName: string; timezone: string; frontendUrl: string; version: string };
   ingestion: { maxBytes: number; maxFiles: number; maxPerMinute: number };
-  storage: "folder" | "s3";
-  backup: { last?: string; problem?: string };
+  /** Only for the owner. */
+  storage?: "folder" | "s3";
+  backup?: { last?: string; problem?: string };
 }
 
 const ADMIN_TABS: SettingsTab[] = ["TEAM", "COMPUTERS", "GITHUB", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "STORAGE"];
 
-const GROUPS: { title: string; admin?: boolean; tabs: { id: SettingsTab; label: string }[] }[] = [
+/** Of the whole installation, not of each space. */
+const OWNER_TABS: SettingsTab[] = ["EMAIL", "SIGN_IN", "STORAGE"];
+
+const GROUPS: { title: string; admin?: boolean; owner?: boolean; tabs: { id: SettingsTab; label: string }[] }[] = [
   { title: "Account", tabs: [{ id: "PROFILE", label: "Profile and security" }, { id: "APPEARANCE", label: "Appearance" }] },
-  { title: "Workspace", admin: true, tabs: [{ id: "TEAM", label: "Team" }, ...(HOSTED ? [{ id: "COMPUTERS" as const, label: "Computers" }, { id: "GITHUB" as const, label: "GitHub" }] : []), { id: "NOTIFICATIONS", label: "Notifications" }, { id: "AI", label: "AI provider" }, { id: "EMAIL", label: "Email" }, { id: "SIGN_IN", label: "Sign-in and access" }, { id: "STORAGE", label: "Storage" }] },
+  { title: "Workspace", admin: true, tabs: [{ id: "TEAM", label: "Team" }, ...(HOSTED ? [{ id: "COMPUTERS" as const, label: "Computers" }, { id: "GITHUB" as const, label: "GitHub" }] : []), { id: "NOTIFICATIONS", label: "Notifications" }, { id: "AI", label: "AI provider" }] },
+  { title: "This Qualnexa", owner: true, tabs: [{ id: "EMAIL", label: "Email" }, { id: "SIGN_IN", label: "Sign-in and access" }, { id: "STORAGE", label: "Storage" }] },
   HOSTED ? { title: "Server", tabs: [{ id: "ABOUT", label: "About" }] } : { title: "Server", tabs: [{ id: "GENERAL", label: "General" }, { id: "EXECUTION", label: "Execution" }, { id: "RUNTIMES", label: "Runtimes and tools" }, { id: "PROJECT_ACCESS", label: "Project access" }, { id: "ABOUT", label: "About" }] },
 ];
 
@@ -76,8 +81,8 @@ function HostedAbout() {
     ["Address", general.frontendUrl],
     ["Version", general.version],
     ["Time zone", general.timezone],
-    ["Reports and evidence", summary.storage === "s3" ? "Cloud storage" : "Disk of the server"],
-    ["Last backup", <>{backup.last ?? "None yet"}{backup.problem && <span className="block font-normal text-[var(--badge-orange-text)]">The next one could not be stored ({backup.problem}). Trying again every 10 minutes.</span>}</>],
+    ...(backup ? [["Reports and evidence", summary.storage === "s3" ? "Cloud storage" : "Disk of the server"],
+    ["Last backup", <>{backup.last ?? "None yet"}{backup.problem && <span className="block font-normal text-[var(--badge-orange-text)]">The next one could not be stored ({backup.problem}). Trying again every 10 minutes.</span>}</>]] as [string, ReactNode][] : []),
     ["Each publication", `Up to ${formatBytes(ingestion.maxBytes)} and ${ingestion.maxFiles} files`],
     ["Publications per project", `Up to ${ingestion.maxPerMinute} a minute`],
   ]} /></Section>;
@@ -161,14 +166,16 @@ function ServerSettings({ tab }: { tab: SettingsTab }) {
 export function SettingsView({ session, tab: requested, onOpenReport, onChooseFolder }: { session: Session; tab: SettingsTab; onChooseFolder: () => void; onOpenReport: (executionId: string) => void }) {
   const { theme, setTheme } = useTheme();
   const admin = session.user.role === "ADMIN";
-  const tab = !admin && ADMIN_TABS.includes(requested) ? "PROFILE" : requested;
+  const { owner } = session.user;
+  const closed = (!admin && ADMIN_TABS.includes(requested)) || (!owner && OWNER_TABS.includes(requested));
+  const tab = closed ? "PROFILE" : requested;
 
   return (
     <div className="qn-page">
       <PageHeader title="Settings" />
       <div className="grid items-start gap-6 lg:grid-cols-[190px_minmax(0,860px)]">
         <nav aria-label="Settings" className="flex gap-x-6 overflow-x-auto lg:sticky lg:top-6 lg:block">
-          {GROUPS.filter((group) => admin || !group.admin).map((group) => (
+          {GROUPS.filter((group) => (admin || !group.admin) && (owner || !group.owner)).map((group) => (
             <div key={group.title} className="shrink-0 pb-4">
               <div className="px-2.5 pb-1 text-[11.5px] text-[var(--text-quaternary)]">{group.title}</div>
               {group.tabs.map((item) => (

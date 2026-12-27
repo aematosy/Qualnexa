@@ -12,18 +12,21 @@ import { all } from "../infrastructure/persistence/database.js";
 import { useTempDatabase } from "../test-support/temp-database.js";
 import { redactUrl } from "./auth-guard.js";
 import { runnerRoutes } from "./runner-routes.js";
+import { registerCiProject } from "../core/project/ci-project.js";
+import { getProject, saveProject } from "../core/project/project-store.js";
+import { INITIAL_WORKSPACE, type WorkspaceId } from "../core/workspaces/workspace.js";
 
 let database: Awaited<ReturnType<typeof useTempDatabase>>;
 let app: FastifyInstance;
 let runners: RunnerService;
 let now: number;
-let account: { email: string; role: "ADMIN" | "MEMBER" } | undefined;
+let account: { workspace: string; email: string; role: "ADMIN" | "MEMBER" } | undefined;
 let logged: string[];
 
 beforeEach(async () => {
   database = await useTempDatabase();
   now = Date.now();
-  account = { email: "admin@team.test", role: "ADMIN" };
+  account = { workspace: "initial", email: "admin@team.test", role: "ADMIN" };
   logged = [];
   await startServer();
 });
@@ -144,14 +147,14 @@ test("a request works once, for 5 minutes, and only for the Agent that began it"
 test("only an administrator answers, and the answer may be no", async () => {
   const agent = new Agent();
   const id = await agent.ask();
-  for (const [who, code] of [[{ email: "m@team.test", role: "MEMBER" }, 403], [undefined, 401]] as const) {
+  for (const [who, code] of [[{ workspace: "initial", email: "m@team.test", role: "MEMBER" }, 403], [undefined, 401]] as const) {
     account = who;
     assert.equal((await web("GET", `/pairings/${id}`)).code, code);
     assert.equal((await web("POST", `/pairings/${id}/allow`)).code, code);
     assert.equal((await web("POST", `/pairings/${id}/deny`)).code, code);
   }
   assert.equal(await agent.status(id), "PENDING");
-  account = { email: "admin@team.test", role: "ADMIN" };
+  account = { workspace: "initial", email: "admin@team.test", role: "ADMIN" };
   assert.equal((await web("POST", `/pairings/${id}/deny`)).body.status, "DENIED");
   assert.equal(await agent.status(id), "DENIED");
   assert.equal((await web("POST", `/pairings/${id}/allow`)).code, 409);
@@ -267,6 +270,27 @@ test("the page that asked finds the request of its Agent, and nobody else's", as
   assert.equal((await find({ request: "short" })).code, 400);
   await agent.cancel(id);
   assert.deepEqual((await find({ request })).body, {}, "one that ended is not shown");
-  account = { email: "member@team.test", role: "MEMBER" };
+  account = { workspace: "initial", email: "member@team.test", role: "MEMBER" };
   assert.equal((await find({ request })).code, 403);
+});
+
+test("a computer that another space allows leaves the earlier one, which keeps its projects", async () => {
+  const agent = new Agent();
+  const first = await agent.ask();
+  assert.equal((await web("POST", `/pairings/${first}/allow`)).code, 200);
+  const [runner] = await runners.list(INITIAL_WORKSPACE);
+  assert.ok(runner);
+  const project = await registerCiProject(INITIAL_WORKSPACE, "of the computer");
+  await saveProject(INITIAL_WORKSPACE, { ...project, id: "local", source: { type: "RUNNER", location: `runner:${runner.id}/x` } as typeof project.source });
+
+  account = { workspace: "other", email: "bob@else.test", role: "ADMIN" };
+  const second = await agent.ask();
+  assert.equal((await web("POST", `/pairings/${second}/allow`)).code, 200);
+
+  const [there] = await runners.list("other" as WorkspaceId);
+  assert.ok(there && there.id !== runner.id && there.projects.length === 0);
+  assert.equal((await runners.list(INITIAL_WORKSPACE)).length, 0);
+  assert.equal((await runners.list(INITIAL_WORKSPACE, true))[0]?.status, "REVOKED");
+  assert.equal((await getProject(INITIAL_WORKSPACE, "local"))?.available, false);
+  assert.equal(await getProject("other" as WorkspaceId, "local"), undefined);
 });

@@ -46,6 +46,7 @@ import {
   ingestRoutes,
   MAX_INGEST_PER_MINUTE,
 } from "./ingest-routes.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 let dataDir: string;
@@ -79,7 +80,7 @@ const JUNIT = `<testsuite name="s" tests="2" failures="0" errors="0" skipped="0"
 
 async function setup() {
   current = await useTempDatabase();
-  await saveProject({
+  await saveProject(INITIAL_WORKSPACE, {
     id: "p1", name: "api-tests", source: { type: "LOCAL_PATH", location: "/p/api" }, runtimes: [], buildTools: [], frameworks: [],
     testCatalog: { containers: [], labels: [], selectors: [], testCount: 0 }, environments: [], executionProfiles: [], inspectionStatus: "INSPECTED",
   });
@@ -88,7 +89,7 @@ async function setup() {
   await app.register(multipart);
   // Stands in for the session guard: an ADMIN unless the test asks for a MEMBER.
   app.addHook("onRequest", async (request) => {
-    request.account = {
+    request.account = { workspace: INITIAL_WORKSPACE, owner: true,
       id: "u1", email: "admin@example.com", name: "Admin", role: request.headers["x-test-role"] === "MEMBER" ? "MEMBER" : "ADMIN",
       status: "ACTIVE", verified: true, hasPassword: true, providers: [], createdAt: "2026-12-06T00:00:00.000Z",
     };

@@ -1,13 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import { isHosted } from "../config/hosted.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 /**
  * What answers when Qualnexa is published. A route that is not here is
  * closed: anything that runs a process, reads a folder or edits a file must
  * stay out of this list.
  */
-const HOSTED_ROUTES = new Set([
+export const HOSTED_ROUTES = new Set([
   "GET /api/platform/status",
 
   "GET /api/auth/providers",
@@ -145,14 +146,25 @@ export const NOT_IN_HOSTED_MODE = {
   message: "This Qualnexa receives results from CI: it does not run projects or read their files. Connect GitHub or a computer from Settings.",
 };
 
+const needsThisComputer = (request: FastifyRequest): boolean => {
+  const route = request.routeOptions.url;
+  const method = request.method === "HEAD" ? "GET" : request.method;
+  return route?.startsWith("/api/") === true && !HOSTED_ROUTES.has(`${method} ${route}`);
+};
+
+/** Without publishing it, the computer and its folders are of whoever installed Qualnexa: other spaces do not use them. */
+export function installComputerGuard(app: FastifyInstance): void {
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.account && request.account.workspace !== INITIAL_WORKSPACE && needsThisComputer(request)) {
+      return reply.code(403).send({ code: "not_your_computer", message: "Only the space of whoever installed this Qualnexa uses its computer. Send your results from CI instead." });
+    }
+  });
+}
+
 /** Install it after the auth guard: without a session the answer is still 401. */
 export function installHostedGuard(app: FastifyInstance): void {
   app.addHook("onRequest", async (request, reply) => {
-    const route = request.routeOptions.url;
-    if (!route?.startsWith("/api/")) return;
-
-    const method = request.method === "HEAD" ? "GET" : request.method;
-    if (!HOSTED_ROUTES.has(`${method} ${route}`)) return reply.code(403).send(NOT_IN_HOSTED_MODE);
+    if (needsThisComputer(request)) return reply.code(403).send(NOT_IN_HOSTED_MODE);
   });
 }
 

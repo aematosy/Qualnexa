@@ -1,4 +1,5 @@
 import { executionsVersion } from "../execution/execution-store.js";
+import type { WorkspaceId } from "../workspaces/workspace.js";
 
 /** Projects may change and periods move without a new execution. */
 const MAX_AGE_MS = 15_000;
@@ -9,10 +10,11 @@ let last: Promise<unknown> = Promise.resolve();
 
 /**
  * The JSON of a calculation that reads every execution of a period, shared by
- * everyone who asks the same until an execution changes. Calculations run one
+ * everyone of a space who asks the same until an execution changes. Calculations run one
  * at a time: each needs the whole period in memory.
  */
-export function sharedAnalytics(key: string, calculate: () => Promise<unknown>): Promise<string> {
+export function sharedAnalytics(workspace: WorkspaceId, question: string, calculate: () => Promise<unknown>): Promise<string> {
+  const key = `${workspace} ${question}`;
   const version = executionsVersion();
   const known = entries.get(key);
   if (known && known.version === version && Date.now() - known.at < MAX_AGE_MS) return known.json;

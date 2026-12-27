@@ -18,6 +18,7 @@ import { getProject } from "../core/project/project-store.js";
 import { useTempDatabase } from "../test-support/temp-database.js";
 import { executionRoutes } from "./execution-routes.js";
 import { gitHubRoutes } from "./github-routes.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 const REPOSITORY = "team/api-tests";
 const SOURCE = "on:\n  workflow_dispatch:\n    inputs:\n      tags: { type: string }\njobs: { t: { steps: [{ run: ./qualnexa-publish.sh }] } }";
@@ -81,7 +82,7 @@ async function startServer(): Promise<void> {
   app = Fastify();
   runs = new GitHubRunService(10, 60);
   app.addHook("onRequest", async (request) => {
-    request.account = { id: role, email: "a@team.test", name: role, role } as NonNullable<typeof request.account>;
+    request.account = { workspace: INITIAL_WORKSPACE, id: role, email: "a@team.test", name: role, role } as NonNullable<typeof request.account>;
   });
   await executionRoutes(app, new ExecutionService([], [], { execute: () => assert.fail("nothing runs on the server") }), undefined, runs);
   await gitHubRoutes(app, runs);
@@ -95,7 +96,7 @@ async function send(method: "GET" | "POST" | "PUT" | "DELETE", url: string, payl
 const link = { repository: REPOSITORY, workflow: "tests.yml", branch: "main" };
 
 async function connected(membersCanRun = false): Promise<string> {
-  const { id } = await registerCiProject("API");
+  const { id } = await registerCiProject(INITIAL_WORKSPACE, "API");
   assert.equal((await send("PUT", `/api/projects/${id}/github`, { ...link, membersCanRun })).status, 200);
   return id;
 }
@@ -110,11 +111,11 @@ async function started(projectId: string, parameters?: Record<string, string>): 
 
 async function until(id: string, status: string): Promise<ExecutionJob> {
   for (let attempt = 0; attempt < 300; attempt += 1) {
-    const job = await getExecutionJob(id);
+    const job = await getExecutionJob(INITIAL_WORKSPACE, id);
     if (job?.status === status) return job;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  return assert.fail(`${id} never was ${status}: ${JSON.stringify(await getExecutionJob(id))}`);
+  return assert.fail(`${id} never was ${status}: ${JSON.stringify(await getExecutionJob(INITIAL_WORKSPACE, id))}`);
 }
 
 async function publish(projectId: string, runId = 77) {
@@ -149,7 +150,7 @@ test("the results of the workflow complete the execution that started it", async
 
   // Another job of the same run, or another run, are executions of their own.
   assert.notEqual((await publish(projectId, 78)).stored, job.id);
-  assert.equal((await listExecutions({ projectId }, 10)).items.length, 2);
+  assert.equal((await listExecutions(INITIAL_WORKSPACE, { projectId }, 10)).items.length, 2);
 
   // With nothing running, GitHub is left alone.
   await new Promise((resolve) => setTimeout(resolve, 60));
@@ -177,7 +178,7 @@ test("a run that ends without results, is cancelled or cannot be followed says s
   await until(lost.id, "RUNNING");
   gitHub.down = true;
   await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal((await getExecutionJob(lost.id))?.status, "RUNNING");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, lost.id))?.status, "RUNNING");
   gitHub.down = false;
   gitHub.refuse = { status: 401 };
   assert.match((await until(lost.id, "ERROR")).error ?? "", /expired or was deleted/);
@@ -194,7 +195,7 @@ test("a run goes on after a restart of the server", async () => {
   resetExecutionMemory();
   await recoverInterruptedExecutions();
   await startServer();
-  assert.equal((await getExecutionJob(job.id))?.status, "RUNNING");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, job.id))?.status, "RUNNING");
   assert.equal((await publish(projectId)).stored, job.id);
 });
 
@@ -241,8 +242,8 @@ test("only administrators connect a project, and members run it when it is allow
   assert.equal((await plan()).status, 200);
 
   // Registering the same name again keeps the connection.
-  assert.equal((await registerCiProject("API")).github?.repository, REPOSITORY);
+  assert.equal((await registerCiProject(INITIAL_WORKSPACE, "API")).github?.repository, REPOSITORY);
   role = "ADMIN";
   await send("DELETE", `/api/projects/${projectId}/github`);
-  assert.equal((await getProject(projectId))?.github, undefined);
+  assert.equal((await getProject(INITIAL_WORKSPACE, projectId))?.github, undefined);
 });

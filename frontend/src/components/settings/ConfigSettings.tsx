@@ -60,9 +60,10 @@ const GITHUB_KEY_PAGE = `https://github.com/settings/personal-access-tokens/new?
 
 interface ConfigSnapshot {
   settings: SettingView[];
+  ai: AiStatus;
+  /** From here on, only for the owner of the installation. */
   oauth: { google: string; github: string };
   mail: "resend" | "dev" | "unavailable";
-  ai: AiStatus;
   storage: { kind: "folder" | "s3"; location: string; problem?: { at: string; reason: string } };
   publicUrl: string;
   frontendUrl: string;
@@ -329,7 +330,7 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
       <Panel
         icon={<ShieldCheck size={17} />}
         title="Sign-in methods"
-        description="Email and password are always available. Add Google or GitHub so your team signs in with their existing accounts (only verified emails are accepted)."
+        description="Email and password are always available. Add Google or GitHub so people sign in with their existing accounts (only verified emails are accepted)."
         actions={<SaveBar keys={oauthKeys} draft={draft} saving={saving} saved={saved} onSave={() => void save(oauthKeys).then(() => void reload())} onDiscard={() => discard(oauthKeys)} />}
       >
         <div className="grid gap-4 lg:grid-cols-2">
@@ -342,7 +343,7 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
       <Panel
         icon={<Users size={17} />}
         title="Who can join"
-        description="Invited people can always join. Without an invitation, only verified emails of these domains, or anyone if sign-up is open."
+        description="Invited people can always create an account. Without an invitation, only verified emails of these domains, or anyone if sign-up is open. Each one gets a space of their own: they never see your projects."
         actions={<SaveBar keys={accessKeys} draft={draft} saving={saving} saved={saved} onSave={() => void save(accessKeys)} onDiscard={() => discard(accessKeys)} />}
       >
         <div className="grid gap-4 md:grid-cols-3">

@@ -12,6 +12,7 @@ import {
 
 import type {
   FastifyInstance,
+  FastifyRequest,
 } from "fastify";
 
 import type {
@@ -48,7 +49,9 @@ import {
 
 import {
   requireAdmin,
+  requireOwner,
   sendKnownError,
+  workspaceOf,
 } from "./auth-guard.js";
 
 import {
@@ -67,23 +70,28 @@ import {
 export async function settingsConfigRoutes(app: FastifyInstance, accounts: AccountService, ai: AiService): Promise<void> {
   const admin = { preHandler: requireAdmin };
 
-  const snapshot = async () => {
+  const scopeOf = (request: FastifyRequest) => ({ workspace: workspaceOf(request), owner: request.account?.owner === true });
+
+  /** What is of the installation is only told to its owner. */
+  const snapshot = async (request: FastifyRequest) => {
+    const scope = scopeOf(request);
+    const own = { settings: await describeSettings(scope), ai: await ai.status(scope.workspace) };
+    if (!scope.owner) return own;
     const config = await accounts.config();
     return {
-      settings: await describeSettings(),
+      ...own,
       oauth: {
         google: config.google?.redirectUri ?? `${config.publicUrl}/api/auth/oauth/google/callback`,
         github: config.github?.redirectUri ?? `${config.publicUrl}/api/auth/oauth/github/callback`,
       },
       mail: deliveryModeOf(config),
-      ai: await ai.status(),
       storage: { ...describeStorage(), problem: storageProblem() },
       publicUrl: config.publicUrl,
       frontendUrl: config.frontendUrl,
     };
   };
 
-  app.get("/api/settings/config", admin, async () => snapshot());
+  app.get("/api/settings/config", admin, async (request) => snapshot(request));
 
   app.put("/api/settings/config", admin, async (request, reply) => {
     const changes = (request.body as { changes?: unknown } | undefined)?.changes;
@@ -93,9 +101,9 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
     }
 
     try {
-      await updateSettings(changes as Record<string, unknown>, request.account?.email ?? "unknown");
+      await updateSettings(scopeOf(request), changes as Record<string, unknown>, request.account?.email ?? "unknown");
       request.log.info({ keys: Object.keys(changes), by: request.account?.id }, "settings updated");
-      return await snapshot();
+      return await snapshot(request);
     } catch (error) {
       return sendKnownError(reply, error);
     }
@@ -105,7 +113,7 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
 
   app.get("/api/settings/ai/models", admin, async (request, reply) => {
     try {
-      return await listProviderModels(readProviderConfig(await effectiveEnv(), (request.query as { provider?: string }).provider));
+      return await listProviderModels(readProviderConfig(await effectiveEnv(workspaceOf(request)), (request.query as { provider?: string }).provider));
     } catch (error) {
       if (error instanceof ModelListingError) return reply.code(502).send({ message: error.message });
       throw error;
@@ -116,8 +124,8 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
     const parsed = z.object({ provider: z.string().max(40), model: z.string().trim().min(1).max(200) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: "Choose a model." });
     try {
-      await ai.useModel(parsed.data.provider, parsed.data.model, request.account?.email ?? "unknown");
-      return { choices: await ai.choices() };
+      await ai.useModel(workspaceOf(request), parsed.data.provider, parsed.data.model, request.account?.email ?? "unknown");
+      return { choices: await ai.choices(workspaceOf(request)) };
     } catch (error) {
       if (error instanceof AiRequestError) return reply.code(422).send({ message: error.message });
       return sendKnownError(reply, error);
@@ -126,16 +134,16 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
 
   app.post("/api/settings/test/ai", admin, async (request, reply) => {
     try {
-      return { ok: true, ...(await ai.testConnection((request.body as { provider?: string } | undefined)?.provider)) };
+      return { ok: true, ...(await ai.testConnection(workspaceOf(request), (request.body as { provider?: string } | undefined)?.provider)) };
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) throw error;
       const message = error instanceof Error ? error.message : "The provider did not answer.";
-      request.log.warn({ provider: (await ai.status()).provider }, "AI connection test failed");
+      request.log.warn({ provider: (await ai.status(workspaceOf(request))).provider }, "AI connection test failed");
       return reply.code(502).send({ ok: false, message: message.slice(0, 500) });
     }
   });
 
-  app.post("/api/settings/test/email", admin, async (request, reply) => {
+  app.post("/api/settings/test/email", { preHandler: requireOwner }, async (request, reply) => {
     try {
       const delivery = await accounts.sendTestMail(request.account?.email ?? "");
       return { ok: true, delivery, to: request.account?.email, message: delivery === "dev" ? "Saved in the dev mailbox (no Resend key configured)." : `Sent to ${request.account?.email}.` };

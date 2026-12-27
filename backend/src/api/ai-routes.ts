@@ -1,4 +1,8 @@
 import {
+  workspaceOf,
+} from "./auth-guard.js";
+
+import {
   PassThrough,
 } from "node:stream";
 
@@ -66,7 +70,7 @@ export async function aiRoutes(
   service: AiService,
 ): Promise<void> {
 
-  app.get("/api/ai/status", async () => service.status());
+  app.get("/api/ai/status", async (request) => service.status(workspaceOf(request)));
 
   app.post("/api/ai/analyses", async (request, reply) => {
     const parsed = startSchema.safeParse(request.body);
@@ -78,10 +82,10 @@ export async function aiRoutes(
     try {
       const body = parsed.data;
       const record = body.kind === "execution"
-        ? await service.startExecutionTriage(body.executionId)
+        ? await service.startExecutionTriage(workspaceOf(request), body.executionId)
         : body.kind === "flaky"
-          ? await service.startFlakyAnalysis(body.projectId, body.days, body.tzOffsetMinutes)
-          : await service.startBriefing(body.projectId, body.days, body.tzOffsetMinutes);
+          ? await service.startFlakyAnalysis(workspaceOf(request), body.projectId, body.days, body.tzOffsetMinutes)
+          : await service.startBriefing(workspaceOf(request), body.projectId, body.days, body.tzOffsetMinutes);
 
       return reply.code(202).send(record);
     } catch (error) {
@@ -96,29 +100,29 @@ export async function aiRoutes(
       return reply.code(400).send({ message: "kind and subjects are required." });
     }
 
-    return service.latest(parsed.data.kind, parsed.data.subjects);
+    return service.latest(workspaceOf(request), parsed.data.kind, parsed.data.subjects);
   });
 
   app.get("/api/ai/analyses/:id", async (request, reply) => {
     try {
-      return await service.getAnalysis((request.params as { id: string }).id);
+      return await service.getAnalysis(workspaceOf(request), (request.params as { id: string }).id);
     } catch (error) {
       return fail(reply, error);
     }
   });
 
-  app.get("/api/ai/analyst", async () => service.analyst());
+  app.get("/api/ai/analyst", async (request) => service.analyst(workspaceOf(request)));
 
-  app.get("/api/ai/choices", async () => service.choices());
+  app.get("/api/ai/choices", async (request) => service.choices(workspaceOf(request)));
 
-  app.get("/api/ai/conversations", async (request) => service.listConversations(request.account?.id));
+  app.get("/api/ai/conversations", async (request) => service.listConversations(workspaceOf(request), request.account?.id));
 
   const conversationRoute = "/api/ai/conversations/:id";
   const idOf = (request: FastifyRequest) => (request.params as { id: string }).id;
 
   app.get(conversationRoute, async (request, reply) => {
     try {
-      return strip(await service.getConversation(idOf(request), request.account?.id));
+      return strip(await service.getConversation(workspaceOf(request), idOf(request), request.account?.id));
     } catch (error) {
       return fail(reply, error);
     }
@@ -126,7 +130,7 @@ export async function aiRoutes(
 
   app.delete(conversationRoute, async (request, reply) => {
     try {
-      await service.deleteConversation(idOf(request), request.account?.id);
+      await service.deleteConversation(workspaceOf(request), idOf(request), request.account?.id);
       return reply.code(204).send();
     } catch (error) {
       return fail(reply, error);
@@ -139,7 +143,7 @@ export async function aiRoutes(
     const { message, ...options } = parsed.data;
 
     try {
-      return reply.code(202).send(strip(await service.ask(message, { ...options, conversationId, owner: request.account?.id })));
+      return reply.code(202).send(strip(await service.ask(workspaceOf(request), message, { ...options, conversationId, owner: request.account?.id })));
     } catch (error) {
       return fail(reply, error);
     }
@@ -150,7 +154,7 @@ export async function aiRoutes(
 
   app.post(`${conversationRoute}/stop`, async (request, reply) => {
     try {
-      await service.stop(idOf(request), request.account?.id);
+      await service.stop(workspaceOf(request), idOf(request), request.account?.id);
       return reply.code(204).send();
     } catch (error) {
       return fail(reply, error);
@@ -161,7 +165,7 @@ export async function aiRoutes(
   app.get(`${conversationRoute}/live`, async (request, reply) => {
     const id = idOf(request);
     try {
-      await service.getConversation(id, request.account?.id);
+      await service.getConversation(workspaceOf(request), id, request.account?.id);
     } catch (error) {
       return fail(reply, error);
     }

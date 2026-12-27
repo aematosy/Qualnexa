@@ -24,11 +24,15 @@ import {
   getAccount,
   resolveSession,
   updateMembership,
+  ensureOwner,
+  listAccounts,
 } from "./account-store.js";
 
 import {
   devMailboxMessages,
 } from "./mailer.js";
+import { run } from "../../infrastructure/persistence/database.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 afterEach(async () => {
@@ -81,18 +85,22 @@ test("after the first account, sign-up needs an invitation, an allowed domain or
 
   await rejects(accounts.register({ name: "Eve", email: "eve@other.io", password: PASSWORD }), "not_invited");
   const { account } = await accounts.register({ name: "Luis", email: "luis@company.com", password: PASSWORD });
-  assert.equal(account.role, "MEMBER");
+  // Everyone who is not invited to share gets a space of their own.
+  assert.deepEqual([account.role, account.owner, account.workspace === INITIAL_WORKSPACE], ["ADMIN", false, false]);
 
   await assert.rejects(() => accounts.signInWithProvider({ provider: "google", subject: "g-eve", email: "eve@other.io", emailVerified: true }), (error: unknown) => error instanceof AccountError && error.code === "not_invited");
 
   const open = new AccountService(() => readAccountConfig({ FRONTEND_URL: "http://app.test", QUALNEXA_OPEN_SIGNUP: "true" }));
-  assert.equal((await open.register({ name: "Eve", email: "eve@other.io", password: PASSWORD })).account.role, "MEMBER");
+  const eve = (await open.register({ name: "Eve", email: "eve@other.io", password: PASSWORD })).account;
+  assert.equal(eve.role, "ADMIN");
+  assert.equal(new Set([INITIAL_WORKSPACE, account.workspace, eve.workspace]).size, 3);
 });
 
 test("QUALNEXA_ADMIN_EMAILS reserves the first account", async () => {
   const accounts = await service({ QUALNEXA_ADMIN_EMAILS: "boss@company.com" });
   await rejects(accounts.register({ name: "Eve", email: "eve@company.com", password: PASSWORD }), "not_invited");
-  assert.equal((await accounts.register({ name: "Boss", email: "boss@company.com", password: PASSWORD })).account.role, "ADMIN");
+  const { account: boss } = await accounts.register({ name: "Boss", email: "boss@company.com", password: PASSWORD });
+  assert.deepEqual([boss.role, boss.owner, boss.workspace], ["ADMIN", true, INITIAL_WORKSPACE]);
 });
 
 test("an invitation survives an email that cannot be sent, and its link works", async () => {
@@ -101,11 +109,11 @@ test("an invitation survives an email that cannot be sent, and its link works", 
   const accounts = new AccountService(() => readAccountConfig({ FRONTEND_URL: "https://q.test", RESEND_API_KEY: "re_1", EMAIL_FROM: "a@b.test", QUALNEXA_OPEN_SIGNUP: "true" }), refuses);
   const admin = await accounts.signInWithProvider({ provider: "google", subject: "g-ada", email: "ada@example.com", emailVerified: true, name: "Ada" });
 
-  const sent = await accounts.invite(admin, "new@else.org", "MEMBER");
+  const sent = await accounts.invite(admin, "new@else.org", "MEMBER", true);
   assert.equal(sent.delivery, "failed");
   assert.match(sent.problem ?? "", /own email address/);
-  assert.equal((await accounts.listInvitations()).length, 1);
-  assert.doesNotMatch(JSON.stringify(await accounts.listInvitations()), /token|link/i);
+  assert.equal((await accounts.listInvitations(INITIAL_WORKSPACE)).length, 1);
+  assert.doesNotMatch(JSON.stringify(await accounts.listInvitations(INITIAL_WORKSPACE)), /token|link/i);
 
   const token = decodeURIComponent(/^https:\/\/q\.test\/#\/auth\/invite\?token=(.+)$/.exec(sent.link)?.[1] ?? "");
   assert.equal((await accounts.acceptInvitation(token, "New", PASSWORD)).email, "new@else.org");
@@ -115,29 +123,77 @@ test("an invitation creates a verified account with its role, once", async () =>
   const accounts = await service();
   const { account: admin } = await accounts.register({ name: "Ada", email: "ada@example.com", password: PASSWORD });
 
-  const { invitation } = await accounts.invite(admin, "new@else.org", "ADMIN");
-  assert.equal((await accounts.listInvitations()).length, 1);
+  const { invitation } = await accounts.invite(admin, "new@else.org", "ADMIN", true);
+  assert.equal((await accounts.listInvitations(INITIAL_WORKSPACE)).length, 1);
   const token = tokenFromMailbox("new@else.org", "invite");
   assert.equal((await accounts.invitation(token)).invitedBy, "Ada");
 
   const joined = await accounts.acceptInvitation(token, "New", PASSWORD);
   assert.equal(joined.role, "ADMIN");
   assert.equal(joined.verified, true);
-  assert.equal((await accounts.listInvitations()).length, 0);
+  assert.equal((await accounts.listInvitations(INITIAL_WORKSPACE)).length, 0);
   await rejects(accounts.acceptInvitation(token, "Again", PASSWORD), "invalid_invitation");
-  await rejects(accounts.invite(admin, "new@else.org", "MEMBER"), "exists");
+  await rejects(accounts.invite(admin, "new@else.org", "MEMBER", true), "exists");
 
   // A cancelled invitation cannot be used, and Google sign-in honours a pending one.
-  const second = await accounts.invite(admin, "cancel@else.org", "MEMBER");
+  const second = await accounts.invite(admin, "cancel@else.org", "MEMBER", true);
   const cancelledToken = tokenFromMailbox("cancel@else.org", "invite");
-  await accounts.cancelInvitation(second.invitation.id);
+  await accounts.cancelInvitation(INITIAL_WORKSPACE, second.invitation.id);
   await rejects(accounts.acceptInvitation(cancelledToken, "X", PASSWORD), "invalid_invitation");
 
-  await accounts.invite(admin, "guest@else.org", "MEMBER");
+  await accounts.invite(admin, "guest@else.org", "MEMBER", true);
   const viaGoogle = await accounts.signInWithProvider({ provider: "google", subject: "g-guest", email: "Guest@Else.org", emailVerified: true, name: "Guest" });
   assert.equal(viaGoogle.role, "MEMBER");
   assert.deepEqual(viaGoogle.providers, ["google"]);
   assert.equal(invitation.role, "ADMIN");
+});
+
+test("an invitation gives a space of its own, or shares the one of whoever invites", async () => {
+  const accounts = await service();
+  const { account: admin } = await accounts.register({ name: "Ada", email: "ada@example.com", password: PASSWORD });
+
+  await accounts.invite(admin, "own@else.org", "MEMBER", undefined);
+  const own = await accounts.acceptInvitation(tokenFromMailbox("own@else.org", "invite"), "Own", PASSWORD);
+  assert.deepEqual([own.role, own.owner, own.workspace === admin.workspace], ["ADMIN", false, false]);
+
+  await accounts.invite(admin, "shared@else.org", "MEMBER", true);
+  const shared = await accounts.acceptInvitation(tokenFromMailbox("shared@else.org", "invite"), "Shared", PASSWORD);
+  assert.deepEqual([shared.role, shared.workspace], ["MEMBER", admin.workspace]);
+
+  // Each administrator manages the people and the invitations of their space, and no others.
+  const { invitation } = await accounts.invite(own, "third@else.org", "MEMBER", true);
+  assert.deepEqual((await accounts.listInvitations(admin.workspace)).length, 0);
+  await assert.rejects(accounts.cancelInvitation(admin.workspace, invitation.id), /not found/i);
+  await assert.rejects(accounts.resendInvitation(admin, invitation.id), /not found/i);
+  await assert.rejects(updateMembership(admin.workspace, own.id, { status: "DISABLED" }), /not found/i);
+  // Two spaces can invite the same person: the second invitation does not take away the first.
+  await accounts.invite(admin, "third@else.org", "MEMBER", true);
+  assert.equal((await accounts.listInvitations(own.workspace)).length, 1);
+});
+
+test("the owner of the installation stays as an active administrator", async () => {
+  const accounts = await service();
+  const { account: owner } = await accounts.register({ name: "Ada", email: "ada@example.com", password: PASSWORD });
+  await accounts.invite(owner, "bo@else.org", "ADMIN", true);
+  await accounts.acceptInvitation(tokenFromMailbox("bo@else.org", "invite"), "Bo", PASSWORD);
+  await assert.rejects(updateMembership(owner.workspace, owner.id, { role: "MEMBER" }), (error: unknown) => error instanceof AccountError && error.code === "last_owner");
+});
+
+test("an installation from before gets its owner once: the one in its configuration, or the first administrator", async () => {
+  const accounts = await service();
+  const { account: first } = await accounts.register({ name: "Ada", email: "ada@example.com", password: PASSWORD });
+  await accounts.invite(first, "boss@else.org", "ADMIN", true);
+  const boss = await accounts.acceptInvitation(tokenFromMailbox("boss@else.org", "invite"), "Boss", PASSWORD);
+  const owners = async () => (await listAccounts(first.workspace)).filter((account) => account.owner).map((account) => account.id);
+
+  await run("UPDATE users SET instance_admin = 0");
+  await ensureOwner(["boss@else.org"]);
+  assert.deepEqual(await owners(), [boss.id]);
+  await ensureOwner(["ada@example.com"]);
+  assert.deepEqual(await owners(), [boss.id]);
+  await run("UPDATE users SET instance_admin = 0");
+  await ensureOwner([]);
+  assert.deepEqual(await owners(), [first.id]);
 });
 
 test("provider sign-in links to the account with the same email and needs a verified email", async () => {
@@ -162,21 +218,22 @@ test("the last active administrator cannot be demoted or disabled; disabling clo
   const { account: admin } = await accounts.register({ name: "Ada", email: "ada@example.com", password: PASSWORD });
   await accounts.verifyEmail(tokenFromMailbox("ada@example.com", "verify"));
 
-  await assert.rejects(() => updateMembership(admin.id, { role: "MEMBER" }), (error: unknown) => error instanceof AccountError && error.code === "last_admin");
-  await assert.rejects(() => updateMembership(admin.id, { status: "DISABLED" }), (error: unknown) => error instanceof AccountError && error.code === "last_admin");
+  await assert.rejects(() => updateMembership(INITIAL_WORKSPACE, admin.id, { role: "MEMBER" }), (error: unknown) => error instanceof AccountError && error.code === "last_admin");
+  await assert.rejects(() => updateMembership(INITIAL_WORKSPACE, admin.id, { status: "DISABLED" }), (error: unknown) => error instanceof AccountError && error.code === "last_admin");
 
-  const { account: member } = await accounts.register({ name: "Bo", email: "bo@example.com", password: PASSWORD });
-  await accounts.verifyEmail(tokenFromMailbox("bo@example.com", "verify"));
+  await accounts.invite(admin, "bo@example.com", "MEMBER", true);
+  const member = await accounts.acceptInvitation(tokenFromMailbox("bo@example.com", "invite"), "Bo", PASSWORD);
   const session = await createSession(member.id, 14);
   assert.equal((await resolveSession(session, 14))?.id, member.id);
 
-  await updateMembership(member.id, { status: "DISABLED" });
+  await updateMembership(INITIAL_WORKSPACE, member.id, { status: "DISABLED" });
   assert.equal(await resolveSession(session, 14), undefined);
   assert.equal(await countUserSessions(member.id), 0);
   await rejects(accounts.login("bo@example.com", PASSWORD), "disabled");
 
-  await updateMembership(member.id, { status: "ACTIVE", role: "ADMIN" });
-  assert.equal((await updateMembership(admin.id, { role: "MEMBER" })).role, "MEMBER", "another admin remains");
+  await updateMembership(INITIAL_WORKSPACE, member.id, { status: "ACTIVE", role: "ADMIN" });
+  await run("UPDATE users SET instance_admin = 1 - instance_admin");
+  assert.equal((await updateMembership(INITIAL_WORKSPACE, admin.id, { role: "MEMBER" })).role, "MEMBER", "another admin remains");
 });
 
 test("sessions expire, slide with use and are closed by a password reset", async () => {

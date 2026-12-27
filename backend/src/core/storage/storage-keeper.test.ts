@@ -17,6 +17,9 @@ import type { ExecutionJob } from "../execution/model.js";
 import { updateSettings } from "../settings/settings-store.js";
 import { configureRemoteStore, openArtifact } from "./execution-files.js";
 import { retentionDays, storageProblem, storeFinishedExecution, sweepStorage } from "./storage-keeper.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
+
+const OWNER = { workspace: INITIAL_WORKSPACE, owner: true };
 
 const previous = process.env.QUALNEXA_DATA_DIR;
 const s3 = await startFakeS3();
@@ -109,7 +112,7 @@ test("during an outage files and logs are served from the server, and stored whe
   s3.failWith({ status: 503, code: "SlowDown" });
   await storeFinishedExecution(await finished("e4", { "report.html": "ok" }));
 
-  assert.equal((await getExecutionJob("e4"))?.status, "PASSED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, "e4"))?.status, "PASSED");
   assert.equal(await textOf("e4", "report.html"), "ok");
   assert.equal((await readLogEntries("e4", 0, 100)).entries.length, 5);
   assert.equal(await logRows("e4"), 5);
@@ -180,11 +183,11 @@ for (const remote of [false, true]) {
     for (const [id, days] of [["d31", 31], ["d29", 29]] as const) {
       await storeFinishedExecution(await finished(id, { "a.html": id, "b.png": id }, { at: new Date(Date.now() - days * day) }));
     }
-    await updateSettings({ QUALNEXA_FILES_RETENTION_DAYS: 30, QUALNEXA_LOGS_RETENTION_DAYS: "30" }, "admin@example.com");
+    await updateSettings(OWNER, { QUALNEXA_FILES_RETENTION_DAYS: 30, QUALNEXA_LOGS_RETENTION_DAYS: "30" }, "admin@example.com");
     assert.equal(await sweepStorage(), undefined);
     await sweepStorage();
 
-    const old = await getExecutionJob("d31");
+    const old = await getExecutionJob(INITIAL_WORKSPACE, "d31");
     assert.equal(old?.status, "PASSED");
     assert.deepEqual(old?.artifacts, []);
     assert.ok(old?.filesExpiredAt);
@@ -192,7 +195,7 @@ for (const remote of [false, true]) {
     assert.deepEqual(await readLogEntries("d31", 0, 10), { entries: [], hasMore: false, expired: true });
     assert.deepEqual(await readLastLogEntries("d31", 10), []);
 
-    assert.equal((await getExecutionJob("d29"))?.artifacts.length, 2);
+    assert.equal((await getExecutionJob(INITIAL_WORKSPACE, "d29"))?.artifacts.length, 2);
     assert.equal(await textOf("d29", "b.png"), "d29");
     assert.equal((await readLogEntries("d29", 0, 10)).entries.length, 5);
     if (remote) assert.deepEqual([...s3.files.keys()].sort(), ["artifacts/d29/a.html", "artifacts/d29/b.png", "logs/d29.jsonl.gz"]);
@@ -203,7 +206,7 @@ for (const remote of [false, true]) {
 test("a run published late is kept from the day it was published", async () => {
   const job = await finished("late", { "a.html": "ok" });
   await saveExecutionJob({ ...job, finishedAt: "2020-01-01T00:00:00.000Z" });
-  await updateSettings({ QUALNEXA_FILES_RETENTION_DAYS: 1 }, "admin@example.com");
+  await updateSettings(OWNER, { QUALNEXA_FILES_RETENTION_DAYS: 1 }, "admin@example.com");
   await sweepStorage();
   assert.equal(await textOf("late", "a.html"), "ok");
 });

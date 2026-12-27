@@ -22,7 +22,7 @@ import { lockDirectory } from "./directory-lock.js";
 import { MIGRATIONS } from "./schema.js";
 
 const setting = (key: string, value = "v") =>
-  run("INSERT INTO settings (key, value, secret, updated_at) VALUES (?, ?, 0, 'now')", key, value);
+  run("INSERT INTO settings (workspace_id, key, value, secret, updated_at) VALUES ('initial', ?, ?, 0, 'now')", key, value);
 const keys = async () => (await all<{ key: string }>("SELECT key FROM settings ORDER BY key")).map((row) => row.key);
 
 let folder: string;
@@ -110,6 +110,35 @@ test("an embedded database keeps its data; a server that does not answer is repo
 
     await assert.rejects(openDatabase({ url: "postgresql://127.0.0.1:1/none" }), DatabaseUnavailableError);
     await assert.rejects(openDatabase({ url: "mysql://127.0.0.1/none" }), /postgresql:\/\//);
+  } finally {
+    await closeDatabase();
+  }
+});
+
+test("what there was before the spaces stays together in the initial one", async () => {
+  await closeTempDatabase();
+  const at = "2026-12-01T00:00:00.000Z";
+  try {
+    // The last version without spaces, with data of its tables.
+    const before = MIGRATIONS.findIndex((sql) => sql.includes("workspace_id"));
+    await openDatabase({ directory: join(folder, "earlier") }, MIGRATIONS.slice(0, before));
+    await run("INSERT INTO users (id, email, name, role, status, created_at) VALUES ('u', 'ana@a.test', 'Ana', 'ADMIN', 'ACTIVE', ?)", at);
+    await run("INSERT INTO auth_tokens (id, token_hash, kind, email, role, created_at, expires_at) VALUES ('i', 'h', 'INVITE', 'b@a.test', 'MEMBER', ?, ?), ('v', 'h2', 'VERIFY_EMAIL', 'ana@a.test', NULL, ?, ?)", at, at, at, at);
+    await run("INSERT INTO projects (id, location, manifest, created_at, updated_at) VALUES ('p', 'ci:p', '{}', ?, ?)", at, at);
+    await run("INSERT INTO executions (id, project_id, status, trigger, created_at, data) VALUES ('e', 'p', 'PASSED', 'CI', ?, '{}')", at);
+    await run("INSERT INTO runners (id, name, platform, prefix, hash, members_can_run, created_at, created_by, device_id) VALUES ('r', 'Mac', 'darwin', 'x', 'y', 0, ?, 'ana', 'd')", at);
+    await run("INSERT INTO settings (key, value, secret, updated_at) VALUES ('k', 'v', 0, ?)", at);
+
+    await migrate();
+    for (const table of ["users", "projects", "executions", "runners", "settings"]) {
+      assert.deepEqual((await all<{ workspace_id: string }>(`SELECT workspace_id FROM ${table}`)).map((row) => row.workspace_id), ["initial"], table);
+    }
+    // An invitation that was already sent is still to join the team.
+    assert.deepEqual(await all("SELECT id, workspace_id, shares FROM auth_tokens ORDER BY id"), [{ id: "i", workspace_id: "initial", shares: 1 }, { id: "v", workspace_id: null, shares: 0 }]);
+
+    await run("INSERT INTO projects (id, workspace_id, location, manifest, created_at, updated_at) VALUES ('p2', 'other', 'ci:p', '{}', ?, ?)", at, at);
+    await assert.rejects(run("INSERT INTO projects (id, workspace_id, location, manifest, created_at, updated_at) VALUES ('p3', 'other', 'ci:p', '{}', ?, ?)", at, at), isUniqueViolation);
+    await assert.rejects(run("INSERT INTO projects (id, location, manifest, created_at, updated_at) VALUES ('p4', 'ci:q', '{}', ?, ?)", at, at), /workspace_id/);
   } finally {
     await closeDatabase();
   }

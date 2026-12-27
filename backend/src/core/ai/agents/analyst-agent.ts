@@ -4,6 +4,7 @@ import { FRAMEWORK_SKILLS } from "../../../adapters/ai/skills/framework-skills.j
 import type { ExecutionJob, ExecutionTestResult } from "../../execution/model.js";
 import { getExecutionJob, listExecutions } from "../../execution/execution-store.js";
 import { testKeyOf } from "../../analytics/test-identity.js";
+import type { WorkspaceId } from "../../workspaces/workspace.js";
 import { toolRunner, type AgentTool } from "../agent-loop.js";
 import { prepareText } from "../redact.js";
 import { refOf, skillsOfFrameworks, type AnalystSkill, type SkillRef } from "../skills/skill.js";
@@ -40,14 +41,14 @@ export function skillTool(given: AnalystSkill[], opened: (skill: SkillRef) => vo
 const CANDIDATES = 10;
 
 /** The last run that passed before this one: with the same tests if there is one, else the newest. */
-async function lastPassed(job: ExecutionJob): Promise<ExecutionJob | undefined> {
+async function lastPassed(workspace: WorkspaceId, job: ExecutionJob): Promise<ExecutionJob | undefined> {
   const before = job.startedAt ?? job.finishedAt ?? new Date().toISOString();
   const failing = new Set((job.result?.tests ?? []).filter((test) => test.status === "FAILED").map(testKeyOf));
-  const passed = (await listExecutions({ projectId: job.projectId, statuses: ["PASSED"] }, 30)).items
+  const passed = (await listExecutions(workspace, { projectId: job.projectId, statuses: ["PASSED"] }, 30)).items
     .filter((item) => item.id !== job.id && item.createdAt < before).slice(0, CANDIDATES);
   let newest: ExecutionJob | undefined;
   for (const { id } of passed) {
-    const candidate = await getExecutionJob(id);
+    const candidate = await getExecutionJob(workspace, id);
     newest ??= candidate;
     if (candidate?.result?.tests.some((test) => failing.has(testKeyOf(test)))) return candidate;
   }
@@ -61,8 +62,8 @@ const describe = (job: ExecutionJob) => ({
 });
 
 /** What is different from the last good run; nothing if there is none. */
-export async function compareWithLastPassed(job: ExecutionJob) {
-    const good = await lastPassed(job);
+export async function compareWithLastPassed(workspace: WorkspaceId, job: ExecutionJob) {
+    const good = await lastPassed(workspace, job);
     if (!good) return undefined;
     const now = new Map((job.result?.tests ?? []).map((test) => [testKeyOf(test), test]));
     const then = new Map((good.result?.tests ?? []).map((test) => [testKeyOf(test), test]));
@@ -84,8 +85,8 @@ const compareTool: AgentTool<any> = {
     inputSchema: { type: "object", properties: { executionId: { type: "string" } }, required: ["executionId"], additionalProperties: false },
   },
   input: z.object({ executionId: z.string().min(1) }),
-  run: async ({ executionId }: { executionId: string }) =>
-    (await compareWithLastPassed(await requireExecution(executionId))) ?? { message: "This project has no earlier run that passed." },
+  run: async ({ executionId }: { executionId: string }, workspace: WorkspaceId) =>
+    (await compareWithLastPassed(workspace, await requireExecution(workspace, executionId))) ?? { message: "This project has no earlier run that passed." },
 };
 
 /** For the chat: everything that it had and the comparison. */
@@ -95,8 +96,8 @@ export const CHAT_TOOLS = [...ASSISTANT_TOOLS, compareTool];
  * What almost every question needs, read before asking the model: without it
  * the first answer of the model is only a request for these same data.
  */
-export async function chatSnapshot(executionId?: string): Promise<string> {
-  const run = toolRunner(CHAT_TOOLS);
+export async function chatSnapshot(workspace: WorkspaceId, executionId?: string): Promise<string> {
+  const run = toolRunner(CHAT_TOOLS, workspace);
   const wanted: [string, string, unknown][] = [
     ["Quality of the last 7 days", "quality_overview", { days: 7 }],
     ["Latest executions", "list_executions", { limit: 10 }],

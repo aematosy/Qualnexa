@@ -30,6 +30,8 @@ export interface AiConfig {
   baseUrl: string | undefined;
   effort: AiEffort;
   apiKey: string | undefined;
+  /** Never with the credentials that the server has: they are of someone else. */
+  ownKeys: boolean;
   /** Catalog entry of the provider (capabilities, protocol). */
   entry: ProviderEntry;
   /** Azure OpenAI only. */
@@ -75,14 +77,16 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
   const effort: AiEffort = EFFORTS.includes(effortRaw) ? effortRaw : "high";
   const model = env.QUALNEXA_AI_MODEL?.trim() || entry.defaultModel;
   const apiKey = entry.keyEnv ? env[entry.keyEnv]?.trim() || undefined : undefined;
-  const base = { provider, model, effort, apiKey, entry };
+  const ownKeys = env.QUALNEXA_AI_OWN_KEYS === "true";
+  const base = { provider, model, effort, apiKey, entry, ownKeys };
 
   if (!known) {
     return { ...base, baseUrl: undefined, ready: false, detail: `Unknown AI provider "${raw}". Choose one in Settings → AI provider.` };
   }
 
   if (entry.kind === "anthropic") {
-    const hasCredential = Boolean(apiKey || env.ANTHROPIC_AUTH_TOKEN?.trim() || anthropicProfileExists());
+    // The credentials of the server are of whoever installed it.
+    const hasCredential = Boolean(apiKey || (!ownKeys && (env.ANTHROPIC_AUTH_TOKEN?.trim() || anthropicProfileExists())));
     return {
       ...base, baseUrl: undefined,
       ready: hasCredential,

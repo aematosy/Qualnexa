@@ -1,3 +1,5 @@
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
+
 import type {
   FastifyInstance,
 } from "fastify";
@@ -59,7 +61,7 @@ import {
 } from "../environment/doctor-service.js";
 
 import {
-  effectiveEnv,
+  installationEnv,
 } from "../core/settings/settings-store.js";
 
 const { version: VERSION } =
@@ -88,7 +90,7 @@ function maskClientId(
 }
 
 async function readAuthProviders() {
-  const env = await effectiveEnv();
+  const env = await installationEnv();
   return {
     google: {
       enabled: Boolean(
@@ -133,7 +135,7 @@ async function readAuthProviders() {
 }
 
 /** Nothing about the machine: whoever is invited has no use for it. */
-async function hostedSummary() {
+async function hostedSummary(owner: boolean) {
   const config = await readAccountConfig();
   return {
     hosted: true,
@@ -149,8 +151,8 @@ async function hostedSummary() {
       maxFiles: MAX_INGEST_FILES,
       maxPerMinute: MAX_INGEST_PER_MINUTE,
     },
-    storage: describeStorage().kind,
-    backup: backupStatus(),
+    // Of the installation: only for whoever looks after it.
+    ...(owner ? { storage: describeStorage().kind, backup: backupStatus() } : {}),
   };
 }
 
@@ -160,8 +162,10 @@ export async function settingsRoutes(
 
   app.get(
     "/api/settings/summary",
-    async () => {
-      if (isHosted()) return hostedSummary();
+    async (request, reply) => {
+      if (isHosted()) return hostedSummary(request.account?.owner === true);
+      // What follows tells about this computer.
+      if (request.account && request.account.workspace !== INITIAL_WORKSPACE) return reply.code(403).send({ message: "Only the space of whoever installed this Qualnexa sees its computer." });
 
       const allowedRoots = getAllowedRoots();
       const doctor = await runDoctor();

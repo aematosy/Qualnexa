@@ -3,11 +3,13 @@ import { randomUUID } from "node:crypto";
 import type { Role } from "../accounts/account-store.js";
 import { closeExecution } from "../execution/close-execution.js";
 import { appendLogEntries } from "../execution/execution-log-store.js";
-import { getExecutionJob, getLiveExecutionJob, isActiveStatus, listActiveExecutionJobs, saveExecutionJob } from "../execution/execution-store.js";
+import { getExecutionJobOfAnySpace, getLiveExecutionJob, isActiveStatus, listActiveExecutionJobsOfAnySpace, saveExecutionJob } from "../execution/execution-store.js";
 import type { ExecutionJob, ExecutionPlan, ExecutionRequest, ReadinessCheck } from "../execution/model.js";
 import type { RemoteExecutor } from "../execution/remote-executor.js";
 import type { GitHubLink, ProjectManifest } from "../project/model.js";
+import { workspaceOfProject } from "../project/project-store.js";
 import { effectiveEnv } from "../settings/settings-store.js";
+import type { WorkspaceId } from "../workspaces/workspace.js";
 import { GitHubClient, GitHubError } from "./github-client.js";
 import { describeWorkflow, workflowValues, type WorkflowDescription } from "./workflow-file.js";
 
@@ -18,15 +20,18 @@ const MAX_REFUSALS = 3;
 
 export class GitHubNotConfiguredError extends Error {
   constructor() {
-    super("The key of GitHub is missing. An administrator saves it in Settings → GitHub.");
+    super("The key of GitHub is missing. An administrator of your space saves it in Settings → GitHub.");
   }
 }
 
-export async function gitHubClient(): Promise<GitHubClient> {
-  const token = (await effectiveEnv()).QUALNEXA_GITHUB_TOKEN;
+/** With the key of that space. */
+export async function gitHubClient(workspace: WorkspaceId): Promise<GitHubClient> {
+  const token = (await effectiveEnv(workspace)).QUALNEXA_GITHUB_TOKEN;
   if (!token) throw new GitHubNotConfiguredError();
   return new GitHubClient(token);
 }
+
+const clientOf = async (projectId: string) => gitHubClient(await workspaceOfProject(projectId));
 
 /** The GitHub Actions run that a publication says it comes from. */
 export function gitHubRunOf(origin: { pipelineUrl?: string | undefined; externalId?: string | undefined }): number | undefined {
@@ -52,8 +57,8 @@ export class GitHubRunService implements RemoteExecutor {
     return role === "ADMIN" || (role !== undefined && project.github?.membersCanRun === true);
   }
 
-  async describe(link: Pick<GitHubLink, "repository" | "workflow" | "branch">): Promise<WorkflowDescription> {
-    return describeWorkflow(await (await gitHubClient()).workflowSource(link.repository, link.workflow, link.branch));
+  async describe(workspace: WorkspaceId, link: Pick<GitHubLink, "repository" | "workflow" | "branch">): Promise<WorkflowDescription> {
+    return describeWorkflow(await (await gitHubClient(workspace)).workflowSource(link.repository, link.workflow, link.branch));
   }
 
   async plan(project: ProjectManifest, request: ExecutionRequest): Promise<ExecutionPlan> {
@@ -62,7 +67,7 @@ export class GitHubRunService implements RemoteExecutor {
     let values: Record<string, string> = {};
 
     try {
-      const workflow = await this.describe(link);
+      const workflow = await this.describe(await workspaceOfProject(project.id), link);
       const checked = workflowValues(workflow.inputs, request.parameters ?? {});
       values = checked.values;
       readiness.push(workflow.runnable
@@ -89,7 +94,7 @@ export class GitHubRunService implements RemoteExecutor {
     const earlier = this.startedPlans.get(plan.id);
     if (earlier) {
       const job = await earlier;
-      return { job: await getExecutionJob(job.id) ?? job, created: false };
+      return { job: await getExecutionJobOfAnySpace(job.id) ?? job, created: false };
     }
     const creating = this.dispatch(project, plan);
     this.startedPlans.set(plan.id, creating);
@@ -103,7 +108,7 @@ export class GitHubRunService implements RemoteExecutor {
 
   private async dispatch(project: ProjectManifest, plan: ExecutionPlan): Promise<ExecutionJob> {
     const link = linkOf(project);
-    const client = await gitHubClient();
+    const client = await clientOf(project.id);
     const inputs = Object.fromEntries(Object.entries(plan.parameters ?? {}).map(([name, value]) => [name, String(value)]));
 
     const job = await saveExecutionJob({
@@ -133,14 +138,14 @@ export class GitHubRunService implements RemoteExecutor {
 
   async cancel(job: ExecutionJob): Promise<void> {
     if (!job.github) return;
-    await (await gitHubClient()).cancel(job.github.repository, job.github.runId);
+    await (await clientOf(job.projectId)).cancel(job.github.repository, job.github.runId);
     appendLogEntries(job.id, [{ stream: "system", text: "Cancellation requested to GitHub." }]);
     this.follow();
   }
 
   /** Follows what is running in GitHub, also what was running before a restart. Asks nothing when there is nothing. */
   follow(): void {
-    if (this.timer || this.stopped || !listActiveExecutionJobs().some((job) => job.github)) return;
+    if (this.timer || this.stopped || !listActiveExecutionJobsOfAnySpace().some((job) => job.github)) return;
     this.timer = setTimeout(() => {
       void this.check().finally(() => {
         this.timer = undefined;
@@ -156,10 +161,10 @@ export class GitHubRunService implements RemoteExecutor {
   }
 
   private async check(): Promise<void> {
-    for (const { id, github } of listActiveExecutionJobs()) {
+    for (const { id, projectId, github } of listActiveExecutionJobsOfAnySpace()) {
       if (!github) continue;
       try {
-        const run = await (await gitHubClient()).run(github.repository, github.runId);
+        const run = await (await clientOf(projectId)).run(github.repository, github.runId);
         this.refusals.delete(id);
         await this.apply(id, run);
       } catch (error) {

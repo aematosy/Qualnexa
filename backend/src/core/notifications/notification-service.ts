@@ -28,8 +28,16 @@ import {
 } from "../accounts/mailer.js";
 
 import {
-  effectiveEnv,
+  installationEnv,
 } from "../settings/settings-store.js";
+
+import type {
+  WorkspaceId,
+} from "../workspaces/workspace.js";
+
+import {
+  workspaceOfProject,
+} from "../project/project-store.js";
 
 import {
   detectEvents,
@@ -75,9 +83,9 @@ const TIMEOUT_MS = 10_000;
 
 /** What the service needs from AI Insights (kept narrow for tests). */
 export interface TriageSource {
-  status(): Promise<{ ready: boolean }>;
-  startExecutionTriage(executionId: string): Promise<{ id: string; status: string }>;
-  getAnalysis(id: string): Promise<{ status: string; result?: unknown; error?: string | undefined }>;
+  status(workspace: WorkspaceId): Promise<{ ready: boolean }>;
+  startExecutionTriage(workspace: WorkspaceId, executionId: string): Promise<{ id: string; status: string }>;
+  getAnalysis(workspace: WorkspaceId, id: string): Promise<{ status: string; result?: unknown; error?: string | undefined }>;
 }
 
 export interface NotificationServiceOptions {
@@ -120,19 +128,20 @@ export class NotificationService {
   }
 
   static async allowAnyHost(): Promise<boolean> {
-    return (await effectiveEnv()).QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST?.trim().toLowerCase() === "true";
+    return (await installationEnv()).QUALNEXA_NOTIFICATIONS_ALLOW_ANY_HOST?.trim().toLowerCase() === "true";
   }
 
   /** Entry point for finished executions; resolves when every alert (not the AI follow-up) was handled. */
   async handleExecutionFinished(job: ExecutionJob): Promise<DeliveryRecord[]> {
     if (!isFailingExecution(job) && job.status !== "PASSED") return [];
 
-    const rules = (await listRules()).filter((rule) => rule.enabled);
+    const workspace = await workspaceOfProject(job.projectId);
+    const rules = (await listRules(workspace)).filter((rule) => rule.enabled);
     if (rules.length === 0) return [];
 
-    const history = await listProjectExecutionsSince(job.projectId, new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString());
+    const history = await listProjectExecutionsSince(workspace, job.projectId, new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString());
     const detected = detectEvents(job, history);
-    const channels = new Map((await listChannels()).map((channel) => [channel.id, channel]));
+    const channels = new Map((await listChannels(workspace)).map((channel) => [channel.id, channel]));
     const frontendUrl = (await this.config()).frontendUrl;
     const work: Array<Promise<DeliveryRecord>> = [];
     const aiTargets = new Map<string, { rule: NotificationRule; channel: ChannelTarget }>();
@@ -144,7 +153,7 @@ export class NotificationService {
         for (const channelId of rule.channelIds) {
           const channel = channels.get(channelId);
           if (!channel?.enabled) continue;
-          work.push(this.deliver({ rule, channel, event, kind: "ALERT", job, message, dedupKey: this.dedupKey(rule, channel, event, job, detected) }));
+          work.push(this.deliver(workspace, { rule, channel, event, kind: "ALERT", job, message, dedupKey: this.dedupKey(rule, channel, event, job, detected) }));
           if (rule.includeAi && FAILING.has(job.status)) aiTargets.set(`${rule.id}|${channel.id}`, { rule, channel });
         }
       }
@@ -153,7 +162,7 @@ export class NotificationService {
     const records = await Promise.all(work);
 
     if (aiTargets.size > 0) {
-      void this.followUpWithAi(job, [...aiTargets.values()]).catch((error: unknown) => {
+      void this.followUpWithAi(workspace, job, [...aiTargets.values()]).catch((error: unknown) => {
         console.error("AI follow-up failed", error instanceof Error ? error.message : error);
       });
     }
@@ -162,10 +171,10 @@ export class NotificationService {
   }
 
   /** Sends an example message through one channel. */
-  async testChannel(channelId: string): Promise<DeliveryRecord> {
-    const channel = await getChannel(channelId);
+  async testChannel(workspace: WorkspaceId, channelId: string): Promise<DeliveryRecord> {
+    const channel = await getChannel(workspace, channelId);
     if (!channel) throw new NotificationError(404, "Channel not found.");
-    return this.deliver({ channel, event: "TEST", kind: "TEST", message: testMessage(channel.name, (await this.config()).frontendUrl) });
+    return this.deliver(workspace, { channel, event: "TEST", kind: "TEST", message: testMessage(channel.name, (await this.config()).frontendUrl) });
   }
 
   private dedupKey(rule: NotificationRule, channel: ChannelTarget, event: NotificationEvent, job: ExecutionJob, detected: DetectedEvents): string {
@@ -175,7 +184,7 @@ export class NotificationService {
     return createHash("sha256").update([rule.id, channel.id, event, job.projectId, detected.scope.environment, detected.scope.branch, signature].join("|")).digest("hex");
   }
 
-  private async deliver(input: {
+  private async deliver(workspace: WorkspaceId, input: {
     rule?: NotificationRule;
     channel: ChannelTarget;
     event: NotificationEvent | "TEST";
@@ -196,7 +205,7 @@ export class NotificationService {
     };
 
     if (input.dedupKey && await wasSentSince(input.dedupKey, new Date(Date.now() - DEDUP_WINDOW_MS).toISOString())) {
-      return recordDelivery({ ...base, status: "SUPPRESSED", attempts: 0, error: "Same alert already sent in the last 6 hours." });
+      return recordDelivery(workspace, { ...base, status: "SUPPRESSED", attempts: 0, error: "Same alert already sent in the last 6 hours." });
     }
 
     let attempts = 0;
@@ -210,14 +219,14 @@ export class NotificationService {
         const failure = error instanceof SendError ? error : new SendError(error instanceof Error ? error.message : "Delivery failed.", false);
         const delay = this.retryDelaysMs[attempts - 1];
         if (!failure.retryable || delay === undefined) {
-          return whenAvailable(() => recordDelivery({ ...base, status: "FAILED", attempts, error: failure.message.slice(0, 500) }));
+          return whenAvailable(() => recordDelivery(workspace, { ...base, status: "FAILED", attempts, error: failure.message.slice(0, 500) }));
         }
         await this.sleep(failure.retryAfterMs !== undefined ? Math.min(failure.retryAfterMs, 60_000) : delay);
       }
     }
 
     const sentAt = new Date().toISOString();
-    return whenAvailable(() => recordDelivery({ ...base, status: "SENT", attempts, sentAt }));
+    return whenAvailable(() => recordDelivery(workspace, { ...base, status: "SENT", attempts, sentAt }));
   }
 
   private async send(channel: ChannelTarget, message: NotificationMessage): Promise<void> {
@@ -259,32 +268,32 @@ export class NotificationService {
     throw new SendError(`${channel.type === "SLACK" ? "Slack" : "Teams"} answered ${response.status}${body ? `: ${body}` : ""}`, retryable, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined);
   }
 
-  private async followUpWithAi(job: ExecutionJob, targets: Array<{ rule: NotificationRule; channel: ChannelTarget }>): Promise<void> {
+  private async followUpWithAi(workspace: WorkspaceId, job: ExecutionJob, targets: Array<{ rule: NotificationRule; channel: ChannelTarget }>): Promise<void> {
     const skip = async (reason: string) => {
       for (const { rule, channel } of targets) {
-        await recordDelivery({ ruleId: rule.id, channelId: channel.id, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", projectId: job.projectId, executionId: job.id, status: "SKIPPED", attempts: 0, error: reason, summary: `AI analysis · ${job.projectName}` });
+        await recordDelivery(workspace, { ruleId: rule.id, channelId: channel.id, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", projectId: job.projectId, executionId: job.id, status: "SKIPPED", attempts: 0, error: reason, summary: `AI analysis · ${job.projectName}` });
       }
     };
 
     const ai = this.options.ai;
-    if (!ai || !(await ai.status()).ready) {
+    if (!ai || !(await ai.status(workspace)).ready) {
       await skip("No AI provider is ready.");
       return;
     }
 
     let analysis: { id: string; status: string };
     try {
-      analysis = await ai.startExecutionTriage(job.id);
+      analysis = await ai.startExecutionTriage(workspace, job.id);
     } catch (error) {
       await skip(error instanceof Error ? error.message : "The AI analysis could not start.");
       return;
     }
 
     const deadline = Date.now() + this.aiTimeoutMs;
-    let current = await ai.getAnalysis(analysis.id);
+    let current = await ai.getAnalysis(workspace, analysis.id);
     while (current.status === "RUNNING" && Date.now() < deadline) {
       await this.sleep(this.aiPollMs);
-      current = await ai.getAnalysis(analysis.id);
+      current = await ai.getAnalysis(workspace, analysis.id);
     }
 
     if (current.status !== "COMPLETED" || !current.result) {
@@ -293,6 +302,6 @@ export class NotificationService {
     }
 
     const message = buildAiMessage(job, current.result as Parameters<typeof buildAiMessage>[1], (await this.config()).frontendUrl);
-    await Promise.all(targets.map(({ rule, channel }) => this.deliver({ rule, channel, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", job, message })));
+    await Promise.all(targets.map(({ rule, channel }) => this.deliver(workspace, { rule, channel, event: "EXECUTION_FAILED", kind: "AI_FOLLOW_UP", job, message })));
   }
 }

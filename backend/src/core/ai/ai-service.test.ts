@@ -61,6 +61,9 @@ import {
   readProviderConfig,
   type AiConfig,
 } from "./config.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
+
+const OWNER = { workspace: INITIAL_WORKSPACE, owner: true };
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
@@ -71,7 +74,7 @@ afterEach(async () => {
   current = undefined;
 });
 
-const readyConfig: AiConfig = { provider: "ollama", model: "fake", baseUrl: "x", effort: "high", apiKey: undefined, entry: providerEntry("ollama") as ProviderEntry, ready: true, detail: "" };
+const readyConfig: AiConfig = { provider: "ollama", model: "fake", baseUrl: "x", effort: "high", apiKey: undefined, ownKeys: false, entry: providerEntry("ollama") as ProviderEntry, ready: true, detail: "" };
 
 function fakeProvider(completions: Partial<AiCompletion>[], requests: AiCompletionRequest[] = []): AiProvider {
   let index = 0;
@@ -125,10 +128,10 @@ test("execution triage runs in the background, with redacted context, and is sto
   const requests: AiCompletionRequest[] = [];
   const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: triageAnswer }] }], requests));
 
-  const started = await service.startExecutionTriage("exec-1");
+  const started = await service.startExecutionTriage(INITIAL_WORKSPACE, "exec-1");
   assert.equal(started.status, "RUNNING");
 
-  const finished = await until(() => getAnalysis(started.id), (record) => record?.status !== "RUNNING");
+  const finished = await until(() => getAnalysis(INITIAL_WORKSPACE, started.id), (record) => record?.status !== "RUNNING");
   assert.equal(finished?.status, "COMPLETED", finished?.error);
   const result = finished?.result as { findings: { verdict: string; confidence: number }[] };
   assert.deepEqual([result.findings[0]?.verdict, result.findings[0]?.confidence], ["PRODUCT_BUG", 1]);
@@ -141,22 +144,22 @@ test("execution triage runs in the background, with redacted context, and is sto
   assert.deepEqual(finished?.skills?.map((skill) => skill.id), ["root-cause", "pytest"]);
   assert.ok(requests[0]?.system.includes('Lines that begin with "E" are the error') && !requests[0].system.includes("cy.visit"), "only the skills of its tool");
 
-  assert.equal((await service.latest("execution", ["exec-1"]))[0]?.id, started.id);
+  assert.equal((await service.latest(INITIAL_WORKSPACE, "execution", ["exec-1"]))[0]?.id, started.id);
 });
 
 test("requests that cannot be analyzed fail fast and nothing is stored", async () => {
   current = await useTempDatabase();
   const service = new AiService(() => readyConfig, () => fakeProvider([]));
-  await assert.rejects(() => service.startBriefing("nope", 7, 0), /Project not found/);
+  await assert.rejects(() => service.startBriefing(INITIAL_WORKSPACE, "nope", 7, 0), /Project not found/);
 
   await saveExecutionJob({ ...failedJob(), id: "ok", status: "PASSED" });
-  await assert.rejects(() => service.startExecutionTriage("ok"), AiRequestError);
-  await assert.rejects(() => service.startExecutionTriage("missing"), /not found/);
+  await assert.rejects(() => service.startExecutionTriage(INITIAL_WORKSPACE, "ok"), AiRequestError);
+  await assert.rejects(() => service.startExecutionTriage(INITIAL_WORKSPACE, "missing"), /not found/);
 
   const notConfigured = new AiService(() => ({ ...readyConfig, ready: false, detail: "Set QUALNEXA_AI_MODEL" }), () => { throw new AiNotConfiguredError("Set QUALNEXA_AI_MODEL"); });
   await saveExecutionJob(failedJob());
-  await assert.rejects(() => notConfigured.startExecutionTriage("exec-1"), AiNotConfiguredError);
-  assert.deepEqual(await notConfigured.latest("execution", ["exec-1"]), []);
+  await assert.rejects(() => notConfigured.startExecutionTriage(INITIAL_WORKSPACE, "exec-1"), AiNotConfiguredError);
+  assert.deepEqual(await notConfigured.latest(INITIAL_WORKSPACE, "execution", ["exec-1"]), []);
 });
 
 test("the quality summary and the unstable tests are of one project", async () => {
@@ -165,22 +168,22 @@ test("the quality summary and the unstable tests are of one project", async () =
     id, name, source: { type: "LOCAL_PATH", location: `/projects/${id}` }, runtimes: [], buildTools: [], frameworks: [],
     testCatalog: { containers: [], labels: [], selectors: [], testCount: 0 }, environments: [], executionProfiles: [], inspectionStatus: "INSPECTED",
   });
-  await saveProject(manifest("proj", "pytest-demo"));
-  await saveProject(manifest("other", "other-demo"));
+  await saveProject(INITIAL_WORKSPACE, manifest("proj", "pytest-demo"));
+  await saveProject(INITIAL_WORKSPACE, manifest("other", "other-demo"));
   await saveExecutionJob(failedJob());
   await saveExecutionJob({ ...failedJob(), id: "exec-2", projectId: "other", projectName: "other-demo", status: "PASSED", result: { total: 7, passed: 7, failed: 0, skipped: 0, flaky: 0, source: "junit-xml", tests: [], failures: [] } });
 
   const requests: AiCompletionRequest[] = [];
   const answer = JSON.stringify({ headline: "One test fails.", summary: "It is a bug.", highlights: [], risks: [], recommendations: [] });
   const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: answer }] }], requests));
-  const started = await service.startBriefing("proj", 7, 0);
+  const started = await service.startBriefing(INITIAL_WORKSPACE, "proj", 7, 0);
   assert.equal(started.subject, "project:proj:days:7");
-  const done = await until(() => service.getAnalysis(started.id), (record) => record.status !== "RUNNING");
+  const done = await until(() => service.getAnalysis(INITIAL_WORKSPACE, started.id), (record) => record.status !== "RUNNING");
   assert.equal(done.status, "COMPLETED", done.error);
   assert.deepEqual((done.result as { facts: unknown }).facts, { runs: 1, passRate: 0, previousPassRate: null, tests: 2, testPassRate: 0.5 });
   assert.ok(!JSON.stringify(requests[0]?.messages ?? "").includes("other-demo"), "nothing of other projects is sent");
-  assert.deepEqual(await service.latest("briefing", ["project:other:days:7"]), []);
-  await assert.rejects(() => service.startFlakyAnalysis("proj", 7, 0), /No unstable tests of pytest-demo/);
+  assert.deepEqual(await service.latest(INITIAL_WORKSPACE, "briefing", ["project:other:days:7"]), []);
+  await assert.rejects(() => service.startFlakyAnalysis(INITIAL_WORKSPACE, "proj", 7, 0), /No unstable tests of pytest-demo/);
 });
 
 test("the assistant answers with tools, keeps the trace and continues the conversation", async () => {
@@ -195,16 +198,16 @@ test("the assistant answers with tools, keeps the trace and continues the conver
   ], requests);
   const service = new AiService(() => readyConfig, () => provider);
 
-  const conversation = await service.ask("¿Qué falló?");
-  const first = await until(() => getConversation(conversation.id), (value) => value?.status === "IDLE");
+  const conversation = await service.ask(INITIAL_WORKSPACE, "¿Qué falló?");
+  const first = await until(() => getConversation(INITIAL_WORKSPACE, conversation.id), (value) => value?.status === "IDLE");
   const [turn] = first?.turns ?? [];
   assert.equal(turn?.status, "COMPLETED", turn?.error);
   assert.equal(turn?.answer, "pytest-demo failed in exec-1 (test_negative).");
   assert.deepEqual(turn?.steps.map((step) => [step.tool, step.ok]), [["list_executions", true]]);
   assert.match(turn?.steps[0]?.summary ?? "", /exec-1/);
 
-  await service.ask("¿Y por qué?", { conversationId: conversation.id });
-  const second = await until(() => getConversation(conversation.id), (value) => value?.status === "IDLE" && value.turns.length === 2);
+  await service.ask(INITIAL_WORKSPACE, "¿Y por qué?", { conversationId: conversation.id });
+  const second = await until(() => getConversation(INITIAL_WORKSPACE, conversation.id), (value) => value?.status === "IDLE" && value.turns.length === 2);
   assert.equal(second?.turns[1]?.answer, "It is a product bug.");
   // The second turn carries the whole first exchange (question, tool call, result, answer).
   assert.equal(requests[2]?.messages.length, 5);
@@ -218,15 +221,15 @@ test("two questions sent at once to a conversation start a single turn", async (
   let handled: Promise<unknown> = Promise.resolve();
   provider.complete = async (request) => { await handled; return answer(request); };
   const service = new AiService(() => readyConfig, () => provider);
-  const { id } = await service.ask("Hello");
-  await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  const { id } = await service.ask(INITIAL_WORKSPACE, "Hello");
+  await until(() => getConversation(INITIAL_WORKSPACE, id), (value) => value?.status === "IDLE");
 
   let release = () => {};
   handled = new Promise<void>((resolve) => { release = resolve; });
-  const both = await Promise.allSettled([service.ask("One?", { conversationId: id }), service.ask("Two?", { conversationId: id })]);
+  const both = await Promise.allSettled([service.ask(INITIAL_WORKSPACE, "One?", { conversationId: id }), service.ask(INITIAL_WORKSPACE, "Two?", { conversationId: id })]);
   release();
   assert.deepEqual(both.map((item) => item.status).sort(), ["fulfilled", "rejected"]);
-  const after = await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  const after = await until(() => getConversation(INITIAL_WORKSPACE, id), (value) => value?.status === "IDLE");
   assert.equal(after?.turns.length, 2);
 });
 
@@ -236,17 +239,17 @@ test("asking twice at once for the same analysis pays for one", async () => {
   const requests: AiCompletionRequest[] = [];
   const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: triageAnswer }] }], requests));
 
-  const [a, b] = await Promise.all([service.startExecutionTriage("exec-1"), service.startExecutionTriage("exec-1")]);
+  const [a, b] = await Promise.all([service.startExecutionTriage(INITIAL_WORKSPACE, "exec-1"), service.startExecutionTriage(INITIAL_WORKSPACE, "exec-1")]);
   assert.equal(a.id, b.id);
-  await until(() => getAnalysis(a.id), (record) => record?.status !== "RUNNING");
+  await until(() => getAnalysis(INITIAL_WORKSPACE, a.id), (record) => record?.status !== "RUNNING");
   assert.equal(requests.length, 1);
 });
 
 test("work left running by a previous backend is marked FAILED at startup", async () => {
   current = await useTempDatabase();
-  await saveAnalysis({ id: "a1", kind: "execution", subject: "x", status: "RUNNING", createdAt: new Date().toISOString(), provider: "ollama", model: "m" });
+  await saveAnalysis(INITIAL_WORKSPACE, { id: "a1", kind: "execution", subject: "x", status: "RUNNING", createdAt: new Date().toISOString(), provider: "ollama", model: "m" });
   assert.equal(await recoverInterruptedAiWork(), 1);
-  assert.deepEqual([(await getAnalysis("a1"))?.status, (await getAnalysis("a1"))?.error], ["FAILED", INTERRUPTED_AI_MESSAGE]);
+  assert.deepEqual([(await getAnalysis(INITIAL_WORKSPACE, "a1"))?.status, (await getAnalysis(INITIAL_WORKSPACE, "a1"))?.error], ["FAILED", INTERRUPTED_AI_MESSAGE]);
 });
 
 test("the answer is seen while it is written and can be stopped, keeping what was written", async () => {
@@ -258,20 +261,20 @@ test("the answer is seen while it is written and can be stopped, keeping what wa
     request.signal?.addEventListener("abort", () => reject(new Error("aborted")));
   });
   const service = new AiService(() => readyConfig, () => provider);
-  const { id } = await service.ask("Tell me everything", { owner: "ana" });
-  const live = await until(() => service.getConversation(id, "ana"), (value) => value?.turns[0]?.answer === "Half an answer");
+  const { id } = await service.ask(INITIAL_WORKSPACE, "Tell me everything", { owner: "ana" });
+  const live = await until(() => service.getConversation(INITIAL_WORKSPACE, id, "ana"), (value) => value?.turns[0]?.answer === "Half an answer");
   assert.equal(live?.status, "RUNNING");
 
-  await assert.rejects(service.stop(id, "bob"), /not found/i);
-  await service.stop(id, "ana");
-  const stopped = await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  await assert.rejects(service.stop(INITIAL_WORKSPACE, id, "bob"), /not found/i);
+  await service.stop(INITIAL_WORKSPACE, id, "ana");
+  const stopped = await until(() => getConversation(INITIAL_WORKSPACE, id), (value) => value?.status === "IDLE");
   assert.deepEqual([stopped?.turns[0]?.status, stopped?.turns[0]?.answer, stopped?.messages.length], ["STOPPED", "Half an answer", 2]);
 
-  assert.equal((await service.listConversations("ana")).length, 1);
-  assert.equal((await service.listConversations("bob")).length, 0);
-  await assert.rejects(service.getConversation(id, "bob"), /not found/i);
-  await service.deleteConversation(id, "ana");
-  assert.equal((await service.listConversations("ana")).length, 0);
+  assert.equal((await service.listConversations(INITIAL_WORKSPACE, "ana")).length, 1);
+  assert.equal((await service.listConversations(INITIAL_WORKSPACE, "bob")).length, 0);
+  await assert.rejects(service.getConversation(INITIAL_WORKSPACE, id, "bob"), /not found/i);
+  await service.deleteConversation(INITIAL_WORKSPACE, id, "ana");
+  assert.equal((await service.listConversations(INITIAL_WORKSPACE, "ana")).length, 0);
 });
 
 test("a question about an execution carries which one it is", async () => {
@@ -279,15 +282,15 @@ test("a question about an execution carries which one it is", async () => {
   await saveExecutionJob(failedJob());
   const requests: AiCompletionRequest[] = [];
   const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: "A timeout." }] }], requests));
-  const { id } = await service.ask("Why did it fail?", { executionId: "exec-1" });
-  const done = await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  const { id } = await service.ask(INITIAL_WORKSPACE, "Why did it fail?", { executionId: "exec-1" });
+  const done = await until(() => getConversation(INITIAL_WORKSPACE, id), (value) => value?.status === "IDLE");
   assert.equal(done?.turns[0]?.question, "Why did it fail?");
   assert.equal(done?.turns[0]?.about?.executionId, "exec-1");
   assert.match(JSON.stringify(requests[0]?.messages[0]), /About execution exec-1/);
   // The model starts with the data, without asking for them first.
   assert.match(requests[0]?.system ?? "", /Quality of the last 7 days[\s\S]*Latest executions[\s\S]*The execution of the question[\s\S]*exec-1/);
   assert.equal(requests[0]?.quick, true);
-  await assert.rejects(service.ask("And this?", { executionId: "nope" }), /not found/i);
+  await assert.rejects(service.ask(INITIAL_WORKSPACE, "And this?", { executionId: "nope" }), /not found/i);
 });
 
 test("each AI with a key and a model can be chosen, the main one first", async () => {
@@ -307,8 +310,8 @@ test("the analyst looks up what is missing, opens a skill and tells both", async
   const requests: AiCompletionRequest[] = [];
   const service = new AiService(() => readyConfig, () => fakeProvider([call("open_skill", { id: "unstable-test" }), call("get_execution", { executionId: "exec-1" }), answer(triageAnswer)], requests));
 
-  const { id } = await service.startExecutionTriage("exec-1");
-  const finished = await until(() => getAnalysis(id), (record) => record?.status !== "RUNNING");
+  const { id } = await service.startExecutionTriage(INITIAL_WORKSPACE, "exec-1");
+  const finished = await until(() => getAnalysis(INITIAL_WORKSPACE, id), (record) => record?.status !== "RUNNING");
   assert.equal(finished?.status, "COMPLETED", finished?.error);
   assert.deepEqual(finished?.steps?.map((step) => [step.tool, step.ok]), [["open_skill", true], ["get_execution", true]]);
   assert.deepEqual(finished?.skills?.map((skill) => skill.id), ["root-cause", "last-good-run", "pytest", "unstable-test"]);
@@ -323,8 +326,8 @@ test("an analyst that does not finish concludes with what it found", async () =>
   const requests: AiCompletionRequest[] = [];
   const looks = Array.from({ length: 3 }, () => call("get_execution", { executionId: "exec-1" }));
   const service = new AiService(() => readyConfig, () => fakeProvider([...looks, answer(triageAnswer)], requests));
-  const { id } = await service.startExecutionTriage("exec-1");
-  const finished = await until(() => getAnalysis(id), (record) => record?.status !== "RUNNING");
+  const { id } = await service.startExecutionTriage(INITIAL_WORKSPACE, "exec-1");
+  const finished = await until(() => getAnalysis(INITIAL_WORKSPACE, id), (record) => record?.status !== "RUNNING");
   assert.equal(finished?.status, "COMPLETED", finished?.error);
   assert.ok(requests[3]?.responseSchema && JSON.stringify(requests[3].messages).includes("Also looked up"));
   assert.equal(finished?.usage?.inputTokens, 400);
@@ -333,7 +336,7 @@ test("an analyst that does not finish concludes with what it found", async () =>
 test("failed runs are analyzed by themselves, once, up to the limit and with the rules of the team", async () => {
   current = await useTempDatabase();
   const { updateSettings } = await import("../settings/settings-store.js");
-  await updateSettings({ QUALNEXA_AI_DAILY_ANALYSES: "1", QUALNEXA_AI_TEAM_RULES: "Look at the .env first" }, "a@b.c", {});
+  await updateSettings(OWNER, { QUALNEXA_AI_DAILY_ANALYSES: "1", QUALNEXA_AI_TEAM_RULES: "Look at the .env first" }, "a@b.c", {});
   const requests: AiCompletionRequest[] = [];
   const service = new AiService(() => readyConfig, () => fakeProvider([answer(triageAnswer)], requests));
   const second = { ...failedJob(), id: "exec-2" };
@@ -345,14 +348,14 @@ test("failed runs are analyzed by themselves, once, up to the limit and with the
   await Promise.all([service.analyzeFinished(failedJob()), service.analyzeFinished(failedJob()), service.analyzeFinished(second)]);
   assert.equal(requests.length, 1);
   assert.ok(requests[0]?.system.includes("Look at the .env first"));
-  const [first] = await service.latest("execution", ["exec-1"]);
+  const [first] = await service.latest(INITIAL_WORKSPACE, "execution", ["exec-1"]);
   assert.deepEqual([first?.status, first?.automatic], ["COMPLETED", true]);
-  assert.deepEqual(await service.latest("execution", ["exec-2"]), []);
-  assert.equal((await service.analyst()).usedToday, 1);
+  assert.deepEqual(await service.latest(INITIAL_WORKSPACE, "execution", ["exec-2"]), []);
+  assert.equal((await service.analyst(INITIAL_WORKSPACE)).usedToday, 1);
 
-  await updateSettings({ QUALNEXA_AI_DAILY_ANALYSES: "9", QUALNEXA_AI_AUTO_ANALYSIS: false }, "a@b.c", {});
+  await updateSettings(OWNER, { QUALNEXA_AI_DAILY_ANALYSES: "9", QUALNEXA_AI_AUTO_ANALYSIS: false }, "a@b.c", {});
   await service.analyzeFinished(second);
-  assert.deepEqual(await service.latest("execution", ["exec-2"]), []);
+  assert.deepEqual(await service.latest(INITIAL_WORKSPACE, "execution", ["exec-2"]), []);
 });
 
 test("each tool brings its skill", async () => {

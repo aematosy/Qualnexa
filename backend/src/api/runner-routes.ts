@@ -14,7 +14,7 @@ import type { RunnerService } from "../core/runners/runner-service.js";
 import type { Runner } from "../core/runners/runner-store.js";
 import { withKarateDetails } from "../results/karate-report.js";
 import { inspectReportArchive, type PublishedReport } from "../results/report-archive.js";
-import { requireAdmin } from "./auth-guard.js";
+import { requireAdmin, workspaceOf } from "./auth-guard.js";
 import { RateLimiter } from "./auth-routes.js";
 import { clientIp } from "./hosted-guard.js";
 import { safeName } from "./ingest-routes.js";
@@ -119,9 +119,15 @@ const resultSchema = z.object({
 
 /** Computers that run the tests of a published Qualnexa: their management and what they call. */
 export async function runnerRoutes(app: FastifyInstance, runners: RunnerService): Promise<void> {
+  /** The computers of other spaces do not exist for whoever asks. */
+  const ofThisSpace = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!await runners.isOf(workspaceOf(request), (request.params as { id: string }).id)) await reply.code(404).send({ message: "Computer not found." });
+  };
+  const adminOfIt = { preHandler: [requireAdmin, ofThisSpace] };
+
   // --- Management, with a session --------------------------------------------------
 
-  app.get<{ Querystring: { revoked?: string } }>("/api/runners", async (request) => runners.list(request.query.revoked === "true"));
+  app.get<{ Querystring: { revoked?: string } }>("/api/runners", async (request) => runners.list(workspaceOf(request), request.query.revoked === "true"));
 
   // An Agent asks to be connected; these three are of the page where someone answers.
   const unknownPairing = { code: "unknown_pairing", message: "This request does not exist or is no longer valid. Press Connect again in Qualnexa Agent." };
@@ -138,7 +144,7 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     runners.pairings.view(request.params.id) ?? reply.code(404).send(unknownPairing));
 
   app.post<{ Params: { id: string } }>("/api/runners/pairings/:id/allow", { preHandler: requireAdmin }, async (request, reply) => {
-    const allowed = await runners.allowPairing(request.params.id, request.account?.email ?? "");
+    const allowed = await runners.allowPairing(workspaceOf(request), request.params.id, request.account?.email ?? "");
     if (!allowed) return reply.code(404).send(unknownPairing);
     if (typeof allowed === "string") return reply.code(409).send({ code: `pairing_${allowed.toLowerCase()}`, message: answered[allowed] });
     request.log.info({ computer: allowed.id, by: request.account?.id }, "a computer was allowed");
@@ -151,37 +157,37 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   });
 
   app.post("/api/runners/codes", { preHandler: requireAdmin }, async (request, reply) =>
-    reply.code(201).header("Cache-Control", "no-store").send(runners.createCode(request.account?.email ?? "")));
+    reply.code(201).header("Cache-Control", "no-store").send(runners.createCode(workspaceOf(request), request.account?.email ?? "")));
 
-  app.patch<{ Params: { id: string } }>("/api/runners/:id", { preHandler: requireAdmin }, async (request, reply) => {
+  app.patch<{ Params: { id: string } }>("/api/runners/:id", adminOfIt, async (request, reply) => {
     const parsed = z.object({ membersCanRun: z.boolean() }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: "membersCanRun must be true or false." });
-    return await runners.allowMembers(request.params.id, parsed.data.membersCanRun) ?? reply.code(404).send({ message: "Computer not found." });
+    return await runners.allowMembers(workspaceOf(request), request.params.id, parsed.data.membersCanRun) ?? reply.code(404).send({ message: "Computer not found." });
   });
 
-  app.delete<{ Params: { id: string } }>("/api/runners/:id", { preHandler: requireAdmin }, async (request, reply) =>
-    await runners.disconnect(request.params.id) ? { ok: true } : reply.code(404).send({ message: "Computer not found." }));
+  app.delete<{ Params: { id: string } }>("/api/runners/:id", adminOfIt, async (request, reply) =>
+    await runners.disconnect(workspaceOf(request), request.params.id) ? { ok: true } : reply.code(404).send({ message: "Computer not found." }));
 
   const cannotAsk = { message: "That computer is off or asleep, or no longer offers the project. Turn it on and try again." };
 
-  app.post<{ Params: { id: string } }>("/api/runners/:id/projects", { preHandler: requireAdmin }, async (request, reply) => {
+  app.post<{ Params: { id: string } }>("/api/runners/:id/projects", adminOfIt, async (request, reply) => {
     const parsed = z.object({ foundId: text(80) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: "Choose a project." });
     return runners.share(request.params.id, parsed.data.foundId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk);
   });
 
-  app.post<{ Params: { id: string } }>("/api/runners/:id/folder", { preHandler: requireAdmin }, async (request, reply) => {
+  app.post<{ Params: { id: string } }>("/api/runners/:id/folder", adminOfIt, async (request, reply) => {
     const asked = runners.chooseFolder(request.params.id);
     return "problem" in asked ? reply.code(409).send({ message: asked.problem }) : reply.code(202).send(asked);
   });
 
-  app.get<{ Params: { id: string }; Querystring: { again?: string } }>("/api/runners/:id/tools", async (request, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { again?: string } }>("/api/runners/:id/tools", { preHandler: ofThisSpace }, async (request, reply) => {
     const { tools, problem } = await runners.toolsOf(request.params.id, request.query.again === "true");
     return tools ?? reply.code(409).send({ message: problem });
   });
 
-  app.delete<{ Params: { id: string; projectId: string } }>("/api/runners/:id/projects/:projectId", { preHandler: requireAdmin }, async (request, reply) =>
-    await runners.stopSharing(request.params.id, request.params.projectId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk));
+  app.delete<{ Params: { id: string; projectId: string } }>("/api/runners/:id/projects/:projectId", adminOfIt, async (request, reply) =>
+    await runners.stopSharing(workspaceOf(request), request.params.id, request.params.projectId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk));
 
   // --- The computer, with its token --------------------------------------------------
 

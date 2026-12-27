@@ -5,6 +5,10 @@ import {
 } from "../../infrastructure/persistence/database.js";
 
 import type {
+  WorkspaceId,
+} from "../workspaces/workspace.js";
+
+import type {
   AgentStep,
 } from "./agent-loop.js";
 
@@ -64,7 +68,7 @@ export interface AiTurn {
 
 export interface AiConversation {
   id: string;
-  /** Account that asked. Without it, a conversation of an earlier version: of the whole team. */
+  /** Account that asked. Without it, a conversation of an earlier version: of everyone in its space. */
   owner?: string | undefined;
   title: string;
   status: "IDLE" | "RUNNING";
@@ -78,54 +82,54 @@ export interface AiConversation {
 
 export const INTERRUPTED_AI_MESSAGE = "The backend stopped while this analysis was running.";
 
-export async function saveAnalysis(record: AiAnalysisRecord): Promise<void> {
-  await run(`INSERT INTO ai_analyses (id, kind, subject, status, created_at, finished_at, data)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET status = excluded.status, finished_at = excluded.finished_at, data = excluded.data`, record.id, record.kind, record.subject, record.status, record.createdAt, record.finishedAt ?? null, JSON.stringify(record));
+export async function saveAnalysis(workspace: WorkspaceId, record: AiAnalysisRecord): Promise<void> {
+  await run(`INSERT INTO ai_analyses (workspace_id, id, kind, subject, status, created_at, finished_at, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET status = excluded.status, finished_at = excluded.finished_at, data = excluded.data`, workspace, record.id, record.kind, record.subject, record.status, record.createdAt, record.finishedAt ?? null, JSON.stringify(record));
 }
 
-export async function getAnalysis(id: string): Promise<AiAnalysisRecord | undefined> {
-  const row = await one("SELECT data FROM ai_analyses WHERE id = ?", id) as { data: string } | undefined;
+export async function getAnalysis(workspace: WorkspaceId, id: string): Promise<AiAnalysisRecord | undefined> {
+  const row = await one("SELECT data FROM ai_analyses WHERE id = ? AND workspace_id = ?", id, workspace) as { data: string } | undefined;
   return row ? (JSON.parse(row.data) as AiAnalysisRecord) : undefined;
 }
 
 /** How many analyses of runs started by themselves since that moment. */
-export async function countAutomaticAnalyses(since: string): Promise<number> {
-  const row = await one("SELECT COUNT(*) AS total FROM ai_analyses WHERE kind = 'execution' AND created_at >= ? AND data::jsonb ->> 'automatic' = 'true'", since) as { total: number | string } | undefined;
+export async function countAutomaticAnalyses(workspace: WorkspaceId, since: string): Promise<number> {
+  const row = await one("SELECT COUNT(*) AS total FROM ai_analyses WHERE workspace_id = ? AND kind = 'execution' AND created_at >= ? AND data::jsonb ->> 'automatic' = 'true'", workspace, since) as { total: number | string } | undefined;
   return Number(row?.total ?? 0);
 }
 
 /** The newest analysis of each subject (any status). */
-export async function latestAnalyses(kind: AiAnalysisKind, subjects: string[]): Promise<AiAnalysisRecord[]> {
+export async function latestAnalyses(workspace: WorkspaceId, kind: AiAnalysisKind, subjects: string[]): Promise<AiAnalysisRecord[]> {
   if (subjects.length === 0) {
     return [];
   }
 
   const rows = await all(`SELECT a.data FROM ai_analyses a
-       WHERE a.kind = ? AND a.subject IN (${subjects.map(() => "?").join(", ")})
-         AND a.created_at = (SELECT MAX(b.created_at) FROM ai_analyses b WHERE b.kind = a.kind AND b.subject = a.subject)`, kind, ...subjects) as { data: string }[];
+       WHERE a.workspace_id = ? AND a.kind = ? AND a.subject IN (${subjects.map(() => "?").join(", ")})
+         AND a.created_at = (SELECT MAX(b.created_at) FROM ai_analyses b WHERE b.workspace_id = a.workspace_id AND b.kind = a.kind AND b.subject = a.subject)`, workspace, kind, ...subjects) as { data: string }[];
 
   return rows.map((row) => JSON.parse(row.data) as AiAnalysisRecord);
 }
 
-export async function saveConversation(conversation: AiConversation): Promise<void> {
-  await run(`INSERT INTO ai_conversations (id, status, created_at, updated_at, data)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, data = excluded.data`, conversation.id, conversation.status, conversation.createdAt, conversation.updatedAt, JSON.stringify(conversation));
+export async function saveConversation(workspace: WorkspaceId, conversation: AiConversation): Promise<void> {
+  await run(`INSERT INTO ai_conversations (workspace_id, id, status, created_at, updated_at, data)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, data = excluded.data`, workspace, conversation.id, conversation.status, conversation.createdAt, conversation.updatedAt, JSON.stringify(conversation));
 }
 
-export async function getConversation(id: string): Promise<AiConversation | undefined> {
-  const row = await one("SELECT data FROM ai_conversations WHERE id = ?", id) as { data: string } | undefined;
+export async function getConversation(workspace: WorkspaceId, id: string): Promise<AiConversation | undefined> {
+  const row = await one("SELECT data FROM ai_conversations WHERE id = ? AND workspace_id = ?", id, workspace) as { data: string } | undefined;
   return row ? (JSON.parse(row.data) as AiConversation) : undefined;
 }
 
-export async function deleteConversation(id: string): Promise<void> {
-  await run("DELETE FROM ai_conversations WHERE id = ?", id);
+export async function deleteConversation(workspace: WorkspaceId, id: string): Promise<void> {
+  await run("DELETE FROM ai_conversations WHERE id = ? AND workspace_id = ?", id, workspace);
 }
 
-export async function listConversations(owner?: string, limit = 50): Promise<Pick<AiConversation, "id" | "title" | "status" | "createdAt" | "updatedAt">[]> {
+export async function listConversations(workspace: WorkspaceId, owner?: string, limit = 50): Promise<Pick<AiConversation, "id" | "title" | "status" | "createdAt" | "updatedAt">[]> {
   return (await all<{ data: string }>(`SELECT data FROM ai_conversations
-       WHERE COALESCE(data::jsonb ->> 'owner', ?) = ? ORDER BY updated_at DESC LIMIT ?`, owner ?? "", owner ?? "", limit))
+       WHERE workspace_id = ? AND COALESCE(data::jsonb ->> 'owner', ?) = ? ORDER BY updated_at DESC LIMIT ?`, workspace, owner ?? "", owner ?? "", limit))
     .map((row) => {
       const conversation = JSON.parse(row.data) as AiConversation;
       return { id: conversation.id, title: conversation.title, status: conversation.status, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt };
@@ -137,14 +141,14 @@ export async function recoverInterruptedAiWork(now: number = Date.now()): Promis
   const finishedAt = new Date(now).toISOString();
   let recovered = 0;
 
-  for (const { data } of await all("SELECT data FROM ai_analyses WHERE status = 'RUNNING'") as { data: string }[]) {
-    await saveAnalysis({ ...(JSON.parse(data) as AiAnalysisRecord), status: "FAILED", finishedAt, error: INTERRUPTED_AI_MESSAGE });
+  for (const { data, workspace_id } of await all<{ data: string; workspace_id: WorkspaceId }>("SELECT data, workspace_id FROM ai_analyses WHERE status = 'RUNNING'")) {
+    await saveAnalysis(workspace_id, { ...(JSON.parse(data) as AiAnalysisRecord), status: "FAILED", finishedAt, error: INTERRUPTED_AI_MESSAGE });
     recovered += 1;
   }
 
-  for (const { data } of await all("SELECT data FROM ai_conversations WHERE status = 'RUNNING'") as { data: string }[]) {
+  for (const { data, workspace_id } of await all<{ data: string; workspace_id: WorkspaceId }>("SELECT data, workspace_id FROM ai_conversations WHERE status = 'RUNNING'")) {
     const conversation = JSON.parse(data) as AiConversation;
-    await saveConversation({
+    await saveConversation(workspace_id, {
       ...conversation,
       status: "IDLE",
       updatedAt: finishedAt,

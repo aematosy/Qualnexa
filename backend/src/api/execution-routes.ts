@@ -1,4 +1,8 @@
 import {
+  workspaceOf,
+} from "./auth-guard.js";
+
+import {
   DatabaseUnavailableError,
 } from "../infrastructure/persistence/database.js";
 
@@ -348,6 +352,7 @@ export async function executionRoutes(
 
       const project =
         await getProject(
+          workspaceOf(request),
           parsed.data.projectId,
         );
 
@@ -445,7 +450,8 @@ export async function executionRoutes(
       }
 
       const plan =
-        getExecutionPlan(
+        await getExecutionPlan(
+          workspaceOf(request),
           parsed.data.planId,
         );
 
@@ -469,6 +475,7 @@ export async function executionRoutes(
 
       const project =
         await getProject(
+          workspaceOf(request),
           plan.projectId,
         );
 
@@ -550,6 +557,7 @@ export async function executionRoutes(
       }
 
       return (await listExecutions(
+        workspaceOf(request),
         {},
         parsed.data.limit,
       )).items;
@@ -569,7 +577,7 @@ export async function executionRoutes(
         };
 
       const job =
-        await getExecutionJob(id);
+        await getExecutionJob(workspaceOf(request), id);
 
       if (!job) {
         return reply
@@ -581,7 +589,8 @@ export async function executionRoutes(
       }
 
       const plan =
-        getExecutionPlan(
+        await getExecutionPlan(
+          workspaceOf(request),
           job.planId,
         );
 
@@ -614,7 +623,7 @@ export async function executionRoutes(
         };
 
       const job =
-        await getExecutionJob(id);
+        await getExecutionJob(workspaceOf(request), id);
 
       if (!job) {
         return reply
@@ -655,6 +664,7 @@ export async function executionRoutes(
 
       try {
         return await listExecutions(
+          workspaceOf(request),
           {
             projectId:
               parsed.data.projectId,
@@ -719,7 +729,7 @@ export async function executionRoutes(
       }
 
       const job =
-        await getExecutionJob(id);
+        await getExecutionJob(workspaceOf(request), id);
 
       if (!job) {
         return reply
@@ -782,7 +792,7 @@ export async function executionRoutes(
         };
 
       const job =
-        await getExecutionJob(id);
+        await getExecutionJob(workspaceOf(request), id);
 
       if (!job) {
         return reply
@@ -809,7 +819,7 @@ export async function executionRoutes(
 
       if (remote) {
         const project =
-          await getProject(job.projectId);
+          await getProject(workspaceOf(request), job.projectId);
 
         if (project && !await remote.mayRun(project, request.account?.role)) {
           return reply
@@ -872,7 +882,7 @@ export async function executionRoutes(
         };
 
       const job =
-        await getExecutionJob(id);
+        await getExecutionJob(workspaceOf(request), id);
 
       if (!job) {
         return reply

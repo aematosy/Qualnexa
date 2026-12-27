@@ -11,6 +11,10 @@ import {
   run,
 } from "../../infrastructure/persistence/database.js";
 
+import type {
+  WorkspaceId,
+} from "../workspaces/workspace.js";
+
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /** What can be shown about a token after it was created (never its value). */
@@ -24,6 +28,8 @@ export interface IngestTokenInfo {
   lastUsedAt?: string | undefined;
   revokedAt?: string | undefined;
 }
+
+const OF_SPACE = "project_id IN (SELECT id FROM projects WHERE workspace_id = ?)";
 
 interface TokenRow {
   id: string;
@@ -77,16 +83,17 @@ export async function createIngestToken(projectId: string, name: string, now = D
   return { token, info: toInfo(row) };
 }
 
-export async function listIngestTokens(projectId?: string): Promise<IngestTokenInfo[]> {
+/** Of the projects of a space, or of one of them. */
+export async function listIngestTokens(workspace: WorkspaceId, projectId?: string): Promise<IngestTokenInfo[]> {
   const rows = projectId
-    ? await all("SELECT * FROM ingest_tokens WHERE project_id = ? ORDER BY created_at DESC", projectId)
-    : await all("SELECT * FROM ingest_tokens ORDER BY created_at DESC");
+    ? await all(`SELECT * FROM ingest_tokens WHERE ${OF_SPACE} AND project_id = ? ORDER BY created_at DESC`, workspace, projectId)
+    : await all(`SELECT * FROM ingest_tokens WHERE ${OF_SPACE} ORDER BY created_at DESC`, workspace);
   return (rows as unknown as TokenRow[]).map(toInfo);
 }
 
-export async function revokeIngestToken(id: string, now = Date.now()): Promise<IngestTokenInfo | undefined> {
-  await run("UPDATE ingest_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?", new Date(now).toISOString(), id);
-  const row = await one("SELECT * FROM ingest_tokens WHERE id = ?", id) as TokenRow | undefined;
+export async function revokeIngestToken(workspace: WorkspaceId, id: string, now = Date.now()): Promise<IngestTokenInfo | undefined> {
+  await run(`UPDATE ingest_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE ${OF_SPACE} AND id = ?`, new Date(now).toISOString(), workspace, id);
+  const row = await one(`SELECT * FROM ingest_tokens WHERE ${OF_SPACE} AND id = ?`, workspace, id) as TokenRow | undefined;
   return row ? toInfo(row) : undefined;
 }
 

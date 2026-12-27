@@ -26,6 +26,7 @@ import {
 import {
   notificationRoutes,
 } from "./notification-routes.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 afterEach(async () => {
@@ -42,7 +43,7 @@ async function setup() {
   const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => { sent.push(JSON.parse(String(init?.body))); return new Response("ok"); }) as typeof fetch;
   const app = Fastify();
   app.addHook("onRequest", async (request) => {
-    request.account = {
+    request.account = { workspace: INITIAL_WORKSPACE, owner: true,
       id: "u1", email: "ada@example.com", name: "Ada", role: request.headers["x-test-role"] === "MEMBER" ? "MEMBER" : "ADMIN",
       status: "ACTIVE", verified: true, hasPassword: true, providers: [], createdAt: "2026-12-07T00:00:00.000Z",
     };

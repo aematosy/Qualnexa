@@ -14,6 +14,15 @@ import {
 } from "../../infrastructure/persistence/database.js";
 
 import {
+  workspaceOfProject,
+} from "../project/project-store.js";
+
+import {
+  INITIAL_WORKSPACE,
+  type WorkspaceId,
+} from "../workspaces/workspace.js";
+
+import {
   withDerivedStatus,
 } from "./execution-status.js";
 
@@ -59,10 +68,13 @@ export function saveExecutionPlan(
   );
 }
 
-export function getExecutionPlan(
+/** A plan of a project of that space. */
+export async function getExecutionPlan(
+  workspace: WorkspaceId,
   id: string,
-): ExecutionPlan | undefined {
-  return plans.get(id);
+): Promise<ExecutionPlan | undefined> {
+  const plan = plans.get(id);
+  return plan && await workspaceOfProject(plan.projectId) === workspace ? plan : undefined;
 }
 
 export function isActiveStatus(
@@ -93,10 +105,11 @@ async function writeExecution(
 ): Promise<void> {
 
   // A final state never goes back to an earlier one, whoever writes last.
+  // It is of the space of its project, and stays there.
   await run(
     `INSERT INTO executions
-       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id, summary)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id, summary, workspace_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT workspace_id FROM projects WHERE id = ?), ?))
      ON CONFLICT (id) DO UPDATE SET
        status = excluded.status,
        trigger = excluded.trigger,
@@ -123,6 +136,8 @@ async function writeExecution(
     job.environment ?? null,
     job.ci?.externalId ?? null,
     withoutTests(job),
+    job.projectId,
+    INITIAL_WORKSPACE,
   );
 
   if (isActiveStatus(job.status)) {
@@ -199,24 +214,32 @@ export function getLiveExecutionJob(
   return liveJobs.get(id);
 }
 
+/** An execution of that space; one of another does not exist for it. */
 export async function getExecutionJob(
+  workspace: WorkspaceId,
   id: string,
 ): Promise<ExecutionJob | undefined> {
-
   const live =
     liveJobs.get(id);
 
   if (live) {
-    return live;
+    return await workspaceOfProject(live.projectId) === workspace ? live : undefined;
   }
 
-  const row =
-    await one<{ data: string }>(
-      "SELECT data FROM executions WHERE id = ?",
-      id,
-    );
+  return parsedJob(await one<{ data: string }>("SELECT data FROM executions WHERE id = ? AND workspace_id = ?", id, workspace));
+}
 
-  // Executions stored before 0.6.0 lack the derived fields.
+/** For work without a session, or after having checked who asks. Never for an id that comes in a request. */
+export async function getExecutionJobOfAnySpace(
+  id: string,
+): Promise<ExecutionJob | undefined> {
+  return liveJobs.get(id) ?? parsedJob(await one<{ data: string }>("SELECT data FROM executions WHERE id = ?", id));
+}
+
+// Executions stored before 0.6.0 lack the derived fields.
+function parsedJob(
+  row: { data: string } | undefined,
+): ExecutionJob | undefined {
   return row
     ? withDerivedStatus(JSON.parse(row.data) as ExecutionJob)
     : undefined;
@@ -379,13 +402,14 @@ function toSummary(
  * InvalidCursorError for a cursor this function did not produce.
  */
 export async function listExecutions(
+  workspace: WorkspaceId,
   filters: ExecutionListFilters,
   limit: number,
   cursor?: string | undefined,
 ): Promise<ExecutionListPage> {
 
-  const conditions: string[] = [];
-  const parameters: string[] = [];
+  const conditions = ["workspace_id = ?"];
+  const parameters: string[] = [workspace];
 
   if (filters.projectId) {
     conditions.push("project_id = ?");
@@ -422,7 +446,7 @@ export async function listExecutions(
 
   const rows =
     await all(`SELECT id, created_at, summary, CASE WHEN summary IS NULL THEN data END AS data FROM executions
-         ${conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""}
+         WHERE ${conditions.join(" AND ")}
          ORDER BY created_at DESC, id DESC
          LIMIT ?`, ...parameters, limit + 1) as { id: string; created_at: string; summary: string | null; data: string | null }[];
 
@@ -477,45 +501,64 @@ function toStoredExecution(
 
 /** Executions created at or after `sinceIso`, newest first. */
 export async function listExecutionsCreatedSince(
+  workspace: WorkspaceId,
   sinceIso: string,
 ): Promise<StoredExecution[]> {
 
   const rows =
     await all(`SELECT id, created_at, data FROM executions
-         WHERE created_at >= ?
-         ORDER BY created_at DESC, id DESC`, sinceIso) as { id: string; created_at: string; data: string }[];
+         WHERE workspace_id = ? AND created_at >= ?
+         ORDER BY created_at DESC, id DESC`, workspace, sinceIso) as { id: string; created_at: string; data: string }[];
 
   return rows.map(toStoredExecution);
 }
 
-/** Executions of one project (or all) created at or after `sinceIso`, newest first. */
+/** Executions of one project (or of all the ones of the space) created at or after `sinceIso`, newest first. */
 export async function listProjectExecutionsSince(
+  workspace: WorkspaceId,
   projectId: string | undefined,
   sinceIso: string,
 ): Promise<StoredExecution[]> {
-  const rows = (projectId
-    ? await all(`SELECT id, created_at, data FROM executions WHERE project_id = ? AND created_at >= ? ORDER BY created_at DESC, id DESC`, projectId, sinceIso)
-    : await all(`SELECT id, created_at, data FROM executions WHERE created_at >= ? ORDER BY created_at DESC, id DESC`, sinceIso)) as { id: string; created_at: string; data: string }[];
+  if (!projectId) return listExecutionsCreatedSince(workspace, sinceIso);
+  const rows =
+    await all(`SELECT id, created_at, data FROM executions
+         WHERE workspace_id = ? AND project_id = ? AND created_at >= ?
+         ORDER BY created_at DESC, id DESC`, workspace, projectId, sinceIso) as { id: string; created_at: string; data: string }[];
   return rows.map(toStoredExecution);
 }
 
 /** The most recent execution of each project, whenever it happened. */
-export async function listLatestExecutionPerProject(): Promise<StoredExecution[]> {
+export async function listLatestExecutionPerProject(
+  workspace: WorkspaceId,
+): Promise<StoredExecution[]> {
 
   const rows =
     await all(`SELECT e.id, e.created_at, e.data FROM executions e
-         WHERE e.id = (
+         WHERE e.workspace_id = ? AND e.id = (
            SELECT i.id FROM executions i
            WHERE i.project_id = e.project_id
            ORDER BY i.created_at DESC, i.id DESC
            LIMIT 1
-         )`) as { id: string; created_at: string; data: string }[];
+         )`, workspace) as { id: string; created_at: string; data: string }[];
 
   return rows.map(toStoredExecution);
 }
 
-/** Executions QUEUED or RUNNING in this backend process. */
-export function listActiveExecutionJobs(): ExecutionJob[] {
+/** Executions QUEUED or RUNNING of a space. */
+export async function listActiveExecutionJobs(
+  workspace: WorkspaceId,
+): Promise<ExecutionJob[]> {
+  const jobs =
+    listActiveExecutionJobsOfAnySpace();
+
+  const owners =
+    new Map(await Promise.all([...new Set(jobs.map((job) => job.projectId))].map(async (id) => [id, await workspaceOfProject(id)] as const)));
+
+  return jobs.filter((job) => owners.get(job.projectId) === workspace);
+}
+
+/** For whoever runs them: every QUEUED or RUNNING execution of this backend process. */
+export function listActiveExecutionJobsOfAnySpace(): ExecutionJob[] {
   return [...liveJobs.values()].filter((job) => isActiveStatus(job.status));
 }
 
@@ -531,12 +574,14 @@ export async function findExecutionByExternalId(
 
 /** Distinct branches and environments seen in the history (for filters). */
 export async function listExecutionFacets(
+  workspace: WorkspaceId,
   projectId?: string | undefined,
 ): Promise<{ branches: string[]; environments: string[] }> {
-  const where = projectId ? "WHERE project_id = ?" : "";
-  const parameters = projectId ? [projectId] : [];
-  const branches = await all(`SELECT DISTINCT branch AS value FROM executions ${where} ${where ? "AND" : "WHERE"} branch IS NOT NULL ORDER BY branch`, ...parameters) as { value: string }[];
-  const environments = await all(`SELECT DISTINCT environment AS value FROM executions ${where} ${where ? "AND" : "WHERE"} environment IS NOT NULL ORDER BY environment`, ...parameters) as { value: string }[];
+  const where = projectId ? "WHERE workspace_id = ? AND project_id = ?" : "WHERE workspace_id = ?";
+  const parameters = projectId ? [workspace, projectId] : [workspace];
+
+  const branches = await all(`SELECT DISTINCT branch AS value FROM executions ${where} AND branch IS NOT NULL ORDER BY branch`, ...parameters) as { value: string }[];
+  const environments = await all(`SELECT DISTINCT environment AS value FROM executions ${where} AND environment IS NOT NULL ORDER BY environment`, ...parameters) as { value: string }[];
 
   return {
     branches: branches.map((row) => row.value),

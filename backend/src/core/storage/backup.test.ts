@@ -25,12 +25,12 @@ after(async () => {
 });
 
 async function fill(): Promise<void> {
-  await run("INSERT INTO users (id, email, name, password_hash, role, status, created_at) VALUES ('u1', 'ana@team.test', 'Ana ñ 🙂', 'hash', 'ADMIN', 'ACTIVE', ?)", NOW);
+  await run("INSERT INTO users (workspace_id, id, email, name, password_hash, role, status, created_at) VALUES ('initial', 'u1', 'ana@team.test', 'Ana ñ 🙂', 'hash', 'ADMIN', 'ACTIVE', ?)", NOW);
   await run("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES ('SESSION-HASH', 'u1', ?, ?, ?)", NOW, NOW, NOW);
   await run("INSERT INTO auth_tokens (id, token_hash, kind, email, created_at, expires_at) VALUES ('t', 'LINK-HASH', 'INVITE', 'b@team.test', ?, ?)", NOW, NOW);
   // More rows than a page, inserted in an order that is not the one of their ids.
-  for (let index = 250; index > 0; index -= 1) await run("INSERT INTO projects (id, location, manifest, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", `p${index}`, `ci:${index}`, "{\"a\":\"line\\nbreak\"}", NOW, NOW);
-  await run("INSERT INTO notification_rules (id, name, enabled, events, filters, pass_rate_threshold, channel_ids, include_ai, created_at, updated_at) VALUES ('r', 'n', 1, '[]', '{}', 92.5, '[]', 0, ?, ?)", NOW, NOW);
+  for (let index = 250; index > 0; index -= 1) await run("INSERT INTO projects (workspace_id, id, location, manifest, created_at, updated_at) VALUES ('initial', ?, ?, ?, ?, ?)", `p${index}`, `ci:${index}`, "{\"a\":\"line\\nbreak\"}", NOW, NOW);
+  await run("INSERT INTO notification_rules (workspace_id, id, name, enabled, events, filters, pass_rate_threshold, channel_ids, include_ai, created_at, updated_at) VALUES ('initial', 'r', 'n', 1, '[]', '{}', 92.5, '[]', 0, ?, ?)", NOW, NOW);
 }
 
 const snapshot = async () => [
@@ -53,7 +53,7 @@ test("a restored copy has the same data in the same order, without sessions or l
   assert.deepEqual(rows, { notification_rules: 1, projects: 250, users: 1 });
   assert.deepEqual(await snapshot(), before);
   // The restored database keeps working: new rows go after the copied ones.
-  await run("INSERT INTO projects (id, location, manifest, created_at, updated_at) VALUES ('new', 'ci:new', '{}', ?, ?)", NOW, NOW);
+  await run("INSERT INTO projects (workspace_id, id, location, manifest, created_at, updated_at) VALUES ('initial', 'new', 'ci:new', '{}', ?, ?)", NOW, NOW);
   assert.equal((await one<{ id: string }>("SELECT id FROM projects ORDER BY position DESC LIMIT 1"))?.id, "new");
   await closeTempDatabase();
 });

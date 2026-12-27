@@ -244,6 +244,16 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.33.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+
+- **Cada cuenta tiene su espacio** (spec `private-spaces`): proyectos, ejecuciones, IA, avisos, equipos, tokens y ajustes de uno no existen para los demás (404). `WorkspaceId` es un parámetro obligatorio de los stores (`core/workspaces/workspace.ts`); lo que no lo pide se llama `…OfAnySpace` y es solo para trabajo sin sesión.
+- **Migración 7:** lo que había y sus cuentas quedan juntos en el espacio `initial`. No borra nada. No se vuelve a una versión previa sin restaurar la copia.
+- **Dueño de la instalación** (`users.instance_admin`, `ensureOwner` al arrancar): correo, acceso y almacenamiento. No ve los proyectos ajenos.
+- **Claves de IA y GitHub:** las del servidor solo valen para el espacio inicial; los demás ponen la suya.
+- **Invitar:** con sus propios proyectos (por defecto, solo el dueño) o compartiendo los míos. Los avisos por correo de otros espacios solo llegan a su propia gente: el servicio de correo es del dueño.
+- Sin publicar (modo local), las carpetas y herramientas de la máquina son solo del espacio inicial.
+- Prueba nueva `api/spaces.test.ts`: recorre todas las rutas publicadas con la cuenta de otro espacio y falla si aparece una sin clasificar. Dos cuentas comprobadas en el navegador.
+
 ### 1.32.5 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **Chat más rápido:** `chatSnapshot` da al modelo los datos básicos con la pregunta (se ahorra la vuelta de pedirlos) y `quick` pide a Gemini `reasoning_effort: minimal`, que solo admite `gemini-4-helium`; si otro lo rechaza, `low`. El chat muestra los segundos mientras espera y al terminar. Sin medir con Gemini real.

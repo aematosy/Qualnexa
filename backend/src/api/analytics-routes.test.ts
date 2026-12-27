@@ -23,6 +23,7 @@ import type {
 import {
   analyticsRoutes,
 } from "./analytics-routes.js";
+import { signedIn } from "../test-support/signed-in.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 afterEach(async () => {
@@ -53,6 +54,7 @@ test("comparison and test history routes", async () => {
   await saveExecutionJob(job("e1", "staging", "FAILED", 5));
 
   const app = Fastify();
+  signedIn(app);
   await analyticsRoutes(app);
 
   const overview = await app.inject({ method: "GET", url: "/api/analytics/comparison?dimension=environment&days=7&projectId=web" });
@@ -84,6 +86,7 @@ test("a saved analysis sees the period as it was when it was written", async () 
   await saveExecutionJob(job("after", "qa", "FAILED", 5));
 
   const app = Fastify();
+  signedIn(app);
   await analyticsRoutes(app);
   const ids = async (query: string) => (await app.inject({ method: "GET", url: `/api/analytics/reports?days=7&projectId=web${query}` })).json().executions.map((run: { id: string }) => run.id);
   assert.deepEqual(await ids(""), ["after", "before"]);

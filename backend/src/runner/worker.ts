@@ -5,7 +5,7 @@ import { readTestSource, type TestSource } from "../adapters/source/test-source-
 import { selectionSchema, toolVersionsSchema } from "../api/execution-routes.js";
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
 import { insideDirectory } from "../config/data-dir.js";
-import { getExecutionJob, isActiveStatus } from "../core/execution/execution-store.js";
+import { getExecutionJobOfAnySpace, isActiveStatus } from "../core/execution/execution-store.js";
 import { readLogEntries } from "../core/execution/execution-log-store.js";
 import type { ExecutionService } from "../core/execution/execution-service.js";
 import type { ExecutionJob } from "../core/execution/model.js";
@@ -320,7 +320,7 @@ export class RunnerWorker {
 
     for (;;) {
       // Read before the entries: a finished execution writes no more of them.
-      const job = await getExecutionJob(jobId);
+      const job = await getExecutionJobOfAnySpace(jobId);
       if (!job) throw new Error("The execution disappeared.");
       const active = isActiveStatus(job.status);
       const page = await readLogEntries(jobId, after, 5_000);

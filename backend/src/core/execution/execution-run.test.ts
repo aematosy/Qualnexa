@@ -58,6 +58,7 @@ import type {
 import {
   useTempDatabase,
 } from "../../test-support/temp-database.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 let database: Awaited<ReturnType<typeof useTempDatabase>>;
 let base: string;
@@ -135,7 +136,7 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
   assert.fail(`timed out waiting for ${what}`);
 }
 
-const statusOf = async (id: string): Promise<ExecutionJobStatus | undefined> => (await getExecutionJob(id))?.status;
+const statusOf = async (id: string): Promise<ExecutionJobStatus | undefined> => (await getExecutionJob(INITIAL_WORKSPACE, id))?.status;
 const finished = (id: string) => until(async () => !["QUEUED", "RUNNING"].includes(await statusOf(id) ?? "QUEUED"), `${id} to finish`);
 const logOf = async (id: string) => (await readLogEntries(id, 0, 100)).entries.map((entry) => entry.text).join("\n");
 
@@ -221,7 +222,7 @@ test("an execution that is waiting can be cancelled, and never starts", async ()
 
   assert.equal(await service.requestCancellation(waiting), true);
   assert.equal(await statusOf(waiting), "CANCELLED");
-  assert.ok((await getExecutionJob(waiting))?.finishedAt);
+  assert.ok((await getExecutionJob(INITIAL_WORKSPACE, waiting))?.finishedAt);
   assert.match(await logOf(waiting), /Finished: CANCELLED/);
 
   await until(() => executor.processes.length === 1, "the first process");
@@ -254,14 +255,14 @@ test("files left by earlier executions are not collected as artifacts of this on
   await until(() => executor.processes.length === 1, "the process");
   executor.processes[0]?.end();
   await finished(quiet);
-  assert.deepEqual((await getExecutionJob(quiet))?.artifacts, []);
+  assert.deepEqual((await getExecutionJob(INITIAL_WORKSPACE, quiet))?.artifacts, []);
 
   const failing = (await start(web)).job.id;
   await until(() => executor.processes.length === 2, "the second process");
   write(at("test-results", "new", "failure.png"), "new");
   executor.processes[1]?.end();
   await finished(failing);
-  assert.deepEqual((await getExecutionJob(failing))?.artifacts.map((artifact) => artifact.relativePath), ["test-results/new/failure.png"]);
+  assert.deepEqual((await getExecutionJob(INITIAL_WORKSPACE, failing))?.artifacts.map((artifact) => artifact.relativePath), ["test-results/new/failure.png"]);
 });
 
 test("Karate steps and native report of an earlier execution are not reused", async () => {
@@ -278,7 +279,7 @@ test("Karate steps and native report of an earlier execution are not reused", as
   write(join(base, "api", "target", "surefire-reports", "TEST-old.xml"), junit("Old"));
   executor.processes[0]?.end();
   await finished(first);
-  assert.deepEqual([await statusOf(first), (await getExecutionJob(first))?.result?.tests[0]?.tags, (await getExecutionJob(first))?.nativeReport], ["PASSED", [], undefined]);
+  assert.deepEqual([await statusOf(first), (await getExecutionJob(INITIAL_WORKSPACE, first))?.result?.tests[0]?.tags, (await getExecutionJob(INITIAL_WORKSPACE, first))?.nativeReport], ["PASSED", [], undefined]);
 
   const second = (await start(api)).job.id;
   await until(() => executor.processes.length === 2, "the second process");
@@ -286,7 +287,7 @@ test("Karate steps and native report of an earlier execution are not reused", as
   write(join(base, "api", "target", "surefire-reports", "TEST-new.xml"), junit("New"));
   executor.processes[1]?.end();
   await finished(second);
-  const job = await getExecutionJob(second);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, second);
   assert.deepEqual(job?.result?.tests.map((item) => [item.suite, item.tags]), [["New", ["@new"]]]);
   assert.equal(job?.nativeReport?.featurePath, "New.feature");
 });
@@ -302,7 +303,7 @@ test("a damaged result file is named in the log and the execution is not green",
   await finished(id);
 
   assert.equal(await statusOf(id), "ERROR");
-  assert.match((await getExecutionJob(id))?.error ?? "", /1 result file\(s\) are damaged.*TEST-cut\.xml/);
+  assert.match((await getExecutionJob(INITIAL_WORKSPACE, id))?.error ?? "", /1 result file\(s\) are damaged.*TEST-cut\.xml/);
   assert.match(await logOf(id), /Damaged result file TEST-cut\.xml: invalid XML/);
 });
 
@@ -315,7 +316,7 @@ test("the tools are prepared before the command, which finds them first", async 
   const { job } = await start(project("web"));
 
   await until(() => executor.processes.length === 1, "the preparation");
-  assert.deepEqual([await statusOf(job.id), (await getExecutionJob(job.id))?.command], ["RUNNING", undefined], "it runs without its command yet");
+  assert.deepEqual([await statusOf(job.id), (await getExecutionJob(INITIAL_WORKSPACE, job.id))?.command], ["RUNNING", undefined], "it runs without its command yet");
   executor.processes[0]?.end();
 
   await until(() => executor.processes.length === 2, "the command");
@@ -334,7 +335,7 @@ test("when the tools cannot be prepared it ends in ERROR, without running the co
   executor.processes[0]?.end(2);
   await finished(job.id);
 
-  const saved = await getExecutionJob(job.id);
+  const saved = await getExecutionJob(INITIAL_WORKSPACE, job.id);
   assert.equal(saved?.status, "ERROR");
   assert.match(saved?.error ?? "", /"uv venv" failed with code 2/);
   assert.equal(executor.processes.length, 1);

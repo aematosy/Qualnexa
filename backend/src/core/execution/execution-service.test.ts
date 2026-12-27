@@ -41,6 +41,7 @@ import {
 import {
   CucumberSelectionStrategy,
 } from "../../adapters/execution/cucumber/cucumber-selection-strategy.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 const service =
   new ExecutionService(
@@ -123,7 +124,7 @@ test("a new execution records the plan's selection and planned test count", asyn
     resetExecutionMemory();
     resetLogMemory();
 
-    const stored = await getExecutionJob(job.id);
+    const stored = await getExecutionJob(INITIAL_WORKSPACE, job.id);
     assert.deepEqual(stored?.selection, { type: "LABELS", labels: ["@smoke"], labelMatch: "ANY" });
     assert.equal(stored?.plannedTestCount, 4);
   } finally {

@@ -34,6 +34,12 @@ import {
 } from "./account-store.js";
 
 import {
+  INITIAL_WORKSPACE,
+  newWorkspace,
+  type WorkspaceId,
+} from "../workspaces/workspace.js";
+
+import {
   deliveryModeOf,
   invitationMail,
   passwordResetMail,
@@ -52,6 +58,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Compared against when the account does not exist, so a failed login takes the same time.
 const DUMMY_HASH = bcrypt.hashSync("qualnexa-timing-equaliser", BCRYPT_ROUNDS);
 
+interface Place { workspace: WorkspaceId; role: Role; owner?: boolean | undefined }
+
 export interface OAuthProfile {
   provider: IdentityProvider;
   subject: string;
@@ -64,6 +72,8 @@ export interface InvitationView {
   id: string;
   email: string;
   role: Role;
+  /** To share the space of whoever invites; otherwise, to have one of their own. */
+  shares: boolean;
   invitedBy?: string | undefined;
   createdAt: string;
   expiresAt: string;
@@ -96,6 +106,13 @@ function validPassword(raw: unknown): string {
   return raw;
 }
 
+/** Where the account of whoever accepts it goes. */
+function placeOf(invitation: OneTimeToken): Place {
+  return invitation.shares && invitation.workspace
+    ? { workspace: invitation.workspace, role: invitation.role ?? "MEMBER" }
+    : { workspace: newWorkspace(), role: "ADMIN" };
+}
+
 function domainOf(email: string): string {
   return email.slice(email.lastIndexOf("@") + 1);
 }
@@ -121,20 +138,21 @@ export class AccountService {
 
   /**
    * Who may create an account (call inside the creating transaction):
-   * a pending invitation → its role; nobody yet (and allowed by
-   * QUALNEXA_ADMIN_EMAILS) → ADMIN; allowed domain or open sign-up → MEMBER.
+   * nobody yet (and allowed by QUALNEXA_ADMIN_EMAILS) → owner of the
+   * installation; a pending invitation → the space it says; allowed domain or
+   * open sign-up → a space of its own.
    */
-  private async decide(email: string, config: AccountConfig): Promise<{ role: Role; invitation?: OneTimeToken | undefined }> {
+  private async decide(email: string, config: AccountConfig): Promise<{ place: Place; invitation?: OneTimeToken | undefined }> {
     const invitation = await pendingInvitationFor(email);
-    if (invitation) return { role: invitation.role ?? "MEMBER", invitation };
+    if (invitation) return { place: placeOf(invitation), invitation };
 
     if (await countUsers() === 0) {
-      if (config.adminEmails.length === 0 || config.adminEmails.includes(email)) return { role: "ADMIN" };
+      if (config.adminEmails.length === 0 || config.adminEmails.includes(email)) return { place: { workspace: INITIAL_WORKSPACE, role: "ADMIN", owner: true } };
       throw new AccountError(403, "not_invited", "This instance is reserved for its configured administrators.");
     }
 
-    if (config.openSignup || config.allowedDomains.includes(domainOf(email))) return { role: "MEMBER" };
-    throw new AccountError(403, "not_invited", "You need an invitation to join this Qualnexa workspace. Ask an administrator.");
+    if (config.openSignup || config.allowedDomains.includes(domainOf(email))) return { place: { workspace: newWorkspace(), role: "ADMIN" } };
+    throw new AccountError(403, "not_invited", "You need an invitation to create an account here.");
   }
 
   /** Whether the next account created will be the first one (shown on the sign-up screen). */
@@ -162,7 +180,7 @@ export class AccountService {
       }
 
       const decision = await this.decide(email, config);
-      const created = await createAccount({ email, name, role: decision.role, passwordHash, verified: false });
+      const created = await createAccount({ email, name, ...decision.place, passwordHash, verified: false });
       if (decision.invitation) await markTokenUsed(decision.invitation.id);
       return created;
     });
@@ -251,7 +269,7 @@ export class AccountService {
       const record = typeof token === "string" ? await consumeToken("INVITE", token) : undefined;
       if (!record) throw new AccountError(404, "invalid_invitation", "This invitation is not valid anymore. Ask for a new one.");
       if (await findAccountByEmail(record.email)) throw new AccountError(409, "exists", "An account with this email already exists. Sign in instead.");
-      return createAccount({ email: record.email, name, role: record.role ?? "MEMBER", passwordHash, verified: true });
+      return createAccount({ email: record.email, name, ...placeOf(record), passwordHash, verified: true });
     });
 
     await recordLogin(account.id);
@@ -282,7 +300,7 @@ export class AccountService {
       }
 
       const decision = await this.decide(email, config);
-      const created = await createAccount({ email, name: profile.name?.trim() || email.split("@")[0] || email, role: decision.role, verified: true });
+      const created = await createAccount({ email, name: profile.name?.trim() || email.split("@")[0] || email, ...decision.place, verified: true });
       await linkIdentity(created.id, profile.provider, profile.subject, email);
       if (decision.invitation) await markTokenUsed(decision.invitation.id);
       return await getAccount(created.id) as Account;
@@ -300,47 +318,50 @@ export class AccountService {
       id: record.id,
       email: record.email,
       role: record.role ?? "MEMBER",
+      shares: record.shares,
       invitedBy: record.invitedBy ? (await getAccount(record.invitedBy))?.name : undefined,
       createdAt: record.createdAt,
       expiresAt: record.expiresAt,
     };
   }
 
-  async listInvitations(): Promise<InvitationView[]> {
-    return Promise.all((await listInvitations()).map((record) => this.viewOf(record)));
+  async listInvitations(workspace: WorkspaceId): Promise<InvitationView[]> {
+    return Promise.all((await listInvitations(workspace)).map((record) => this.viewOf(record)));
   }
 
-  async invite(admin: Account, rawEmail: unknown, rawRole: unknown): Promise<SentInvitation> {
+  async invite(admin: Account, rawEmail: unknown, rawRole: unknown, rawShares: unknown): Promise<SentInvitation> {
     const email = validEmail(rawEmail);
-    const role: Role = rawRole === "ADMIN" ? "ADMIN" : "MEMBER";
+    // Who else can have an account is a decision of the owner; the others invite to their own space.
+    const shares = rawShares === true || !admin.owner;
+    const role: Role = !shares || rawRole === "ADMIN" ? "ADMIN" : "MEMBER";
     if (await findAccountByEmail(email)) throw new AccountError(409, "exists", "This person already has an account.");
-    return this.sendInvitation(admin, email, role);
+    return this.sendInvitation(admin, email, role, shares);
   }
 
   async resendInvitation(admin: Account, id: string): Promise<SentInvitation> {
     const record = await getTokenRecord(id);
-    if (!record || record.kind !== "INVITE" || record.usedAt || record.cancelledAt) throw new AccountError(404, "invalid_invitation", "Invitation not found.");
-    return this.sendInvitation(admin, record.email, record.role ?? "MEMBER");
+    if (!record || record.kind !== "INVITE" || record.workspace !== admin.workspace || record.usedAt || record.cancelledAt) throw new AccountError(404, "invalid_invitation", "Invitation not found.");
+    return this.sendInvitation(admin, record.email, record.role ?? "MEMBER", record.shares);
   }
 
-  private async sendInvitation(admin: Account, email: string, role: Role): Promise<SentInvitation> {
+  private async sendInvitation(admin: Account, email: string, role: Role, shares: boolean): Promise<SentInvitation> {
     const config = await this.config();
-    const { token, record } = await issueToken({ kind: "INVITE", email, role, invitedBy: admin.id, ttlMs: INVITE_TTL });
+    const { token, record } = await issueToken({ kind: "INVITE", email, role, invitedBy: admin.id, workspace: admin.workspace, shares, ttlMs: INVITE_TTL });
 
     const link = this.link(config, "invite", token);
     const invitation = await this.viewOf(record);
 
     try {
-      return { invitation, link, delivery: await sendMail(invitationMail(email, admin.name, role, link), config, this.fetchImpl) };
+      return { invitation, link, delivery: await sendMail(invitationMail(email, admin.name, shares ? role : undefined, link), config, this.fetchImpl) };
     } catch (error) {
       // The invitation stays: whoever invites can send the link another way.
       return { invitation, link, delivery: "failed", problem: error instanceof AccountError ? error.message : "The email service did not answer." };
     }
   }
 
-  async cancelInvitation(id: string): Promise<void> {
+  async cancelInvitation(workspace: WorkspaceId, id: string): Promise<void> {
     const record = await getTokenRecord(id);
-    if (!record || record.kind !== "INVITE") throw new AccountError(404, "invalid_invitation", "Invitation not found.");
+    if (!record || record.kind !== "INVITE" || record.workspace !== workspace) throw new AccountError(404, "invalid_invitation", "Invitation not found.");
     await cancelToken(id);
   }
 

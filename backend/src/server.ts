@@ -52,6 +52,7 @@ import {
 
 import {
   clientIp,
+  installComputerGuard,
   installHostedGuard,
 } from "./api/hosted-guard.js";
 
@@ -80,6 +81,10 @@ import {
 import {
   settingsConfigRoutes,
 } from "./api/settings-config-routes.js";
+
+import {
+  readAccountConfig,
+} from "./core/accounts/account-config.js";
 
 import {
   AccountService,
@@ -186,6 +191,7 @@ import {
 } from "./infrastructure/persistence/database.js";
 import {
   countUsers,
+  ensureOwner,
 } from "./core/accounts/account-store.js";
 import {
   storageTarget,
@@ -264,6 +270,7 @@ try {
     target,
   );
 
+  await ensureOwner((await readAccountConfig()).adminEmails);
   const recovered =
     await recoverInterruptedExecutions();
 
@@ -355,6 +362,8 @@ installAuthGuard(
 
 if (hosted) {
   installHostedGuard(app);
+} else {
+  installComputerGuard(app);
 }
 
 await app.register(

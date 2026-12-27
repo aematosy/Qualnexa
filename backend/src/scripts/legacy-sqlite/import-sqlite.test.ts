@@ -12,6 +12,7 @@ import { all, run } from "../../infrastructure/persistence/database.js";
 import { useTempDatabase } from "../../test-support/temp-database.js";
 import { importSqlite } from "./import-sqlite.js";
 import { migrate } from "./schema.js";
+import { INITIAL_WORKSPACE } from "../../core/workspaces/workspace.js";
 
 let folder: string;
 let file: string;
@@ -46,14 +47,14 @@ test("brings a database of any version without touching it", async () => {
   assert.deepEqual([copied.projects, copied.executions, copied.execution_logs], [1, 1, 3]);
   assert.equal(sha(), before);
 
-  assert.equal((await getExecutionJob("e"))?.status, "FAILED");
-  assert.deepEqual((await listExecutions({ environment: "qa" }, 10)).items.map((item) => item.id), ["e"]);
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, "e"))?.status, "FAILED");
+  assert.deepEqual((await listExecutions(INITIAL_WORKSPACE, { environment: "qa" }, 10)).items.map((item) => item.id), ["e"]);
   assert.deepEqual((await readLogEntries("e", 0, 10)).entries.map((entry) => [entry.stream, entry.text]), [["stdout", "one"], ["stdout", "two"], ["stderr", "boom"]]);
 });
 
 test("does not mix with existing data nor leave a half copy", async () => {
   firstVersion();
-  await run("INSERT INTO settings (key, value, secret, updated_at) VALUES ('k', 'v', 0, 'now')");
+  await run("INSERT INTO settings (workspace_id, key, value, secret, updated_at) VALUES ('initial', 'k', 'v', 0, 'now')");
   await assert.rejects(importSqlite(file), /already has data/);
   assert.deepEqual(await all("SELECT * FROM projects"), []);
 });

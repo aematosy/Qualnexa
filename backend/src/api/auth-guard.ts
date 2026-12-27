@@ -16,8 +16,16 @@ import {
 } from "../core/accounts/account-store.js";
 
 import type {
+  WorkspaceId,
+} from "../core/workspaces/workspace.js";
+
+import type {
   AccountService,
 } from "../core/accounts/account-service.js";
+
+import {
+  SettingForbiddenError,
+} from "../core/settings/settings-store.js";
 
 import {
   SettingValidationError,
@@ -125,6 +133,19 @@ export function installAuthGuard(app: FastifyInstance, accounts: AccountService)
   });
 }
 
+/** The space of whoever asks: everything a route reads or changes is of it. Without a session there is none. */
+export function workspaceOf(request: FastifyRequest): WorkspaceId {
+  if (!request.account) throw new AccountError(401, "unauthenticated", "Sign in to continue.");
+  return request.account.workspace;
+}
+
+/** What is of the whole installation: only whoever looks after it. */
+export async function requireOwner(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  if (!request.account?.owner) {
+    await reply.code(403).send({ code: "forbidden", message: "Only the owner of this Qualnexa can do this." });
+  }
+}
+
 export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   if (!request.account) {
     await reply.code(401).send({ code: "unauthenticated", message: "Sign in to continue." });
@@ -154,6 +175,7 @@ export function clearSession(reply: FastifyReply): void {
 /** Sends AccountError / SettingValidationError as JSON; rethrows anything else. */
 export function sendKnownError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof AccountError) return reply.code(error.statusCode).send({ code: error.code, message: error.message });
+  if (error instanceof SettingForbiddenError) return reply.code(403).send({ code: "forbidden", message: error.message });
   if (error instanceof SettingValidationError) return reply.code(400).send({ code: "invalid_setting", message: error.message });
   throw error;
 }
@@ -165,6 +187,7 @@ export function publicAccount(account: Account) {
     email: account.email,
     name: account.name,
     role: account.role,
+    owner: account.owner,
     status: account.status,
     verified: account.verified,
     hasPassword: account.hasPassword,

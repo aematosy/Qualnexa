@@ -47,7 +47,7 @@ import type {
 } from "./model.js";
 
 import {
-  getExecutionJob,
+  getExecutionJobOfAnySpace,
   getLiveExecutionJob,
   isActiveStatus,
   saveExecutionJob,
@@ -240,7 +240,7 @@ export class ExecutionService {
       const created = await earlier;
 
       return {
-        job: await getExecutionJob(created.id) ?? created,
+        job: await getExecutionJobOfAnySpace(created.id) ?? created,
         created: false,
       };
     }

@@ -12,6 +12,12 @@ import {
   transaction,
 } from "../../infrastructure/persistence/database.js";
 
+import {
+  INITIAL_WORKSPACE,
+  type WorkspaceId,
+} from "../workspaces/workspace.js";
+
+/** Inside its space. */
 export type Role = "ADMIN" | "MEMBER";
 export type AccountStatus = "ACTIVE" | "DISABLED";
 export type IdentityProvider = "google" | "github";
@@ -22,6 +28,9 @@ export interface Account {
   id: string;
   email: string;
   name: string;
+  workspace: WorkspaceId;
+  /** Looks after the installation: email, sign-in, access and storage. It does not see the data of others. */
+  owner: boolean;
   role: Role;
   status: AccountStatus;
   verified: boolean;
@@ -33,6 +42,8 @@ export interface Account {
 
 interface UserRow {
   id: string;
+  workspace_id: WorkspaceId;
+  instance_admin: number;
   email: string;
   name: string;
   password_hash: string | null;
@@ -51,6 +62,9 @@ export interface OneTimeToken {
   userId?: string | undefined;
   role?: Role | undefined;
   invitedBy?: string | undefined;
+  /** Of an invitation: the space of whoever invites, and whether it is to share it or to have another. */
+  workspace?: WorkspaceId | undefined;
+  shares: boolean;
   createdAt: string;
   expiresAt: string;
   usedAt?: string | undefined;
@@ -65,6 +79,8 @@ interface TokenRow {
   user_id: string | null;
   role: Role | null;
   invited_by: string | null;
+  workspace_id: WorkspaceId | null;
+  shares: number;
   created_at: string;
   expires_at: string;
   used_at: string | null;
@@ -110,6 +126,8 @@ function toAccount(row: UserRow): Account {
     id: row.id,
     email: row.email,
     name: row.name,
+    workspace: row.workspace_id,
+    owner: row.instance_admin === 1,
     role: row.role,
     status: row.status,
     verified: Boolean(row.email_verified_at),
@@ -141,14 +159,16 @@ export async function passwordHashOf(userId: string): Promise<string | undefined
   return row?.password_hash ?? undefined;
 }
 
-export async function listAccounts(): Promise<Account[]> {
-  return (await all<UserRow>(`${SELECT_USER} ORDER BY u.created_at`)).map(toAccount);
+export async function listAccounts(workspace: WorkspaceId): Promise<Account[]> {
+  return (await all<UserRow>(`${SELECT_USER} WHERE u.workspace_id = ? ORDER BY u.created_at`, workspace)).map(toAccount);
 }
 
 export async function createAccount(input: {
   email: string;
   name: string;
+  workspace: WorkspaceId;
   role: Role;
+  owner?: boolean | undefined;
   passwordHash?: string | undefined;
   verified: boolean;
 }, now = new Date()): Promise<Account> {
@@ -157,9 +177,9 @@ export async function createAccount(input: {
 
   try {
     await run(`
-      INSERT INTO users (id, email, name, password_hash, role, status, email_verified_at, created_at)
-      VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-    `, id, normaliseEmail(input.email), input.name.trim(), input.passwordHash ?? null, input.role, input.verified ? at : null, at);
+      INSERT INTO users (id, email, name, password_hash, role, status, email_verified_at, created_at, workspace_id, instance_admin)
+      VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)
+    `, id, normaliseEmail(input.email), input.name.trim(), input.passwordHash ?? null, input.role, input.verified ? at : null, at, input.workspace, input.owner ? 1 : 0);
   } catch (error) {
     if (isUniqueViolation(error)) throw new AccountError(409, "exists", "An account with this email already exists.");
     throw error;
@@ -181,21 +201,42 @@ export async function recordLogin(userId: string, now = new Date()): Promise<voi
   await run("UPDATE users SET last_login_at = ? WHERE id = ?", now.toISOString(), userId);
 }
 
-async function otherActiveAdmins(userId: string): Promise<number> {
-  return (await one<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE' AND id <> ?", userId))?.total ?? 0;
+async function otherActiveAdmins(account: Account): Promise<number> {
+  return (await one<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE workspace_id = ? AND role = 'ADMIN' AND status = 'ACTIVE' AND id <> ?", account.workspace, account.id))?.total ?? 0;
 }
 
-/** Changes role and/or status; never leaves the instance without an active ADMIN. */
-export function updateMembership(userId: string, changes: { role?: Role; status?: AccountStatus }): Promise<Account> {
+async function otherActiveOwners(account: Account): Promise<number> {
+  return (await one<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE instance_admin = 1 AND status = 'ACTIVE' AND id <> ?", account.id))?.total ?? 0;
+}
+
+/**
+ * An installation from before there were owners: the administrators that its
+ * configuration names or, without them, the first one. Does nothing when it
+ * already has one.
+ */
+export function ensureOwner(adminEmails: string[]): Promise<void> {
+  return inTransaction(async () => {
+    if (await one("SELECT 1 FROM users WHERE instance_admin = 1 LIMIT 1")) return;
+    const admins = (await listAccounts(INITIAL_WORKSPACE)).filter((account) => account.role === "ADMIN" && account.status === "ACTIVE");
+    const named = admins.filter((account) => adminEmails.includes(account.email));
+    for (const { id } of named.length > 0 ? named : admins.slice(0, 1)) await run("UPDATE users SET instance_admin = 1 WHERE id = ?", id);
+  });
+}
+
+/** Changes role and/or status; never leaves the space without an active ADMIN, nor the installation without its owner. */
+export function updateMembership(workspace: WorkspaceId, userId: string, changes: { role?: Role; status?: AccountStatus }): Promise<Account> {
   return inTransaction(async () => {
     const current = await getAccount(userId);
-    if (!current) throw new AccountError(404, "not_found", "User not found.");
+    if (current?.workspace !== workspace) throw new AccountError(404, "not_found", "User not found.");
 
     const losesAdmin = current.role === "ADMIN" && current.status === "ACTIVE"
       && ((changes.role !== undefined && changes.role !== "ADMIN") || changes.status === "DISABLED");
 
-    if (losesAdmin && await otherActiveAdmins(userId) === 0) {
+    if (losesAdmin && await otherActiveAdmins(current) === 0) {
       throw new AccountError(409, "last_admin", "At least one active administrator must remain.");
+    }
+    if (losesAdmin && current.owner && await otherActiveOwners(current) === 0) {
+      throw new AccountError(409, "last_owner", "This account looks after the installation: it must stay as an active administrator.");
     }
 
     if (changes.role) await run("UPDATE users SET role = ? WHERE id = ?", changes.role, userId);
@@ -281,6 +322,8 @@ function toToken(row: TokenRow): OneTimeToken {
     userId: row.user_id ?? undefined,
     role: row.role ?? undefined,
     invitedBy: row.invited_by ?? undefined,
+    workspace: row.workspace_id ?? undefined,
+    shares: row.shares === 1,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     usedAt: row.used_at ?? undefined,
@@ -288,7 +331,7 @@ function toToken(row: TokenRow): OneTimeToken {
   };
 }
 
-/** Issues a one-time token; pending tokens of the same kind and email are cancelled. */
+/** Issues a one-time token; pending tokens of the same kind and email (and space, when it is an invitation) are cancelled. */
 export function issueToken(input: {
   kind: TokenKind;
   email: string;
@@ -296,18 +339,20 @@ export function issueToken(input: {
   userId?: string | undefined;
   role?: Role | undefined;
   invitedBy?: string | undefined;
+  workspace?: WorkspaceId | undefined;
+  shares?: boolean | undefined;
 }, now = new Date()): Promise<{ token: string; record: OneTimeToken }> {
   return inTransaction(async () => {
     const email = normaliseEmail(input.email);
     const at = now.toISOString();
-    await run("UPDATE auth_tokens SET cancelled_at = ? WHERE kind = ? AND email = ? AND used_at IS NULL AND cancelled_at IS NULL", at, input.kind, email);
+    await run("UPDATE auth_tokens SET cancelled_at = ? WHERE kind = ? AND email = ? AND workspace_id IS NOT DISTINCT FROM ? AND used_at IS NULL AND cancelled_at IS NULL", at, input.kind, email, input.workspace ?? null);
 
     const token = newToken();
     const id = randomUUID();
     await run(`
-      INSERT INTO auth_tokens (id, token_hash, kind, email, user_id, role, invited_by, created_at, expires_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, id, hashToken(token), input.kind, email, input.userId ?? null, input.role ?? null, input.invitedBy ?? null, at, new Date(now.getTime() + input.ttlMs).toISOString());
+      INSERT INTO auth_tokens (id, token_hash, kind, email, user_id, role, invited_by, created_at, expires_at, workspace_id, shares)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, id, hashToken(token), input.kind, email, input.userId ?? null, input.role ?? null, input.invitedBy ?? null, at, new Date(now.getTime() + input.ttlMs).toISOString(), input.workspace ?? null, input.shares ? 1 : 0);
 
     return { token, record: await getTokenRecord(id) as OneTimeToken };
   });
@@ -351,10 +396,10 @@ export async function markTokenUsed(id: string, now = new Date()): Promise<void>
   await run("UPDATE auth_tokens SET used_at = COALESCE(used_at, ?) WHERE id = ?", now.toISOString(), id);
 }
 
-export async function listInvitations(now = new Date()): Promise<OneTimeToken[]> {
+export async function listInvitations(workspace: WorkspaceId, now = new Date()): Promise<OneTimeToken[]> {
   return (await all<TokenRow>(`
-    SELECT * FROM auth_tokens WHERE kind = 'INVITE' AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? ORDER BY created_at DESC
-  `, now.toISOString())).map(toToken);
+    SELECT * FROM auth_tokens WHERE kind = 'INVITE' AND workspace_id = ? AND used_at IS NULL AND cancelled_at IS NULL AND expires_at > ? ORDER BY created_at DESC
+  `, workspace, now.toISOString())).map(toToken);
 }
 
 export async function cancelToken(id: string, now = new Date()): Promise<OneTimeToken | undefined> {

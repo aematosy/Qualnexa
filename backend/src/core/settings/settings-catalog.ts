@@ -3,6 +3,13 @@ import {
 } from "../ai/provider-catalog.js";
 
 export type SettingSection = "ai" | "email" | "auth" | "access" | "storage" | "github";
+/** What each space decides for itself; the rest is of the whole installation, and only its owner changes it. */
+const SPACE_SECTIONS: ReadonlySet<SettingSection> = new Set(["ai", "github"]);
+
+export function isOfSpace(definition: Pick<SettingDefinition, "section">): boolean {
+  return SPACE_SECTIONS.has(definition.section);
+}
+
 export type SettingType = "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender" | "text";
 
 export interface SettingDefinition {
@@ -35,7 +42,7 @@ export const SETTINGS: SettingDefinition[] = [
   { key: "QUALNEXA_AI_DAILY_ANALYSES", section: "ai", type: "int", label: "At most in 24 hours", defaultValue: "20", min: 1, max: 1000, help: "The ones that you ask for do not count." },
   { key: "QUALNEXA_AI_TEAM_RULES", section: "ai", type: "text", label: "Rules of your team", placeholder: "If the login fails in ci, check first that the .env file exists.", help: "The analyst and the chat follow them. Do not write passwords here." },
   { key: "QUALNEXA_AI_BASE_URL", section: "ai", type: "url", label: "Base URL", placeholder: "Default of the provider", help: "Replaces the default URL of the provider (proxies, other ports). Required for custom servers." },
-  { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "Without it, the Anthropic credentials of the server are used, when it has them.", provider: "anthropic" },
+  { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "From the Anthropic Console.", provider: "anthropic" },
   { key: "OPENAI_API_KEY", section: "ai", type: "secret", label: "OpenAI API key", provider: "openai" },
   { key: "GEMINI_API_KEY", section: "ai", type: "secret", label: "Gemini API key", help: "From Google AI Studio.", provider: "gemini" },
   { key: "QUALNEXA_COPILOT_TOKEN", section: "ai", type: "secret", label: "GitHub token", help: "Fine-grained personal access token with the “Copilot Requests” permission.", provider: "copilot" },
@@ -55,8 +62,8 @@ export const SETTINGS: SettingDefinition[] = [
   { key: "GOOGLE_CLIENT_SECRET", section: "auth", type: "secret", label: "Google client secret" },
   { key: "GITHUB_CLIENT_ID", section: "auth", type: "string", label: "GitHub client ID" },
   { key: "GITHUB_CLIENT_SECRET", section: "auth", type: "secret", label: "GitHub client secret" },
-  { key: "QUALNEXA_ALLOWED_DOMAINS", section: "access", type: "domains", label: "Allowed email domains", placeholder: "company.com, partner.io", help: "Anyone with a verified email of these domains can join as member." },
-  { key: "QUALNEXA_OPEN_SIGNUP", section: "access", type: "bool", label: "Open sign-up", help: "Anyone can create an account. Keep it off for private instances." },
+  { key: "QUALNEXA_ALLOWED_DOMAINS", section: "access", type: "domains", label: "Allowed email domains", placeholder: "company.com, partner.io", help: "Anyone with a verified email of these domains can create an account, with a space of its own." },
+  { key: "QUALNEXA_OPEN_SIGNUP", section: "access", type: "bool", label: "Open sign-up", help: "Anyone can create an account, with a space of its own. They never see yours." },
   { key: "QUALNEXA_SESSION_DAYS", section: "access", type: "int", label: "Session length (days)", min: 1, max: 90 },
   { key: "QUALNEXA_GITHUB_TOKEN", section: "github", type: "secret", label: "GitHub key", help: "Fine-grained personal access token with Actions (read and write) and Contents (read)." },
   { key: "QUALNEXA_FILES_RETENTION_DAYS", section: "storage", type: "int", label: "Keep reports and evidence (days)", placeholder: "Forever", min: 1, max: 3650, help: "Older files are deleted for good; the run and its results stay." },

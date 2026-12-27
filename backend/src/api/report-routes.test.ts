@@ -19,6 +19,8 @@ import { useTempDatabase } from "../test-support/temp-database.js";
 import { installAuthGuard } from "./auth-guard.js";
 import { installHostedGuard } from "./hosted-guard.js";
 import { reportRoutes } from "./report-routes.js";
+import { signedIn } from "../test-support/signed-in.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 let cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -36,7 +38,7 @@ async function published(files: Record<string, string | Record<string, string>>)
     if (previous === undefined) delete process.env.QUALNEXA_DATA_DIR; else process.env.QUALNEXA_DATA_DIR = previous;
   }, () => database.dispose(), () => { resetExecutionMemory(); resetLogMemory(); }, closeReports);
 
-  const project = await registerCiProject("booking");
+  const project = await registerCiProject(INITIAL_WORKSPACE, "booking");
   const service = new IngestionService([]);
   const run = await service.allocate();
   for (const [name, content] of Object.entries(files)) {
@@ -55,7 +57,7 @@ const REPORT = {
 
 test("a published Karate report gives the tests their time, tags and steps", async () => {
   const id = await published({ "results.xml": BOOKING_JUNIT, "karate-reports.zip": REPORT });
-  const job = await getExecutionJob(id);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, id);
 
   assert.deepEqual(job?.artifacts.map((item) => [item.name, item.hasReport]), [["karate-reports.zip", true]]);
   assert.deepEqual(job?.result?.tests.map((item) => [item.name, item.durationMs]), [["[1:8] creates", 697], ["[2.1:20] lists", 300], ["[2.2:21] lists", 400]]);
@@ -76,7 +78,7 @@ test("a report opens with a pass, in a page that cannot act as the visitor", asy
   installAuthGuard(app, new AccountService());
   await app.register(reportRoutes);
 
-  const job = await getExecutionJob(id);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, id);
   const index = (name: string) => job?.artifacts.findIndex((item) => item.name === name) ?? -1;
   const view = (name: string) => `/api/executions/jobs/${id}/artifacts/${index(name)}/view`;
   assert.equal((await app.inject(view("karate-reports.zip"))).statusCode, 401);
@@ -84,6 +86,7 @@ test("a report opens with a pass, in a page that cannot act as the visitor", asy
   // The same routes, with the visitor already signed in.
   const inside = Fastify();
   cleanup.push(() => inside.close());
+  signedIn(inside);
   await inside.register(reportRoutes);
   const start = await inside.inject(view("karate-reports.zip"));
   assert.equal(start.statusCode, 302);

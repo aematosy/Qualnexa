@@ -4,6 +4,7 @@ import {
 
 import {
   requireAdmin,
+  workspaceOf,
 } from "./auth-guard.js";
 
 import {
@@ -208,7 +209,7 @@ export async function ingestRoutes(
     if (!parsed.success) return reply.code(400).send({ message: "name is required (max 120 characters)." });
 
     try {
-      return reply.code(201).send(await registerCiProject(parsed.data.name));
+      return reply.code(201).send(await registerCiProject(workspaceOf(request), parsed.data.name));
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) throw error;
       return reply.code(400).send({ message: error instanceof Error ? error.message : "Invalid project name." });
@@ -217,15 +218,15 @@ export async function ingestRoutes(
 
   app.get("/api/projects/:id/ingest-tokens", async (request, reply) => {
     const { id } = request.params as { id: string };
-    if (!await getProject(id)) return reply.code(404).send({ message: "Project not found." });
-    return listIngestTokens(id);
+    if (!await getProject(workspaceOf(request), id)) return reply.code(404).send({ message: "Project not found." });
+    return listIngestTokens(workspaceOf(request), id);
   });
 
   app.post("/api/projects/:id/ingest-tokens", { preHandler: requireAdmin }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = z.object({ name: z.string().trim().min(1).max(80) }).safeParse(request.body);
 
-    if (!await getProject(id)) return reply.code(404).send({ message: "Project not found." });
+    if (!await getProject(workspaceOf(request), id)) return reply.code(404).send({ message: "Project not found." });
     if (!parsed.success) return reply.code(400).send({ message: "name is required (max 80 characters)." });
 
     const { token, info } = await createIngestToken(id, parsed.data.name);
@@ -234,27 +235,28 @@ export async function ingestRoutes(
   });
 
   app.delete("/api/ingest-tokens/:id", { preHandler: requireAdmin }, async (request, reply) => {
-    const revoked = await revokeIngestToken((request.params as { id: string }).id);
+    const revoked = await revokeIngestToken(workspaceOf(request), (request.params as { id: string }).id);
     return revoked ? revoked : reply.code(404).send({ message: "Token not found." });
   });
 
   // How far each project is from receiving the results of its pipeline.
-  app.get("/api/integrations", async () => {
-    const tokens = (await listIngestTokens()).filter((token) => !token.revokedAt);
-    const connected = (await listProjects()).filter((project) => project.source.type === "CI" || tokens.some((token) => token.projectId === project.id));
+  app.get("/api/integrations", async (request) => {
+    const workspace = workspaceOf(request);
+    const tokens = (await listIngestTokens(workspace)).filter((token) => !token.revokedAt);
+    const connected = (await listProjects(workspace)).filter((project) => project.source.type === "CI" || tokens.some((token) => token.projectId === project.id));
     return Promise.all(connected.map(async ({ id }) => ({
       projectId: id,
       activeKeys: tokens.filter((token) => token.projectId === id).length,
       // A new key has not proved anything yet, although there are results of an earlier one.
       keyUsed: tokens.some((token) => token.projectId === id && token.lastUsedAt),
-      last: (await listExecutions({ trigger: "CI", projectId: id }, 1)).items[0],
+      last: (await listExecutions(workspace, { trigger: "CI", projectId: id }, 1)).items[0],
     })));
   });
 
   // Recent publications and filter values for the UI.
   app.get("/api/ingest/recent", async (request) => {
     const { projectId } = request.query as { projectId?: string };
-    return (await listExecutions({ trigger: "CI", projectId: projectId || undefined }, 20)).items;
+    return (await listExecutions(workspaceOf(request), { trigger: "CI", projectId: projectId || undefined }, 20)).items;
   });
 
   // The publish script, so pipelines can fetch it from this Qualnexa.
@@ -269,6 +271,6 @@ export async function ingestRoutes(
 
   app.get("/api/executions/facets", async (request) => {
     const { projectId } = request.query as { projectId?: string };
-    return listExecutionFacets(projectId || undefined);
+    return listExecutionFacets(workspaceOf(request), projectId || undefined);
   });
 }

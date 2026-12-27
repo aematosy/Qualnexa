@@ -58,6 +58,7 @@ interface Invitation {
   id: string;
   email: string;
   role: Role;
+  shares: boolean;
   invitedBy?: string;
   createdAt: string;
   expiresAt: string;
@@ -76,7 +77,9 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
   const [sent, setSent] = useState<SentInvitation | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("MEMBER");
+  // Whoever installed Qualnexa may give people a space of their own; the others only invite to theirs.
+  const [kind, setKind] = useState<"OWN" | Role>(currentUser.owner ? "OWN" : "MEMBER");
+  const shares = kind !== "OWN";
 
   const load = useCallback(async () => {
     try {
@@ -111,7 +114,7 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
   function invite(event: FormEvent) {
     event.preventDefault();
     void act("invite", async () => {
-      setSent(await api<SentInvitation>("/api/team/invitations", { method: "POST", body: JSON.stringify({ email, role }) }));
+      setSent(await api<SentInvitation>("/api/team/invitations", { method: "POST", body: JSON.stringify(shares ? { email, role: kind, shares } : { email, shares }) }));
       setEmail("");
     });
   }
@@ -129,12 +132,14 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
             <Mail size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-quaternary)]" />
             <input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="teammate@company.com" className="h-9 w-full rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] pl-8 pr-3 text-[12.5px] outline-none focus:border-[var(--accent-strong)]" />
           </span>
-          <select value={role} onChange={(event) => setRole(event.target.value as Role)} className="h-9 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px]">
-            <option value="MEMBER">Member</option>
-            <option value="ADMIN">Administrator</option>
+          <select value={kind} aria-label="What they will see" onChange={(event) => setKind(event.target.value as "OWN" | Role)} className="h-9 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 text-[12.5px]">
+            {currentUser.owner && <option value="OWN">With their own projects</option>}
+            <option value="MEMBER">Shares mine, as member</option>
+            <option value="ADMIN">Shares mine, as administrator</option>
           </select>
           <Button type="submit" tone="primary" disabled={busy === "invite" || !email}>{busy === "invite" ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}Send invitation</Button>
         </form>
+        <p className="mt-2.5 text-[12px] text-[var(--text-tertiary)]">{shares ? "They will see and use your projects, runs and results." : "They start empty and work with their own projects. You do not see each other's."}</p>
 
         {sent && (
           <div role="status" className={`animate-pop-in mt-4 rounded-control border p-3.5 text-[12.5px] ${sent.delivery === "failed" ? "border-[var(--warning-soft-border)] bg-[var(--warning-soft-surface)]" : "border-[var(--success-soft-border)] bg-[var(--success-soft-surface)]"}`}>
@@ -159,7 +164,7 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
               <div key={invitation.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-[12.5px]">
                 <Mail size={14} className="text-[var(--text-quaternary)]" />
                 <span className="font-medium">{invitation.email}</span>
-                <StatusChip tone={invitation.role === "ADMIN" ? "info" : "off"}>{invitation.role === "ADMIN" ? "Administrator" : "Member"}</StatusChip>
+                <StatusChip tone={invitation.shares ? "info" : "off"}>{!invitation.shares ? "Own projects" : invitation.role === "ADMIN" ? "Shares yours · Administrator" : "Shares yours · Member"}</StatusChip>
                 <span className="text-[11.5px] text-[var(--text-quaternary)]">invited {relativeTime(invitation.createdAt)}{invitation.invitedBy ? ` by ${invitation.invitedBy}` : ""} · expires {relativeTime(invitation.expiresAt)}</span>
                 <span className="ml-auto flex gap-1.5">
                   <Button disabled={busy !== null} onClick={() => void act(`resend:${invitation.id}`, async () => { setSent(await api<SentInvitation>(`/api/team/invitations/${invitation.id}/resend`, { method: "POST" })); })}><RefreshCw size={12} />Resend</Button>
@@ -171,7 +176,7 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
         )}
       </Panel>
 
-      <Panel icon={<Users size={17} />} title={`Members${users ? ` · ${users.length}` : ""}`} description="Administrators manage the team, the settings and the CI tokens. Members use everything else. At least one active administrator always remains.">
+      <Panel icon={<Users size={17} />} title={`People who share your projects${users ? ` · ${users.length}` : ""}`} description="Administrators manage the people, the settings and the CI tokens. Members use everything else. At least one active administrator always remains.">
         {!users ? (
           <div className="flex items-center gap-2 py-6 text-[13px] text-[var(--text-quaternary)]"><Loader2 size={15} className="animate-spin" />Loading…</div>
         ) : (
@@ -189,7 +194,7 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
               <tbody className="divide-y divide-[var(--hairline)]">
                 {users.map((user) => {
                   const self = user.id === currentUser.id;
-                  const lastAdmin = user.role === "ADMIN" && user.status === "ACTIVE" && admins <= 1;
+                  const lastAdmin = user.role === "ADMIN" && user.status === "ACTIVE" && (admins <= 1 || user.owner);
                   return (
                     <tr key={user.id} className={user.status === "DISABLED" ? "opacity-55" : ""}>
                       <td className="py-2.5">
@@ -214,7 +219,7 @@ export function TeamSettings({ currentUser }: { currentUser: CurrentUser }) {
                         <select
                           value={user.role}
                           disabled={busy !== null || lastAdmin}
-                          title={lastAdmin ? "The last administrator cannot be demoted." : undefined}
+                          title={!lastAdmin ? undefined : user.owner ? "The owner of this Qualnexa stays as administrator." : "The last administrator cannot be demoted."}
                           onChange={(event) => void act(`role:${user.id}`, async () => { await api(`/api/team/users/${user.id}`, { method: "PATCH", body: JSON.stringify({ role: event.target.value }) }); })}
                           className="h-8 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-2 text-[12px] disabled:opacity-60"
                         >

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { all, one, run, transaction, type SqlValue } from "../../infrastructure/persistence/database.js";
+import { INITIAL_WORKSPACE } from "../../core/workspaces/workspace.js";
 import { currentSchemaVersion, LEGACY_SCHEMA_VERSION, migrate } from "./schema.js";
 
 /** Every table with its columns, in the order rows are read. */
@@ -23,6 +24,13 @@ const TABLES: Record<string, { columns: string[]; order?: string }> = {
   notification_channels: { columns: ["id", "type", "name", "config", "enabled", "created_at", "updated_at", "created_by"] },
   notification_rules: { columns: ["id", "name", "enabled", "events", "filters", "pass_rate_threshold", "channel_ids", "include_ai", "created_at", "updated_at", "created_by"] },
   notification_deliveries: { columns: ["id", "rule_id", "channel_id", "event", "kind", "project_id", "execution_id", "dedup_key", "status", "attempts", "error", "summary", "created_at", "sent_at"] },
+};
+
+/** What the earlier version did not have: everything goes together to the initial space. */
+const ADDED: Record<string, Record<string, SqlValue>> = {
+  ...Object.fromEntries(["projects", "executions", "ai_analyses", "ai_conversations", "users", "settings", "notification_channels", "notification_rules", "notification_deliveries"]
+    .map((table) => [table, { workspace_id: INITIAL_WORKSPACE }])),
+  auth_tokens: { workspace_id: INITIAL_WORKSPACE, shares: 1 },
 };
 
 const BATCH = 500;
@@ -61,8 +69,10 @@ export async function importSqlite(file: string): Promise<Record<string, number>
 
       for (const [table, { columns, order }] of Object.entries(TABLES)) {
         const insert = async (rows: SqlValue[][]) => {
-          const row = `(${columns.map(() => "?").join(", ")})`;
-          await run(`INSERT INTO ${table} (${columns.join(", ")}) VALUES ${rows.map(() => row).join(", ")}`, ...rows.flat());
+          const added = ADDED[table] ?? {};
+          const all = [...columns, ...Object.keys(added)];
+          const row = `(${all.map(() => "?").join(", ")})`;
+          await run(`INSERT INTO ${table} (${all.join(", ")}) VALUES ${rows.map(() => row).join(", ")}`, ...rows.flatMap((values) => [...values, ...Object.values(added)]));
         };
 
         let batch: SqlValue[][] = [];

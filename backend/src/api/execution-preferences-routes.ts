@@ -1,3 +1,7 @@
+import {
+  workspaceOf,
+} from "./auth-guard.js";
+
 import type {
   FastifyInstance,
 } from "fastify";
@@ -75,7 +79,7 @@ export async function executionPreferencesRoutes(
         };
 
       const project =
-        await getProject(id);
+        await getProject(workspaceOf(request), id);
 
       if (!project) {
         return reply
@@ -107,7 +111,7 @@ export async function executionPreferencesRoutes(
         };
 
       const project =
-        await getProject(id);
+        await getProject(workspaceOf(request), id);
 
       if (!project) {
         return reply

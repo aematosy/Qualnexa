@@ -6,6 +6,8 @@ export interface CurrentUser {
   email: string;
   name: string;
   role: Role;
+  /** Looks after the installation: email, sign-in, access and storage. */
+  owner: boolean;
   status: "ACTIVE" | "DISABLED";
   verified: boolean;
   hasPassword: boolean;

@@ -9,6 +9,8 @@ import { getExecutionPreferences, saveExecutionPreferences } from "../core/execu
 import type { ProjectManifest, ProjectSourceType, TestCatalog } from "../core/project/model.js";
 import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 import { projectRoutes } from "./project-routes.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
+import { signedIn } from "../test-support/signed-in.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 
@@ -38,7 +40,7 @@ function project(type: ProjectSourceType, tests: string[]): ProjectManifest {
 /** Stands in for the inspection: returns the catalog the "folder" has now, or fails like an unreadable path. */
 async function setup(stored: ProjectManifest, onDisk: { tests?: string[]; error?: string }) {
   current = await useTempDatabase();
-  await saveProject(stored);
+  await saveProject(INITIAL_WORKSPACE, stored);
   const inspections: { name: string; location: string }[] = [];
   const inspector = {
     async inspect(name: string, source: ProjectManifest["source"]): Promise<ProjectManifest> {
@@ -48,6 +50,7 @@ async function setup(stored: ProjectManifest, onDisk: { tests?: string[]; error?
     },
   } as unknown as ProjectInspectionService;
   const app = Fastify();
+  signedIn(app);
   await projectRoutes(app, inspector);
   return { app, inspections };
 }
@@ -62,7 +65,7 @@ test("a re-scan keeps the id and name, replaces the catalog and reports the diff
   assert.equal(body.project.name, "Checkout Web");
   assert.equal(body.project.inspectedAt, "2026-12-08T10:00:00.000Z");
   assert.deepEqual(body.summary, { testsBefore: 3, testsAfter: 4, added: 2, removed: 1 });
-  assert.equal((await getProject("p1"))?.testCatalog.testCount, 4, "the new catalog is stored");
+  assert.equal((await getProject(INITIAL_WORKSPACE, "p1"))?.testCatalog.testCount, 4, "the new catalog is stored");
 });
 
 test("a re-scan keeps the project's execution preferences", async () => {
@@ -77,7 +80,7 @@ test("a failed inspection returns the cause and leaves the stored project untouc
   const response = await app.inject({ method: "POST", url: "/api/projects/p1/rescan" });
   assert.equal(response.statusCode, 400);
   assert.match((response.json() as { message: string }).message, /ENOENT/);
-  assert.equal((await getProject("p1"))?.testCatalog.testCount, 2);
+  assert.equal((await getProject(INITIAL_WORKSPACE, "p1"))?.testCatalog.testCount, 2);
 });
 
 test("an uploaded project must be uploaded again", async () => {
@@ -86,7 +89,7 @@ test("an uploaded project must be uploaded again", async () => {
   assert.equal(response.statusCode, 400);
   assert.match((response.json() as { message: string }).message, /Upload it again/);
   assert.equal(inspections.length, 0);
-  assert.equal((await getProject("p1"))?.testCatalog.testCount, 1);
+  assert.equal((await getProject(INITIAL_WORKSPACE, "p1"))?.testCatalog.testCount, 1);
 });
 
 test("a CI-only project has no code to scan", async () => {

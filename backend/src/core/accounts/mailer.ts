@@ -92,11 +92,13 @@ export function verificationMail(to: string, name: string, url: string): Outgoin
   };
 }
 
-export function invitationMail(to: string, inviter: string, role: string, url: string): OutgoingMail {
+export function invitationMail(to: string, inviter: string, role: string | undefined, url: string): OutgoingMail {
   return {
     to,
     subject: `${inviter} invited you to Qualnexa`,
-    ...layout("You're invited to Qualnexa", [`${inviter} invited you to join the team as ${role.toLowerCase()}.`, "Qualnexa centralises the test executions, results and quality insights of your projects."], { label: "Accept invitation", url }, "The invitation is valid for 7 days."),
+    ...layout("You're invited to Qualnexa", [role
+      ? `${inviter} invited you to share their space as ${role.toLowerCase()}.`
+      : `${inviter} invited you to have your own space, with your projects and nobody else's.`, "Qualnexa centralises the test executions, results and quality insights of your projects."], { label: "Accept invitation", url }, "The invitation is valid for 7 days."),
   };
 }
 

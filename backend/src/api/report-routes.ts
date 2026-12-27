@@ -1,6 +1,10 @@
+import {
+  workspaceOf,
+} from "./auth-guard.js";
+
 import type { FastifyInstance, FastifyReply } from "fastify";
 
-import { getExecutionJob } from "../core/execution/execution-store.js";
+import { getExecutionJob, getExecutionJobOfAnySpace } from "../core/execution/execution-store.js";
 import { createReportPass, readReportPass } from "../core/reports/report-access.js";
 import { openReportFile, reportStart } from "../core/reports/report-files.js";
 import { MAX_PAGE_BYTES, readWithin } from "../results/report-archive.js";
@@ -56,7 +60,7 @@ export async function reportRoutes(app: FastifyInstance): Promise<void> {
   // With a session: gives a pass and goes to the first page of the report.
   app.get("/api/executions/jobs/:id/artifacts/:index/view", async (request, reply) => {
     const { id, index } = request.params as { id: string; index: string };
-    const job = await getExecutionJob(id);
+    const job = await getExecutionJob(workspaceOf(request), id);
     if (!job) return message(reply, 404, "Run not found", "It may have been removed, or the link is incomplete.");
     if (job.filesExpiredAt) return message(reply, 404, "Report deleted", "The files of this run were deleted for their age. Its results are still in Qualnexa.");
 
@@ -74,7 +78,7 @@ export async function reportRoutes(app: FastifyInstance): Promise<void> {
     if (!access) return message(reply, 404, "Report not found", "The link is incomplete. Open the report from its run in Qualnexa.");
     if (access.expired) return reply.redirect(`/api/executions/jobs/${encodeURIComponent(id)}/artifacts/${access.index}/view`);
 
-    const job = await getExecutionJob(id);
+    const job = await getExecutionJobOfAnySpace(id);
     const file = job && await openReportFile(job, access.index, path === "" || path.endsWith("/") ? `${path}index.html` : path);
     if (!file) return message(reply, 404, "Not in the report", "The report does not contain this file.");
 

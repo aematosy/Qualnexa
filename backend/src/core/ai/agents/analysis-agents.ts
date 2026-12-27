@@ -1,3 +1,7 @@
+import type {
+  WorkspaceId,
+} from "../../workspaces/workspace.js";
+
 import {
   z,
 } from "zod";
@@ -148,15 +152,15 @@ const MAX_EVIDENCE = 4_000;
 export async function triageExecution(
   provider: AiProvider,
   context: ExecutionContext,
-  options: Guidance & { tools: AgentTool<any>[]; onStep?: (step: AgentStep) => unknown; onSummary?: (text: string) => void; lastPassed?: unknown },
+  options: Guidance & { workspace: WorkspaceId; tools: AgentTool<any>[]; onStep?: (step: AgentStep) => unknown; onSummary?: (text: string) => void; lastPassed?: unknown },
 ): Promise<{ result: TriageResult; usage: AiUsage; model: string }> {
   const prompt = `${triagePrompt(context)}\n\nLast run of this project that passed: ${options.lastPassed ? JSON.stringify(options.lastPassed) : "none"}`;
   const system = [TRIAGE_SYSTEM, guidanceText(options)].filter(Boolean).join("\n\n");
   const found: string[] = [];
   const tools = options.tools.map((tool) => ({
     ...tool,
-    run: async (input: unknown) => {
-      const value: unknown = await tool.run(input);
+    run: async (input: unknown, workspace: WorkspaceId) => {
+      const value: unknown = await tool.run(input, workspace);
       found.push(`${tool.definition.name} ${JSON.stringify(input)}:\n${(typeof value === "string" ? value : JSON.stringify(value)).slice(0, MAX_EVIDENCE)}`);
       return value;
     },
@@ -165,6 +169,7 @@ export async function triageExecution(
 
   try {
     const run = await runAgent(provider, {
+      workspace: options.workspace,
       system: `${system}
 
 How to work: you already have this run with its failures, their source, their history, its log and the last good run. If that shows the cause, answer now, without tools: a person is waiting. Only if something is missing, ask for all of it at once, in the same turn, and at most ${MAX_LOOKS - 1} times. Do not ask for what you have. Open a skill when the case is one that it covers.

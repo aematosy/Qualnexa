@@ -22,6 +22,7 @@ import { RunnerService } from "../core/runners/runner-service.js";
 import { all } from "../infrastructure/persistence/database.js";
 import { useTempDatabase } from "../test-support/temp-database.js";
 import { RunnerClient } from "./client.js";
+import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
 
 const backend = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -74,12 +75,12 @@ test("an engine killed while it runs leaves no process, no phantom and no second
   const runners = new RunnerService();
   await app.register(multipart);
   app.addHook("onRequest", async (request) => {
-    request.account = { id: "a", email: "admin@team.test", name: "Admin", role: "ADMIN" } as NonNullable<typeof request.account>;
+    request.account = { workspace: INITIAL_WORKSPACE, id: "a", email: "admin@team.test", name: "Admin", role: "ADMIN" } as NonNullable<typeof request.account>;
   });
   await executionRoutes(app, new ExecutionService([], [], { execute: () => assert.fail("the server runs nothing") }), runners);
   await runnerRoutes(app, runners);
   const server = await app.listen({ port: 0, host: "127.0.0.1" });
-  const { code } = runners.createCode("admin@team.test");
+  const { code } = runners.createCode(INITIAL_WORKSPACE, "admin@team.test");
   const { token } = await new RunnerClient(server).connect({ code, name: "Laptop", platform: process.platform });
   writeFileSync(join(directory, "config.json"), JSON.stringify({ server, token, folders: [{ id: "shop", name: "shop", path: project }], roots: [] }));
 
@@ -94,30 +95,30 @@ test("an engine killed while it runs leaves no process, no phantom and no second
   const processes = () => existsSync(join(project, "runs")) ? readFileSync(join(project, "runs"), "utf8").trim().split("\n").map(Number) : [];
   const work = () => existsSync(join(data, "work")) ? readdirSync(join(data, "work")) : [];
   const run = async () => {
-    const [shared] = await listProjects();
+    const [shared] = await listProjects(INITIAL_WORKSPACE);
     const plan = await app.inject({ method: "POST", url: "/api/executions/plan", payload: { projectId: shared?.id, selection: { type: "ALL" } } });
     const job = await app.inject({ method: "POST", url: "/api/executions/jobs", payload: { planId: plan.json<ExecutionPlan>().id } });
     assert.equal(job.statusCode, 202, job.body);
     return job.json<ExecutionJob>().id;
   };
   const ended = (id: string) => until(async () => {
-    const job = await getExecutionJob(id);
+    const job = await getExecutionJob(INITIAL_WORKSPACE, id);
     return job && !["QUEUED", "RUNNING"].includes(job.status) && job;
   }, `${id} to end\n${output}`);
 
   try {
     const first = begin();
-    await until(async () => (await listProjects()).length > 0, "the project");
+    await until(async () => (await listProjects(INITIAL_WORKSPACE)).length > 0, "the project");
     const interrupted = await run();
-    const pid = await until(() => processes()[0], "the tests", async () => [JSON.stringify(await getExecutionJob(interrupted)), ...(await readLogEntries(interrupted, 0, 200)).entries.map(({ text }) => text), output].join("\n"));
-    await until(async () => (await getExecutionJob(interrupted))?.status === "RUNNING", "RUNNING");
+    const pid = await until(() => processes()[0], "the tests", async () => [JSON.stringify(await getExecutionJob(INITIAL_WORKSPACE, interrupted)), ...(await readLogEntries(interrupted, 0, 200)).entries.map(({ text }) => text), output].join("\n"));
+    await until(async () => (await getExecutionJob(INITIAL_WORKSPACE, interrupted))?.status === "RUNNING", "RUNNING");
     assert.ok(isAlive(pid));
 
     const dead = once(first, "exit");
     first.kill("SIGKILL");
     await dead;
     await until(() => !isAlive(pid), "the tests to stop with the engine");
-    assert.equal((await getExecutionJob(interrupted))?.status, "RUNNING", "nobody said that it ended");
+    assert.equal((await getExecutionJob(INITIAL_WORKSPACE, interrupted))?.status, "RUNNING", "nobody said that it ended");
     assert.ok(!existsSync(join(data, "postgres")), "no state in the disk");
 
     // It comes back: Qualnexa closes the run and nobody repeats it.

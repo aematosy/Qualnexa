@@ -51,6 +51,7 @@ import {
   IngestionError,
   IngestionService,
 } from "./ingestion-service.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 let dataDir: string;
@@ -74,7 +75,7 @@ afterEach(async () => {
 const vocabulary = { container: "Spec", test: "Test", label: "Tag" };
 
 function playwrightProject(): Promise<ProjectManifest> {
-  return saveProject({
+  return saveProject(INITIAL_WORKSPACE, {
     id: "web", name: "checkout-web", source: { type: "LOCAL_PATH", location: "/projects/web" },
     runtimes: [], buildTools: [],
     frameworks: [{ id: "playwright", displayName: "Playwright", capabilities: [], vocabulary, selectors: [] }],
@@ -99,7 +100,7 @@ test("a published JUnit becomes a FAILED CI execution, linked to the catalog, wi
   current = await useTempDatabase();
   await playwrightProject();
   const triaged: string[] = [];
-  const service = new IngestionService([new PlaywrightResultLinker()], { startExecutionTriage: async (id) => { triaged.push(id); return { id: "analysis-1", status: "RUNNING" }; } });
+  const service = new IngestionService([new PlaywrightResultLinker()], { startExecutionTriage: async (_workspace, id) => { triaged.push(id); return { id: "analysis-1", status: "RUNNING" }; } });
 
   const { executionId, directory } = await service.allocate();
   writeFileSync(join(directory, "results.xml"), JUNIT);
@@ -115,7 +116,7 @@ test("a published JUnit becomes a FAILED CI execution, linked to the catalog, wi
   assert.deepEqual(outcome.analysis, { id: "analysis-1", status: "RUNNING" });
   assert.deepEqual(triaged, [executionId]);
 
-  const job = await getExecutionJob(executionId);
+  const job = await getExecutionJob(INITIAL_WORKSPACE, executionId);
   assert.deepEqual([job?.trigger, job?.environment, job?.ci?.branch, job?.ci?.provider, job?.durationMs], ["CI", "staging", "main", "github", 120_000]);
   assert.deepEqual(job?.result?.tests.map((item) => [item.name, item.catalogTestId, item.tags]), [
     ["adds items", "tests/cart.spec.ts:7", ["@smoke"]],
@@ -125,9 +126,9 @@ test("a published JUnit becomes a FAILED CI execution, linked to the catalog, wi
   assert.match((await readLogEntries(executionId, 0, 50)).entries.map((entry) => entry.text).join("\n"), /Published from GitHub Actions \(main @ abc1234\), build 42/);
 
   // Filters by branch and environment.
-  assert.equal((await listExecutions({ branch: "main" }, 10)).items.length, 1);
-  assert.equal((await listExecutions({ branch: "develop" }, 10)).items.length, 0);
-  assert.equal((await listExecutions({ environment: "staging" }, 10)).items[0]?.ci?.buildNumber, "42");
+  assert.equal((await listExecutions(INITIAL_WORKSPACE, { branch: "main" }, 10)).items.length, 1);
+  assert.equal((await listExecutions(INITIAL_WORKSPACE, { branch: "develop" }, 10)).items.length, 0);
+  assert.equal((await listExecutions(INITIAL_WORKSPACE, { environment: "staging" }, 10)).items[0]?.ci?.buildNumber, "42");
 
   // Same external id: the existing execution, nothing new.
   assert.equal((await service.existing("web", "gh-1-1"))?.id, executionId);
@@ -142,7 +143,7 @@ test("publications without tests end in NO_RESULTS, unreadable ones in ERROR; no
   writeFileSync(join(empty.directory, "empty.xml"), "<testsuite name=\"x\" tests=\"0\"></testsuite>");
   const outcome = await service.complete("web", empty.executionId, { ciProvider: "gitlab" });
   assert.deepEqual([outcome.status, outcome.error], ["NO_RESULTS", "The published reports contain no tests."]);
-  assert.equal((await getExecutionJob(empty.executionId))?.lifecycleStatus, "COMPLETED");
+  assert.equal((await getExecutionJob(INITIAL_WORKSPACE, empty.executionId))?.lifecycleStatus, "COMPLETED");
 
   const broken = await service.allocate();
   writeFileSync(join(broken.directory, "broken.xml"), "<html></html>");
@@ -168,7 +169,7 @@ test("publications without tests end in NO_RESULTS, unreadable ones in ERROR; no
   const none = await service.allocate();
   writeFileSync(join(none.directory, "notes.txt"), "hello");
   await assert.rejects(service.complete("web", none.executionId, { ciProvider: "other" }), IngestionError);
-  assert.equal(await getExecutionJob(none.executionId), undefined);
+  assert.equal(await getExecutionJob(INITIAL_WORKSPACE, none.executionId), undefined);
 });
 
 const CUCUMBER = JSON.stringify([
@@ -216,7 +217,7 @@ test("Cucumber JSON: one test per scenario, failing and undefined steps fail, ba
   assert.equal(outcome.status, "FAILED");
   assert.deepEqual(outcome.tests, { total: 4, passed: 1, failed: 2, skipped: 1, flaky: 0 });
 
-  const tests = (await getExecutionJob(executionId))?.result?.tests ?? [];
+  const tests = (await getExecutionJob(INITIAL_WORKSPACE, executionId))?.result?.tests ?? [];
   const invalid = tests.find((item) => item.name === "Invalid password");
   assert.equal(invalid?.suite, "Login");
   assert.equal(invalid?.failureMessage, "java.lang.AssertionError: expected error banner");
@@ -238,7 +239,7 @@ test("Playwright JSON: statuses, flaky retries, describe titles and catalog link
   const outcome = await service.complete("web", executionId, { ciProvider: "github" });
   assert.deepEqual(outcome.tests, { total: 4, passed: 2, failed: 1, skipped: 1, flaky: 1 });
 
-  const tests = (await getExecutionJob(executionId))?.result?.tests ?? [];
+  const tests = (await getExecutionJob(INITIAL_WORKSPACE, executionId))?.result?.tests ?? [];
   assert.deepEqual(tests.map((item) => [item.name, item.status, item.catalogTestId]), [
     ["adds items", "PASSED", "tests/cart.spec.ts:7"],
     ["rejects empty cart", "FAILED", "tests/cart.spec.ts:12"],

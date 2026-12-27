@@ -55,7 +55,7 @@ const ERRORS: Record<string, string> = {
   oauth_email: "Your account at the provider has no verified email address.",
   oauth_failed: "The provider could not complete the sign-in. Try again in a moment.",
   oauth_unavailable: "This sign-in method is not configured.",
-  not_invited: "You need an invitation to join this workspace. Ask an administrator.",
+  not_invited: "You need an invitation to create an account here.",
   disabled: "This account is disabled. Ask an administrator.",
 };
 
@@ -142,7 +142,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
   const [error, setError] = useState<string | null>(page.kind === "form" && page.error ? ERRORS[page.error] ?? "Sign-in failed." : null);
   const [notice, setNotice] = useState<string | null>(null);
   const [unverified, setUnverified] = useState(false);
-  const [invitation, setInvitation] = useState<{ email: string; role: string; invitedBy?: string } | null>(null);
+  const [invitation, setInvitation] = useState<{ email: string; role: string; shares: boolean; invitedBy?: string } | null>(null);
 
   useEffect(() => {
     void api<AuthProviders>("/api/auth/providers").then(setProviders).catch(() => setProviders(null));
@@ -162,7 +162,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
         .finally(() => setBusy(false));
     }
     if (page.kind === "invite") {
-      void api<{ email: string; role: string; invitedBy?: string }>(`/api/auth/invitations/${encodeURIComponent(page.token)}`)
+      void api<{ email: string; role: string; shares: boolean; invitedBy?: string }>(`/api/auth/invitations/${encodeURIComponent(page.token)}`)
         .then(setInvitation)
         .catch((cause: Error) => setError(cause.message));
     }
@@ -223,9 +223,11 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
 
   const heading = useMemo(() => {
     if (page.kind === "verify") return { title: "Activating your account", text: "One moment…" };
-    if (page.kind === "invite") return { title: "Join your team on Qualnexa", text: invitation ? `${invitation.invitedBy ?? "An administrator"} invited ${invitation.email} as ${invitation.role.toLowerCase()}.` : "Checking your invitation…" };
+    if (page.kind === "invite") return invitation?.shares
+      ? { title: "Join your team on Qualnexa", text: `${invitation.invitedBy ?? "An administrator"} shares their projects with ${invitation.email}, as ${invitation.role.toLowerCase()}.` }
+      : { title: "Create your account", text: invitation ? `${invitation.invitedBy ?? "An administrator"} invited ${invitation.email}. You start with your own projects, and only you see them.` : "Checking your invitation…" };
     if (page.kind === "reset") return { title: "Choose a new password", text: "Other sessions of your account will be signed out." };
-    if (mode === "signup") return { title: providers?.firstAccount ? "Create the administrator account" : "Create your account", text: providers?.firstAccount ? "This is a new Qualnexa workspace: the first account manages the team and the settings." : "Use your work email. You'll confirm it before signing in." };
+    if (mode === "signup") return { title: providers?.firstAccount ? "Create the administrator account" : "Create your account", text: providers?.firstAccount ? "This is a new Qualnexa: the first account looks after it." : "You start with your own projects, and only you see them. You'll confirm your email before signing in." };
     if (mode === "forgot") return { title: "Reset your password", text: "We'll email you a link to choose a new one." };
     return { title: "Sign in to Qualnexa", text: "Welcome back. Your projects are waiting." };
   }, [page.kind, invitation, mode, providers?.firstAccount]);
@@ -290,7 +292,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
 
               <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="qn-btn qn-btn-primary h-11 w-full justify-center text-[14px]">
                 {busy ? <Loader2 size={15} className="animate-spin" /> : page.kind === "invite" || mode === "signup" ? <UserPlus size={15} /> : page.kind === "reset" ? <KeyRound size={15} /> : mode === "forgot" ? <Mail size={15} /> : <LogIn size={15} />}
-                {page.kind === "invite" ? "Join the team" : page.kind === "reset" ? "Save new password" : mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
+                {page.kind === "invite" ? (invitation?.shares ? "Join the team" : "Create account") : page.kind === "reset" ? "Save new password" : mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
               </button>
 
               {page.kind === "form" && (
@@ -304,7 +306,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
               )}
               {page.kind !== "form" && <a href="#/login" className="block pt-1 text-center text-[12.5px] font-semibold text-[var(--accent-strong)]">Back to sign in</a>}
               {page.kind === "form" && mode === "signup" && !providers?.firstAccount && !providers?.openSignup && (
-                <p className="text-center text-[11.5px] leading-5 text-[var(--text-quaternary)]">Only invited people and allowed email domains can join this workspace.</p>
+                <p className="text-center text-[11.5px] leading-5 text-[var(--text-quaternary)]">For now, only invited people and allowed email domains can create an account.</p>
               )}
             </form>
           )}

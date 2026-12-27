@@ -1,4 +1,8 @@
 import {
+  workspaceOf,
+} from "./auth-guard.js";
+
+import {
   sharedAnalytics,
 } from "../core/analytics/analytics-cache.js";
 
@@ -129,7 +133,7 @@ export async function analyticsRoutes(
 
     try {
       return buildComparison(
-        await listProjectExecutionsSince(query.projectId, since),
+        await listProjectExecutionsSince(workspaceOf(request), query.projectId, since),
         { dimension: query.dimension, days: query.days, tzOffsetMinutes: query.tzOffsetMinutes, now },
         query.a !== undefined && query.b !== undefined ? { a: query.a, b: query.b, includeUnchanged: query.includeUnchanged } : undefined,
       );
@@ -144,9 +148,9 @@ export async function analyticsRoutes(
     if (!parsed.success) return reply.code(400).send({ message: parsed.error.issues[0]?.message ?? "Invalid test history query." });
 
     const { projectId, testKey, days } = parsed.data;
-    const project = (await listProjects()).find((item) => item.id === projectId);
+    const project = (await listProjects(workspaceOf(request))).find((item) => item.id === projectId);
     const since = new Date(Date.now() - days * DAY_MS).toISOString();
-    return { projectId, projectName: project?.name, days, testKey, ...buildTestHistory(await listProjectExecutionsSince(projectId, since), testKey) };
+    return { projectId, projectName: project?.name, days, testKey, ...buildTestHistory(await listProjectExecutionsSince(workspaceOf(request), projectId, since), testKey) };
   });
 
   app.get(
@@ -171,11 +175,12 @@ export async function analyticsRoutes(
         now: momentOf(parsed.data.until),
       };
 
-      const json = await sharedAnalytics(`reports ${JSON.stringify(parsed.data)}`, async () => buildReports(
+      const json = await sharedAnalytics(workspaceOf(request), `reports ${JSON.stringify(parsed.data)}`, async () => buildReports(
         (await listExecutionsCreatedSince(
+              workspaceOf(request),
           new Date(periodBounds(options).start).toISOString(),
         )).filter((item) => Date.parse(item.createdAt) <= options.now),
-        (await listProjects()).map((project) => ({ id: project.id, name: project.name })),
+        (await listProjects(workspaceOf(request))).map((project) => ({ id: project.id, name: project.name })),
         { projectId: parsed.data.projectId, statuses: parsed.data.status },
         options,
       ));
@@ -208,18 +213,19 @@ export async function analyticsRoutes(
       const bounds =
         periodBounds(options);
 
-      const json = await sharedAnalytics(`dashboard ${JSON.stringify(parsed.data)}`, async () => buildDashboard(
+      const json = await sharedAnalytics(workspaceOf(request), `dashboard ${JSON.stringify(parsed.data)}`, async () => buildDashboard(
         {
           executions:
             (await listExecutionsCreatedSince(
+              workspaceOf(request),
               new Date(bounds.previousStart).toISOString(),
             )).filter((item) => Date.parse(item.createdAt) <= options.now),
           latestPerProject:
-            await listLatestExecutionPerProject(),
+            await listLatestExecutionPerProject(workspaceOf(request)),
           active:
-            listActiveExecutionJobs(),
+            await listActiveExecutionJobs(workspaceOf(request)),
           projects:
-            await listProjects(),
+            await listProjects(workspaceOf(request)),
         },
         options,
       ));
