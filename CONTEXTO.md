@@ -244,6 +244,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.32.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; solo cambia la web)
+
+- **Vista del análisis en una sola cuadrícula** (`TriageResult.tsx`, `analysis.css`): resumen, franja con causa, certeza, responsable y riesgo, y filas con el título a la izquierda y el contenido a la derecha. Texto justificado desde 720 px, con cortes de palabra según el idioma (`lib/text-language.ts`); en móvil, alineado a la izquierda. Con un solo fallo va todo en una tarjeta.
+- El código dentro del texto ya no lleva recuadro. El tiempo del análisis se ve sin abrir los detalles.
+
 ### 1.32.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Análisis más rápido:** a Gemini se le pide `reasoning_effort: low` (`reasoning` en el catálogo); los modelos Gemini 4 razonan al máximo por defecto y no se puede apagar. Si el modelo lo rechaza, se repite sin él. La comparación con la última ejecución buena va en el contexto inicial, con dos rondas de consultas como máximo (antes cinco), y se piden respuestas más cortas.
