@@ -244,6 +244,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.30.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)
+
+- **Certificados del sistema en Java** (`environment/java-trust.ts`): en una red que inspecciona el tráfico, los proyectos Java fallaban con `PKIX path building failed`. Se crea en `~/.qualnexa/tools/java-trust` un almacén con los de Java más los del sistema y se pasa por `JAVA_TOOL_OPTIONS`. No se toca Java ni el proyecto. Comprobado en macOS con los 17 tests de una copia de `restful-booker-restassured`. Agent y motor 0.5.1.
+
 ### 1.30.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27)
 
 - **Cualquier tipo de proyecto.** Antes solo Serenity, Karate, Playwright y Pytest; el resto se rechazaba. Ahora también Cypress, WebdriverIO/Appium, Jest, Vitest, Mocha, Cucumber.js (`js-framework-adapter.ts`), JUnit y TestNG con Selenium, REST Assured o Appium y Cucumber sin Serenity (`java-framework-adapter.ts`). Pytest se reconoce también por `conftest.py`, `requirements-*.txt` y similares.
@@ -251,7 +255,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - **Etiquetas en Java:** se nombran los tests que las tienen, así vale igual en JUnit 4, 5 y TestNG, con Maven y Gradle.
 - **Proyectos desconocidos** (`command-framework-adapter.ts`, id `commands`): se ejecutan con sus propios comandos (npm, Robot Framework, Behave, .NET, Go, Ruby, PHP). El equipo solo acepta un comando leído del proyecto. Sin JUnit XML queda `NO_RESULTS`.
 - **Comprobado en macOS** con el motor y copias: `cypress-e2e`, `restful-booker-restassured`, y muestras de Jest, Vitest, Mocha, WebdriverIO con Chrome, Cucumber.js, TestNG, JUnit 5 con Gradle, Robot y npm. Sin probar: Appium con un dispositivo, Behave, .NET, Go, Ruby, PHP, Windows y Linux.
-- **Limitaciones:** Appium necesita su servidor y un dispositivo; .NET, Go, Ruby y PHP usan lo instalado y no se preparan. Los tests generados en bucles no salen en la lista, pero se ejecutan con su archivo. En este Mac, Java no confía en el certificado de la red (`PKIX path building failed`): los proyectos de API en Java fallan también desde la terminal.
+- **Limitaciones:** Appium necesita su servidor y un dispositivo; .NET, Go, Ruby y PHP usan lo instalado y no se preparan. Los tests generados en bucles no salen en la lista, pero se ejecutan con su archivo.
 - Agent y motor 0.5.0.
 
 ### 1.29.1 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)

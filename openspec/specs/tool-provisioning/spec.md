@@ -71,3 +71,12 @@ La preparación SHALL formar parte de la ejecución: su salida va al log, la pá
 
 - **WHEN** falta Maven y no hay conexión
 - **THEN** la ejecución termina en `ERROR` nombrando el sitio al que no se pudo llegar
+
+### Requirement: Certificados del sistema en Java
+
+Al ejecutar un proyecto Maven o Gradle, Java SHALL confiar en los certificados en los que confía el sistema, además de los suyos. La comprobación de certificados MUST NOT desactivarse, y MUST NOT modificarse la instalación de Java ni el proyecto. Si ya se indicó un almacén en `JAVA_TOOL_OPTIONS`, SHALL respetarse.
+
+#### Scenario: Red que inspecciona el tráfico
+
+- **WHEN** el certificado de la red está en el sistema pero no en Java, y se ejecuta un proyecto de API
+- **THEN** los tests llegan al servicio sin configurar nada en el proyecto
