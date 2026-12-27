@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.34.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+### 1.34.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **Entrada con Google y GitHub** (spec `team-accounts`): botones principales en login, registro e invitación. La identidad es el identificador del proveedor: una cuenta en uso ya no se une sola por email, se conecta en Settings → Profile. Con registro abierto y un proveedor configurado, no se crean cuentas con contraseña.
 - **Límites por espacio** (spec `space-limits`, `core/workspaces/limits.ts`): 5 proyectos, 2 equipos, 200 ejecuciones al mes, 1 a la vez, 500 MB, 14 días, 10 MB de log. Se cuentan sobre los datos reales y se comprueban en el servidor; el espacio inicial no tiene. El dueño los cambia en Settings → Limits y cada espacio ve su uso en Settings → Usage.
