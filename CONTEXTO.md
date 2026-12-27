@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.33.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+### 1.33.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **Cada cuenta tiene su espacio** (spec `private-spaces`): proyectos, ejecuciones, IA, avisos, equipos, tokens y ajustes de uno no existen para los demás (404). `WorkspaceId` es un parámetro obligatorio de los stores (`core/workspaces/workspace.ts`); lo que no lo pide se llama `…OfAnySpace` y es solo para trabajo sin sesión.
 - **Migración 7:** lo que había y sus cuentas quedan juntos en el espacio `initial`. No borra nada. No se vuelve a una versión previa sin restaurar la copia.
