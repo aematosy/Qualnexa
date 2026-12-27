@@ -44,7 +44,7 @@ try {
   const pairing = await agent.connect();
   await agent.is("pairing");
   const seen = await admin.ask("GET", `/api/runners/pairings/${pairing}`);
-  assert.deepEqual([seen.code, seen.body.status, seen.body.engineVersion], [200, "PENDING", "0.3.0"]);
+  assert.deepEqual([seen.code, seen.body.status, seen.body.engineVersion], [200, "PENDING", "0.4.0"]);
   assert.equal((await new Person(published).ask("POST", `/api/runners/pairings/${pairing}/allow`)).code, 401);
   assert.equal((await computers()).length, 1);
   ok("the Agent opens the request, and without a session nobody can allow it");

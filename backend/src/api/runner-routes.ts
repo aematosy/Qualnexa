@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
 import type { ExecutionArtifact } from "../core/execution/model.js";
+import { TOOL_VERSION } from "../core/project/tool-versions.js";
 import { DEVICE_PROTOCOL, HEARTBEAT_MS, MAX_FOUND, MAX_RESULT_BYTES, MAX_RESULT_FILES, NEXT_WAIT_MS, RUNNER_PROTOCOL, type RunnerResult, type SharedProject } from "../core/runners/protocol.js";
 import type { RunnerService } from "../core/runners/runner-service.js";
 import type { Runner } from "../core/runners/runner-store.js";
@@ -52,6 +53,29 @@ const projectSchema = z.object({
 const foundSchema = z.array(z.object({ id: z.string().regex(/^[\w-]{1,80}$/), name: text(300), path: text(2_000), frameworks: z.array(text(120)).max(20) })).max(MAX_FOUND);
 
 const folderSchema = z.object({ id: text(80), status: z.enum(["ADDED", "SEVERAL", "CANCELLED", "FAILED"]), projectId: text(80).optional(), message: text(1_000).optional() });
+
+const runtimeType = z.enum(["JAVA", "NODE", "PYTHON", "DOTNET", "OTHER"]);
+const answerSchema = z.object({
+  id: text(80),
+  problem: text(1_000).optional(),
+  tools: z.object({
+    tools: z.array(z.object({ id: text(60), name: text(60), version: text(60).optional(), found: z.boolean(), prepared: z.boolean().optional() })).max(50),
+    runtimes: z.array(z.object({ type: runtimeType, version: text(60), origin: z.enum(["COMPUTER", "QUALNEXA"]), isDefault: z.boolean() })).max(100),
+    downloadable: z.partialRecord(runtimeType, z.array(z.string().regex(TOOL_VERSION)).max(20)),
+    checkedAt: z.iso.datetime(),
+  }).optional(),
+  source: z.object({
+    path: text(1_000), language: z.enum(["gherkin", "typescript", "javascript", "python", "text"]), startLine: amount, endLine: amount, code: text(500_000),
+    background: z.object({ startLine: amount, code: text(100_000) }).optional(),
+    examples: z.array(z.object({
+      line: amount, name: text(500).optional(), header: z.array(text(5_000)).max(200),
+      rows: z.array(z.object({ line: z.number().int().positive().optional(), values: z.array(text(20_000)).max(200) })).max(5_000),
+      origin: z.enum(["inline", "file"]), dataFile: text(1_000).optional(), dataFormat: z.enum(["csv", "xlsx"]).optional(), sheet: text(200).optional(), version: text(200),
+      // The files of the computer are only read from here.
+      editable: z.boolean().transform(() => false),
+    })).max(50),
+  }).optional(),
+});
 
 /** Made by a page of Qualnexa for its Agent to be recognised. */
 const requestSchema = z.string().regex(/^[A-Za-z0-9-]{20,64}$/);
@@ -149,6 +173,11 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   app.post<{ Params: { id: string } }>("/api/runners/:id/folder", { preHandler: requireAdmin }, async (request, reply) => {
     const asked = runners.chooseFolder(request.params.id);
     return "problem" in asked ? reply.code(409).send({ message: asked.problem }) : reply.code(202).send(asked);
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { again?: string } }>("/api/runners/:id/tools", async (request, reply) => {
+    const { tools, problem } = await runners.toolsOf(request.params.id, request.query.again === "true");
+    return tools ?? reply.code(409).send({ message: problem });
   });
 
   app.delete<{ Params: { id: string; projectId: string } }>("/api/runners/:id/projects/:projectId", { preHandler: requireAdmin }, async (request, reply) =>
@@ -253,6 +282,15 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     const parsed = folderSchema.safeParse(request.body);
     if (!parsed.success) return invalid(reply, parsed.error);
     runners.folderChosen(runner, parsed.data);
+    return { ok: true };
+  });
+
+  app.post("/api/runner/v1/answers", { bodyLimit: 2 * MB }, async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const parsed = answerSchema.safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    runners.answered(runner, parsed.data);
     return { ok: true };
   });
 

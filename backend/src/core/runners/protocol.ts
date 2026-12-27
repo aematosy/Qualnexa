@@ -1,5 +1,8 @@
 import type { ExecutionJob, ExecutionLogStream, ExecutionSelection } from "../execution/model.js";
+import type { TestSource } from "../../adapters/source/test-source-reader.js";
+import type { ComputerTools } from "../../environment/computer-tools.js";
 import type { ProjectManifest } from "../project/model.js";
+import type { ToolVersions } from "../project/tool-versions.js";
 
 /**
  * What a published Qualnexa and a connected computer tell each other. The
@@ -61,13 +64,27 @@ export interface FoundSummary {
   frameworks: string[];
 }
 
-/** What a runner understands: 1, only executions; 2, also the changes of `NextAnswer`; 3, also to choose a folder. */
-export const RUNNER_PROTOCOL = 3;
+/** What a runner understands: 1, only executions; 2, also the changes of `NextAnswer`; 3, also to choose a folder; 4, also to answer a `Question` and to use chosen versions. */
+export const RUNNER_PROTOCOL = 4;
 
 /** `id` is one the computer gave: of a project it found, or of one it shares. */
 export type ShareChange = { type: "SHARE" | "STOP_SHARING"; id: string } | { type: "SEND_AGAIN" }
   /** Open the window to choose a folder. `id` is of the request. */
-  | { type: "CHOOSE_FOLDER"; id: string };
+  | { type: "CHOOSE_FOLDER"; id: string }
+  | Question;
+
+/** Something that someone wants to see now. `id` is of the question; the answer is not kept in the database. */
+export type Question = { type: "TOOLS"; id: string }
+  /** The text of one test of a project that the computer shares. */
+  | { type: "READ_TEST"; id: string; projectId: string; testId: string };
+
+export interface QuestionAnswer {
+  id: string;
+  tools?: ComputerTools | undefined;
+  source?: TestSource | undefined;
+  /** Why there is no answer. */
+  problem?: string | undefined;
+}
 
 /** What came of a CHOOSE_FOLDER. `projectId` is the computer's own, of the project it now shares. */
 export interface FolderAnswer {
@@ -88,6 +105,7 @@ export interface RunnerTask {
   projectId: string;
   selection: ExecutionSelection;
   environment?: string | undefined;
+  toolVersions?: ToolVersions | undefined;
 }
 
 export interface RunnerEvents {
@@ -101,6 +119,8 @@ export interface RunnerEvents {
 /** `stop`: end it. Asked by a person, or Qualnexa already closed the execution. */
 export interface EventsAnswer {
   stop: boolean;
+  /** What someone asks meanwhile: a computer that runs tests does not call `/next`. */
+  questions?: Question[] | undefined;
 }
 
 export type RunnerResult = Pick<ExecutionJob, "status" | "startedAt" | "finishedAt" | "durationMs" | "exitCode" | "error" | "command" | "result">;

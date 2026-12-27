@@ -244,7 +244,16 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.28.2 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, sin publicar)
+### 1.29.0 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, sin publicar)
+
+- **Entornos:** siempre se leyeron del repositorio; el campo era un `datalist`, que filtra por lo escrito y solo mostraba `default`. Ahora es una lista, con "Another one…" para escribir otro.
+- **Preguntas a un equipo** (protocolo de ejecutor 4, `Question`): `TOOLS` y `READ_TEST`. Viajan por `/next`, o en la respuesta de `/events` si está ejecutando; la respuesta llega por `POST /api/runner/v1/answers` y solo está en memoria. Un Agent anterior sigue ejecutando y la página pide actualizarlo.
+- **Gherkin** de los proyectos de un equipo, en el árbol de tests. En el resultado, los pasos de Serenity salen de sus `<hash>.json` dentro del ZIP del reporte (`results/serenity-report.ts`), al recibirlo: valen también con un Agent anterior. En una ejecución de una Qualnexa local los resultados de Serenity siguen sin pasos.
+- **Herramientas del equipo** (`environment/computer-tools.ts`) en el Dashboard y en Settings → Computers.
+- **Versión por ejecución** (`toolVersions`, `core/project/tool-versions.ts`): se usa la instalada o se descarga y se borra al terminar (`toolchain/only-this-run.ts`). La que declara el proyecto se descarga una vez y se conserva. Si el equipo se apaga a mitad, lo descargado puede quedar en `~/.qualnexa/tools`.
+- Agent y motor 0.4.0. Comprobado en macOS con una copia de `serenity-screenplay`; Windows y Linux, sin probar.
+
+### 1.28.2 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-26)
 
 - **La ventana de carpetas quedaba detrás de Chrome:** macOS no deja pasar al frente a una app en segundo plano. Ahora tiene nivel de ventana propio. Al desconectar se cierra; antes seguía abierta y bloqueaba las siguientes.
 - **Allow en la misma pestaña.** La web abre `qualnexa://connect?request=…&browser=…` y busca la petición con ese identificador (`POST /api/runners/pairings/find`, solo `ADMIN`). El identificador no es una credencial: permitir sigue pidiendo un administrador. El Agent no muestra su ventana ni abre otro navegador, y recuerda en cuál se usa Qualnexa para sus propios botones.

@@ -1,3 +1,4 @@
+import { withToolVersions } from "../project/tool-versions.js";
 import {
   randomUUID,
 } from "node:crypto";
@@ -96,7 +97,7 @@ export class ExecutionPlanner {
             : "BLOCKED",
       message:
         project.runtimes.length > 0
-          ? project.runtimes
+          ? withToolVersions(project, request.toolVersions).runtimes
               .map(
                 (runtime) =>
                   runtime.versionConstraint
@@ -224,6 +225,9 @@ export class ExecutionPlanner {
       environment:
         request.environment,
 
+      toolVersions:
+        request.toolVersions,
+
       selectedTests,
 
       containerCount:
@@ -239,7 +243,7 @@ export class ExecutionPlanner {
         ),
 
       runtimes:
-        project.runtimes.map(
+        withToolVersions(project, request.toolVersions).runtimes.map(
           (runtime) =>
             runtime.versionConstraint
               ? `${runtime.type} ${runtime.versionConstraint}`

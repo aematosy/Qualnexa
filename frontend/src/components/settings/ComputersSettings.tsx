@@ -5,6 +5,7 @@ import type { Computer } from "../../types/computer";
 import { formatRoute } from "../../lib/app-route";
 import { lastSeen, systemOf } from "../../lib/computers";
 import { api } from "../../lib/session";
+import { ComputerToolsDialog } from "../ComputerTools";
 import { Alert, RowsSkeleton } from "../ui";
 import { ConnectAgent } from "./ConnectAgent";
 import { FoundProjects } from "./FoundProjects";
@@ -23,6 +24,7 @@ const urlOf = (computer: Computer) => `/api/runners/${encodeURIComponent(compute
 /** A computer, what can be run on it, and what can be done with it. */
 function ComputerRow({ computer, busy, act, onChooseFolder }: { computer: Computer; busy: boolean; act: Act; onChooseFolder: () => void }) {
   const [removing, setRemoving] = useState(false);
+  const [seeingTools, setSeeingTools] = useState(false);
   const revoked = computer.status === "REVOKED";
   const { tone, label } = computer.engine && computer.engine !== "READY" ? ENGINE[computer.engine] : STATUS[computer.status];
   return (
@@ -48,11 +50,14 @@ function ComputerRow({ computer, busy, act, onChooseFolder }: { computer: Comput
           ) : revoked ? <ConnectAgent label="Connect again" /> : (
             <>
               {computer.online && <Button tone="primary" onClick={onChooseFolder}><FolderPlus size={14} />Add a project</Button>}
+              <Button onClick={() => setSeeingTools(true)}>Installed tools</Button>
               <Button aria-label={`Disconnect ${computer.name}`} onClick={() => setRemoving(true)}>Disconnect</Button>
             </>
           )}
         </div>
       </div>
+
+      {seeingTools && <ComputerToolsDialog computer={computer} onClose={() => setSeeingTools(false)} />}
 
       {!revoked && (
         <div className="mt-4 text-[13px] sm:pl-[60px]">

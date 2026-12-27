@@ -1,3 +1,4 @@
+import type { RunnerService } from "../core/runners/runner-service.js";
 import type {
   FastifyInstance,
 } from "fastify";
@@ -41,6 +42,7 @@ const querySchema =
 export async function testSourceRoutes(
   app: FastifyInstance,
   inspectionService: ProjectInspectionService,
+  runners?: RunnerService,
 ): Promise<void> {
 
   // PUT /api/projects/:id/tests/examples — edit the rows of an Examples table
@@ -120,6 +122,15 @@ export async function testSourceRoutes(
 
       if (!test) {
         return reply.code(404).send({ message: "Test not found in the project's catalog." });
+      }
+
+      if (project.source.type === "RUNNER" && runners) {
+        // Its code, only for whoever may run it.
+        if (!await runners.mayRun(project, request.account?.role)) {
+          return reply.code(403).send({ code: "forbidden", message: "Only administrators can see the tests of this project." });
+        }
+        const { source, problem } = await runners.readTest(project, test.id);
+        return source ? reply.header("Cache-Control", "no-store").send(source) : reply.code(409).send({ message: problem });
       }
 
       try {

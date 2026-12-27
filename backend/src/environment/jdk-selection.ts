@@ -234,10 +234,15 @@ export async function resolveJavaRuntime(
     return undefined;
   }
 
-  return selectJavaRuntime(
+  const selection = selectJavaRuntime(
     javaRuntime.versionConstraint,
     preferredJdkPath,
     await discoverJdks(),
     toolsAreInstalled(),
   );
+
+  // Someone chose it: running with another one would not be what they asked for.
+  return javaRuntime.chosen && selection.missingJava !== undefined
+    ? { ...selection, javaHome: undefined, readiness: check("PASS", `Java ${selection.missingJava} is downloaded only for this run.`) }
+    : selection;
 }

@@ -38,6 +38,9 @@ import type {
 import type {
   ProjectManifest,
 } from "../core/project/model.js";
+import {
+  TOOL_VERSION,
+} from "../core/project/tool-versions.js";
 
 import {
   NOT_IN_HOSTED_MODE,
@@ -152,6 +155,13 @@ export const selectionSchema =
     ],
   );
 
+export const toolVersionsSchema =
+  z.partialRecord(
+    z.enum(["JAVA", "NODE", "PYTHON", "DOTNET", "OTHER"]),
+    z.string()
+      .regex(TOOL_VERSION),
+  );
+
 const requestSchema =
   z.object({
     projectId:
@@ -174,6 +184,10 @@ const requestSchema =
           z.boolean(),
         ]),
       )
+        .optional(),
+
+    toolVersions:
+      toolVersionsSchema
         .optional(),
   });
 
@@ -376,6 +390,9 @@ export async function executionRoutes(
 
             parameters:
               parsed.data.parameters,
+
+            toolVersions:
+              parsed.data.toolVersions,
           };
 
         const plan =

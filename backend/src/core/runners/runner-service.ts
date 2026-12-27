@@ -14,9 +14,11 @@ import type { RemoteExecutor } from "../execution/remote-executor.js";
 import type { ProjectManifest } from "../project/model.js";
 import { getProject, listProjects, saveProject } from "../project/project-store.js";
 import { storeExecutionFiles } from "../storage/storage-keeper.js";
+import type { TestSource } from "../../adapters/source/test-source-reader.js";
+import type { ComputerTools } from "../../environment/computer-tools.js";
 import { Pairings, type PairingRequest } from "./pairing.js";
 import { DEVICE_PROTOCOL, RUNNER_PROTOCOL } from "./protocol.js";
-import type { ConnectAnswer, EngineStatus, Heartbeat, PairingState, EventsAnswer, FolderAnswer, FoundSummary, NextAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
+import type { ConnectAnswer, EngineStatus, Heartbeat, PairingState, EventsAnswer, FolderAnswer, FoundSummary, NextAnswer, Question, QuestionAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
 import { allowMembers, findRunnerByToken, getRunner, listRunners, registerDevice, registerRunner, revokeRunner, saveLastSeen, updateDevice, type Runner } from "./runner-store.js";
 
 export const CODE_TTL_MS = 10 * 60_000;
@@ -24,6 +26,10 @@ export const CODE_TTL_MS = 10 * 60_000;
 export const ONLINE_MS = 60_000;
 const UNDERSTANDS_CHANGES = 2;
 const CHOOSES_FOLDERS = 3;
+const ANSWERS_QUESTIONS = 4;
+/** A person is waiting in front of the page. */
+const QUESTION_MS = 25_000;
+const TOOLS_MS = 10 * 60_000;
 /** More than the computer keeps its window open. */
 const CHOICE_MS = 6 * 60_000;
 /** Without news for this long, a run in progress is given up. */
@@ -55,6 +61,8 @@ export interface FolderChoice {
   projectId?: string | undefined;
   message?: string | undefined;
 }
+
+const LANGUAGES: Record<string, string> = { JAVA: "Java", PYTHON: "Python", NODE: "Node.js" };
 
 const locationPrefix = (runnerId: string) => `runner:${runnerId}/`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -90,6 +98,9 @@ export class RunnerService implements RemoteExecutor {
   private readonly changes = new Map<string, ShareChange[]>();
   private readonly protocols = new Map<string, number>();
   private readonly choices = new Map<string, Omit<FolderAnswer, "status"> & { status: FolderChoice["status"]; at: number }>();
+  private readonly questions = new Map<string, { runnerId: string; answer: (answer: Omit<QuestionAnswer, "id">) => void }>();
+  /** The last that each computer said that it has. */
+  private readonly tools = new Map<string, { at: number; report: ComputerTools }>();
   /** Log entries received of each execution. */
   private readonly received = new Map<string, number>();
   private readonly startedPlans = new Map<string, Promise<ExecutionJob>>();
@@ -278,6 +289,53 @@ export class RunnerService implements RemoteExecutor {
     return { id: choice.id };
   }
 
+  // --- What is asked to them ----------------------------------------------------
+
+  private async ask(id: string, question: (id: string) => Question): Promise<Omit<QuestionAnswer, "id">> {
+    if (!this.isOnline(id)) return { problem: "That computer is off or asleep. Turn it on and try again." };
+    const protocol = this.protocols.get(id);
+    if (protocol === undefined) return { problem: "That computer is getting ready. Try again in a few seconds." };
+    if (protocol < ANSWERS_QUESTIONS) return { problem: "Update Qualnexa Agent on that computer to see this." };
+
+    const key = randomUUID();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await new Promise((resolve) => {
+        this.questions.set(key, { runnerId: id, answer: resolve });
+        timer = setTimeout(() => resolve({ problem: "The computer did not answer. Try again." }), QUESTION_MS);
+        this.askFor(id, question(key));
+      });
+    } finally {
+      clearTimeout(timer);
+      this.questions.delete(key);
+      const left = this.changes.get(id)?.filter((change) => !("id" in change) || change.id !== key);
+      if (left) this.changes.set(id, left);
+    }
+  }
+
+  answered(runner: Runner, { id, ...answer }: QuestionAnswer): void {
+    const question = this.questions.get(id);
+    if (question?.runnerId === runner.id) question.answer(answer);
+  }
+
+  /** What it has to run tests; the last that it said, while it cannot be asked. */
+  async toolsOf(id: string, again = false): Promise<{ tools?: ComputerTools | undefined; problem?: string | undefined }> {
+    const last = this.tools.get(id);
+    if (last && !again && this.now() - last.at < TOOLS_MS) return { tools: last.report };
+    const { tools, problem } = await this.ask(id, (key) => ({ type: "TOOLS", id: key }));
+    if (!tools) return last ? { tools: last.report } : { problem };
+    this.tools.set(id, { at: this.now(), report: tools });
+    return { tools };
+  }
+
+  /** The text of a test, read now from its folder. It is not kept here. */
+  async readTest(project: ProjectManifest, testId: string): Promise<{ source?: TestSource | undefined; problem?: string | undefined }> {
+    const id = runnerIdOf(project);
+    if (!id || project.available === false) return { problem: "Its computer no longer shares this project." };
+    const projectId = project.source.location.slice(locationPrefix(id).length);
+    return this.ask(id, (key) => ({ type: "READ_TEST", id: key, projectId, testId }));
+  }
+
   folderChosen(runner: Runner, answer: FolderAnswer): void {
     const choice = this.choices.get(runner.id);
     if (choice?.id !== answer.id) return;
@@ -300,6 +358,7 @@ export class RunnerService implements RemoteExecutor {
     this.found.delete(id);
     this.changes.delete(id);
     this.choices.delete(id);
+    this.tools.delete(id);
     this.protocols.delete(id);
 
     for (const job of this.activeOf(id)) await this.close(job, "CANCELLED", "The computer was disconnected.");
@@ -350,6 +409,16 @@ export class RunnerService implements RemoteExecutor {
     } else {
       plan.readiness.push({ id: "computer", label: "Computer", status: "WARNING", message: `${runner.name} is off or asleep: the run waits until it is back.` });
     }
+    const chosen = Object.entries(plan.toolVersions ?? {});
+    if (runner && chosen.length > 0) {
+      const names = chosen.map(([type, version]) => `${LANGUAGES[type] ?? type} ${version}`).join(", ");
+      if ((this.protocols.get(runner.id) ?? ANSWERS_QUESTIONS) < ANSWERS_QUESTIONS) {
+        plan.readiness.push({ id: "tool-versions", label: "Versions", status: "BLOCKED", message: `Update Qualnexa Agent on ${runner.name} to choose versions.` });
+        plan.status = "BLOCKED";
+      } else {
+        plan.readiness.push({ id: "tool-versions", label: "Versions", status: "PASS", message: `${names}, only for this run. If ${runner.name} does not have it, it is downloaded apart and removed at the end.` });
+      }
+    }
     return plan;
   }
 
@@ -385,6 +454,7 @@ export class RunnerService implements RemoteExecutor {
       projectName: project.name,
       frameworks: project.frameworks.map((framework) => framework.displayName),
       environment: plan.environment,
+      toolVersions: plan.toolVersions,
       runner: { id: runner.id, name: runner.name },
       selection: plan.selection,
       plannedTestCount: plan.testCount,
@@ -495,7 +565,7 @@ export class RunnerService implements RemoteExecutor {
       const project = await getProject(job.projectId);
       const prefix = locationPrefix(runner.id);
       if (project?.source.location.startsWith(prefix) && project.available !== false) {
-        return { executionId: job.id, projectId: project.source.location.slice(prefix.length), selection: job.selection ?? { type: "ALL" }, environment: job.environment };
+        return { executionId: job.id, projectId: project.source.location.slice(prefix.length), selection: job.selection ?? { type: "ALL" }, environment: job.environment, toolVersions: job.toolVersions };
       }
       await this.close(job, "ERROR", `${runner.name} no longer shares this project.`);
     }
@@ -517,7 +587,10 @@ export class RunnerService implements RemoteExecutor {
       // It was preparing its tools until now.
       await saveExecutionJob({ ...job, command: events.started.command });
     }
-    return { stop: this.stopping.has(executionId) };
+    const waiting = this.changes.get(runner.id) ?? [];
+    const questions = waiting.filter((change) => change.type === "TOOLS" || change.type === "READ_TEST");
+    if (questions.length > 0) this.changes.set(runner.id, waiting.filter((change) => !(questions as ShareChange[]).includes(change)));
+    return { stop: this.stopping.has(executionId), ...questions.length > 0 ? { questions } : {} };
   }
 
   /** Whether the computer may still report this execution. */

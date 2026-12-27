@@ -48,6 +48,9 @@ export interface ReadinessCheck {
   message: string;
 }
 
+/** Versions of the languages for one run: { JAVA: "17" }. */
+export type ToolVersions = Record<string, string>;
+
 export interface ExecutionPlan {
   id: string;
 
@@ -57,6 +60,8 @@ export interface ExecutionPlan {
   selection: ExecutionSelection;
 
   environment?: string;
+
+  toolVersions?: ToolVersions;
 
   selectedTests: SelectedTest[];
 

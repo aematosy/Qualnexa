@@ -26,6 +26,8 @@ export interface RuntimeRequirement {
   type: RuntimeType;
   versionConstraint?: string | undefined;
   source?: string | undefined;
+  /** Someone chose this version for the run: it is not only what the project accepts. */
+  chosen?: boolean | undefined;
 }
 
 export interface BuildToolDescriptor {

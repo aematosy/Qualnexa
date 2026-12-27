@@ -58,8 +58,12 @@ const HOSTED_ROUTES = new Set([
   "DELETE /api/runners/:id",
   "POST /api/runners/:id/projects",
   "POST /api/runners/:id/folder",
+  "GET /api/runners/:id/tools",
+  // Only of the projects of a computer, that reads it.
+  "GET /api/projects/:id/tests/source",
   "DELETE /api/runners/:id/projects/:projectId",
   "POST /api/runner/v1/connect",
+  "POST /api/runner/v1/answers",
   "POST /api/runner/v1/pairings",
   "POST /api/runner/v1/pairings/:id/status",
   "POST /api/runner/v1/pairings/:id/cancel",

@@ -83,7 +83,7 @@ export function PairComputerView({ pairingId, canAllow, onChooseFolder }: { pair
               {pairing.status === "PENDING" ? (
                 <>
                   <p>Allow it only if you just pressed <strong>Connect</strong> on this computer. If someone sent you this link, do not allow it.</p>
-                  <p className="text-[var(--text-tertiary)]">Your team will see its name, its system and whether it is on. It only reads the folders you choose, and sends the names of their tests and the results of each run. Your code stays on it.</p>
+                  <p className="text-[var(--text-tertiary)]">Your team will see its name, its system, whether it is on and the tools it has. It only reads the folders you choose, and sends the names of their tests and the results of each run. Your code stays on it: a test is only read when someone who can run it opens it.</p>
                   <div className="flex gap-2">
                     <Button tone="primary" disabled={busy} onClick={() => void answer("allow")}>{busy && <Loader2 size={14} className="animate-spin" />}Allow</Button>
                     <Button disabled={busy} onClick={() => void answer("deny")}>Don’t allow</Button>

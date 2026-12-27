@@ -1,6 +1,6 @@
 import { openAsBlob } from "node:fs";
 
-import { NEXT_WAIT_MS, RUNNER_API, RUNNER_PROTOCOL, type ConnectAnswer, type EventsAnswer, type FolderAnswer, type FoundSummary, type NextAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
+import { NEXT_WAIT_MS, RUNNER_API, RUNNER_PROTOCOL, type ConnectAnswer, type EventsAnswer, type FolderAnswer, type FoundSummary, type NextAnswer, type QuestionAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
 
 /** Qualnexa answered and does not want the request: repeating it changes nothing. */
 export class RefusedError extends Error {
@@ -51,6 +51,10 @@ export class RunnerClient {
 
   async folder(answer: FolderAnswer): Promise<void> {
     await this.post("/folder", answer);
+  }
+
+  async answer(answer: QuestionAnswer): Promise<void> {
+    await this.post("/answers", answer);
   }
 
   events(executionId: string, events: RunnerEvents): Promise<EventsAnswer> {

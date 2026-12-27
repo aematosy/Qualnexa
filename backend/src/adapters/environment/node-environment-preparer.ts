@@ -8,6 +8,7 @@ import type { EnvironmentPreparer, PreparationContext, PreparedEnvironment } fro
 import type { ExecutionPlan } from "../../core/execution/model.js";
 import type { BuildToolDescriptor, ProjectManifest } from "../../core/project/model.js";
 import { findExecutable } from "../../environment/find-executable.js";
+import { nodeFolderFor } from "../../environment/installed-runtimes.js";
 import { probeCommand } from "../../environment/tool-probe.js";
 import { installNode } from "../../environment/toolchain/tools.js";
 import { browsersOf } from "./playwright-browsers.js";
@@ -54,7 +55,12 @@ export class NodeEnvironmentPreparer implements EnvironmentPreparer {
     const installed = findExecutable("node") ? semver.coerce((await probeCommand("node", ["--version"], /v([\w.-]+)/)).version) : null;
     if (installed && semver.satisfies(installed, range)) return [];
 
-    if (installed) context.log(`The project needs Node.js ${declared} and this computer has ${installed.version}.`);
+    const other = await nodeFolderFor(range);
+    if (other) {
+      context.log(`Using the Node.js ${other.version} of this computer.`);
+      return [other.folder];
+    }
+    if (installed) context.log(`Node.js ${declared} is needed and this computer has ${installed.version}.`);
     try {
       return [await installNode(range, context)];
     } catch (error) {

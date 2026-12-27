@@ -3,11 +3,12 @@ import type { Readable } from "node:stream";
 import unzipper from "unzipper";
 
 import { readKarateFeature, type KarateFeature } from "./karate-report.js";
+import { readSerenityOutcome } from "./serenity-report.js";
 
 const HTML = /\.html?$/i;
 /** Pages of a report are read whole: a file that grows beyond this when expanded is refused. */
 export const MAX_PAGE_BYTES = 40 * 1024 * 1024;
-const MAX_KARATE_PAGES = 2_000;
+const MAX_DETAIL_FILES = 2_000;
 
 export interface ReportEntry {
   /** Bytes once expanded, as the archive declares. */
@@ -59,6 +60,7 @@ export async function readWithin(stream: Readable, limit: number): Promise<Buffe
 
 export interface PublishedReport {
   hasReport: boolean;
+  /** The steps of each scenario, in the shape that Karate gives them. */
   karate: KarateFeature[];
 }
 
@@ -72,13 +74,14 @@ export async function inspectReportArchive(file: string): Promise<PublishedRepor
     return { hasReport: false, karate };
   }
 
-  const pages = [...entries].filter(([path]) => /(^|\/)feature-html\/[^/]+\.html$/.test(path)).slice(0, MAX_KARATE_PAGES);
+  // The pages of Karate, and the scenarios of Serenity.
+  const pages = [...entries].filter(([path]) => /(^|\/)feature-html\/[^/]+\.html$|(^|\/)[0-9a-f]{64}\.json$/.test(path)).slice(0, MAX_DETAIL_FILES);
   let budget = MAX_PAGE_BYTES * 2;
-  for (const [, entry] of pages) {
+  for (const [path, entry] of pages) {
     try {
       const page = await readWithin(entry.open(), Math.min(MAX_PAGE_BYTES, budget));
       budget -= page.length;
-      const feature = readKarateFeature(page.toString("utf8"));
+      const feature = (path.endsWith(".json") ? readSerenityOutcome : readKarateFeature)(page.toString("utf8"));
       if (feature) karate.push(feature);
     } catch {
       // The report still opens; only the detail of this feature is missing.

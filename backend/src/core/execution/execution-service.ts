@@ -1,3 +1,4 @@
+import { withToolVersions } from "../project/tool-versions.js";
 import {
   isHosted,
 } from "../../config/hosted.js";
@@ -468,6 +469,9 @@ export class ExecutionService {
       environment:
         plan.environment,
 
+      toolVersions:
+        plan.toolVersions,
+
       lifecycleStatus:
         "QUEUED",
 
@@ -899,7 +903,7 @@ export class ExecutionService {
     try {
       for (const preparer of this.preparers) {
         controller.signal.throwIfAborted();
-        const environment = await preparer.prepare(project, plan, {
+        const environment = await preparer.prepare(withToolVersions(project, plan.toolVersions), plan, {
           log: (text) => logSystem(jobId, text),
           signal: controller.signal,
           customCommand: Boolean(preferences?.customCommand),

@@ -94,7 +94,7 @@ async function save(download: Download, file: string, log: (text: string) => voi
   try {
     const response = await request(download.url, AbortSignal.any([signal, stalled.signal]));
     const total = Number(response.headers.get("content-length") ?? 0);
-    log(`Downloading ${download.label}${total > 0 ? ` (${Math.max(1, Math.round(total / 1e6))} MB)` : ""} from ${new URL(download.url).host}. It is kept for the next runs.`);
+    log(`Downloading ${download.label}${total > 0 ? ` (${Math.max(1, Math.round(total / 1e6))} MB)` : ""} from ${new URL(download.url).host}, to the folder of Qualnexa.`);
 
     const hash = createHash(download.checksum.algorithm);
     let received = 0;

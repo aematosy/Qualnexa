@@ -8,6 +8,7 @@ import { formatRoute } from "../../lib/app-route";
 import { HOSTED } from "../../lib/platform";
 import { describeRun, formatDuration } from "../../lib/execution-format";
 import { isActive } from "../../lib/executions-api";
+import { DashboardComputers } from "../ComputerTools";
 import { JobStatusPill } from "../JobStatusPill";
 import { PipelineArt } from "../PipelineArt";
 import { Alert, PageHeader, PageSkeleton, RefreshButton, Section, Segmented, StatRow, type Stat } from "../ui";
@@ -291,6 +292,7 @@ export function DashboardView({ refreshKey, nav }: { refreshKey: string; nav: Da
           <Outcomes data={data} />
         </>
       )}
+      {HOSTED && <DashboardComputers />}
       <ProjectHealth data={data} nav={nav} now={now} />
       {!empty && <ProblemTests data={data} nav={nav} now={now} />}
       {!empty && <Activity data={data} nav={nav} now={now} />}

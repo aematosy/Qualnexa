@@ -3,7 +3,6 @@ import { ChevronRight, Code2, Play, Search } from "lucide-react";
 
 import type { ProjectManifest, TestContainerDescriptor } from "../types/api-project";
 import type { ExecutionSelection } from "../types/execution";
-import { onComputer } from "../lib/project-source";
 import { EmptyState } from "./ui";
 import { TestSourceView } from "./TestSourceView";
 
@@ -73,8 +72,7 @@ export function TestTreePanel({ project, onSelectTest, onProjectUpdated }: Props
                                   <span className="block truncate text-[13px]" title={test.name}>{test.name}</span>
                                   {test.labels.length > 0 && <span className="block truncate text-[12px] text-[var(--text-quaternary)]">{test.labels.join("  ")}</span>}
                                 </span>
-                                {/* The code never leaves the computer that runs it. */}
-                                {!onComputer(project.source.type) && <button type="button" onClick={() => setSources((current) => toggle(current, test.id))} aria-expanded={showing} aria-label={`Source of ${test.name}`} title="Show the source" className={`qn-btn qn-btn-ghost qn-btn-sm qn-btn-icon ${showing ? "text-[var(--accent-strong)]" : ""}`}><Code2 size={15} /></button>}
+                                <button type="button" onClick={() => setSources((current) => toggle(current, test.id))} aria-expanded={showing} aria-label={`Source of ${test.name}`} title="Show the source" className={`qn-btn qn-btn-ghost qn-btn-sm ${showing ? "text-[var(--accent-strong)]" : ""}`}><Code2 size={15} />{container.path.endsWith(".feature") ? "Gherkin" : "Code"}</button>
                                 <button type="button" onClick={() => onSelectTest({ type: "TESTS", testIds: [test.id] })} aria-label={`Run ${test.name}`} title={`Run this ${testWord}`} className="qn-btn qn-btn-ghost qn-btn-sm qn-btn-icon"><Play size={13} /></button>
                               </div>
                               {showing && (

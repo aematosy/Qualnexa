@@ -8,6 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance } from "fastify";
 
+import { testSourceRoutes } from "../api/test-source-routes.js";
 import { executionRoutes } from "../api/execution-routes.js";
 import { runnerRoutes } from "../api/runner-routes.js";
 import { createInspectionService } from "../composition.js";
@@ -90,6 +91,7 @@ async function startServer(): Promise<void> {
   });
   await executionRoutes(app, new ExecutionService([], [], new FakeExecutor()), runners);
   await runnerRoutes(app, runners);
+  await testSourceRoutes(app, createInspectionService(), runners);
   server = await app.listen({ port: 0, host: "127.0.0.1" });
   assert.ok((app.server.address() as AddressInfo).port);
 }
@@ -594,4 +596,46 @@ test("a window is not asked of a computer that cannot open it", async () => {
   const response = await post(`/api/runners/${runner?.id}/folder`);
   assert.equal(response.statusCode, 409);
   assert.equal((await post("/api/runners/unknown/folder")).statusCode, 409);
+});
+
+test("a computer says what it has installed and shows a test when asked, with no path of it", async () => {
+  const { project } = await working();
+  const [runner] = await runners.list();
+  const tools = await app.inject(`/api/runners/${runner?.id}/tools`);
+  assert.equal(tools.statusCode, 200, tools.body);
+  assert.ok(tools.json<{ runtimes: { type: string }[] }>().runtimes.some((item) => item.type === "NODE"));
+  assert.ok(!tools.body.includes(process.execPath), "no path");
+
+  const testId = project.testCatalog.containers[0]?.tests[0]?.id ?? "";
+  const url = `/api/projects/${encodeURIComponent(project.id)}/tests/source?testId=${encodeURIComponent(testId)}`;
+  const source = await app.inject(url);
+  assert.equal(source.statusCode, 200, source.body);
+  assert.match(source.body, /pays @smoke/);
+  assert.ok(!source.body.includes(base), "no path");
+
+  role = "MEMBER";
+  assert.equal((await app.inject(url)).statusCode, 403);
+});
+
+test("a version chosen for a run reaches the computer, and only digits are accepted", async () => {
+  const { project } = await working();
+  const plan = await post("/api/executions/plan", { projectId: project.id, selection: { type: "ALL" }, toolVersions: { NODE: process.versions.node.split(".")[0] } });
+  assert.equal(plan.statusCode, 200, plan.body);
+  assert.match(plan.body, /only for this run/);
+  const id = (await post("/api/executions/jobs", { planId: plan.json<ExecutionPlan>().id })).json<ExecutionJob>().id;
+  assert.equal((await ended(id)).toolVersions?.NODE, process.versions.node.split(".")[0]);
+  assert.equal((await post("/api/executions/plan", { projectId: project.id, selection: { type: "ALL" }, toolVersions: { JAVA: "17;rm" } })).statusCode, 400);
+});
+
+test("a test can be read while its computer is running another", async () => {
+  const executor = new FakeExecutor();
+  executor.exitCode = undefined;
+  const { project } = await working(executor);
+  const id = await start(project);
+  await until(() => executor.specifications.length > 0, "the process");
+  const testId = project.testCatalog.containers[0]?.tests[0]?.id ?? "";
+  const source = await app.inject(`/api/projects/${encodeURIComponent(project.id)}/tests/source?testId=${encodeURIComponent(testId)}`);
+  assert.equal(source.statusCode, 200, source.body);
+  assert.equal((await post(`/api/executions/jobs/${id}/cancel`)).statusCode, 202);
+  await ended(id);
 });

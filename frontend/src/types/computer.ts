@@ -21,3 +21,12 @@ export interface Computer {
   choosesFolders: boolean;
   choosing?: { id: string; status: "OPEN" | "ADDED" | "SEVERAL" | "CANCELLED" | "FAILED"; projectId?: string; message?: string };
 }
+
+/** What a computer has to run tests, asked to it. */
+export interface ComputerTools {
+  tools: { id: string; name: string; version?: string; found: boolean; prepared?: boolean }[];
+  runtimes: { type: string; version: string; origin: "COMPUTER" | "QUALNEXA"; isDefault: boolean }[];
+  /** Versions that can be got for one run. */
+  downloadable: Partial<Record<string, string[]>>;
+  checkedAt: string;
+}

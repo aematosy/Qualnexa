@@ -1,7 +1,8 @@
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { selectionSchema } from "../api/execution-routes.js";
+import { readTestSource, type TestSource } from "../adapters/source/test-source-reader.js";
+import { selectionSchema, toolVersionsSchema } from "../api/execution-routes.js";
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
 import { insideDirectory } from "../config/data-dir.js";
 import { getExecutionJob, isActiveStatus } from "../core/execution/execution-store.js";
@@ -10,8 +11,10 @@ import type { ExecutionService } from "../core/execution/execution-service.js";
 import type { ExecutionJob } from "../core/execution/model.js";
 import { prepareExecutionPlan } from "../core/execution/prepare-plan.js";
 import type { ProjectManifest } from "../core/project/model.js";
+import { computerTools } from "../environment/computer-tools.js";
+import { onlyThisRun } from "../environment/toolchain/only-this-run.js";
 import { run } from "../infrastructure/persistence/database.js";
-import { MAX_RESULT_BYTES, type FolderAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
+import { MAX_RESULT_BYTES, type FolderAnswer, type Question, type QuestionAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
 import { RefusedError, type RunnerClient } from "./client.js";
 import { configVersion, readConfig, withFolder, writeConfig, type SharedFolder } from "./config.js";
 import { ProjectFinder, type FoundProject, type Inspector } from "./find-projects.js";
@@ -125,6 +128,10 @@ export class RunnerWorker {
       void this.chooseFolder(change.id);
       return;
     }
+    if (change.type === "TOOLS" || change.type === "READ_TEST") {
+      void this.answer(change);
+      return;
+    }
     if (change.type === "SEND_AGAIN") {
       this.shared = "";
     } else {
@@ -158,6 +165,26 @@ export class RunnerWorker {
     }
     this.choosing = false;
     await this.deliver(() => client.folder(answer)).catch(() => undefined);
+  }
+
+  /** Reads it at that moment. Only a test that exists in a folder that is shared. */
+  private async answer(question: Question): Promise<void> {
+    const { client } = this.options;
+    let answer: QuestionAnswer;
+    try {
+      answer = { id: question.id, ...question.type === "TOOLS" ? { tools: await computerTools() } : { source: await this.readTest(question) } };
+    } catch (error) {
+      answer = { id: question.id, problem: whyNot(error) };
+    }
+    await this.deliver(() => client.answer(answer)).catch(() => undefined);
+  }
+
+  private async readTest({ projectId, testId }: Extract<Question, { type: "READ_TEST" }>): Promise<TestSource> {
+    const folder = readConfig().folders.find((item) => item.id === projectId);
+    if (!folder) throw new Error("This computer no longer shares the project.");
+    const test = (await this.inspect(folder)).testCatalog.containers.flatMap((container) => container.tests).find((item) => item.id === testId);
+    if (!test) throw new Error("The test is no longer in the folder. Refresh the page.");
+    return readTestSource(folder.path, test);
   }
 
   /** Tells Qualnexa what can be run here, only when it has changed. */
@@ -239,6 +266,7 @@ export class RunnerWorker {
   private async executeHere(task: RunnerTask, folder: SharedFolder | undefined): Promise<void> {
     const { execution, log } = this.options;
     let job: ExecutionJob;
+    let forget = async (): Promise<void> => undefined;
 
     try {
       if (!folder) throw new Error("This computer no longer shares the project.");
@@ -249,7 +277,9 @@ export class RunnerWorker {
       const selection = selectionSchema.parse(task.selection);
       // A label ends in the options of the framework: only the ones written in this code.
       if (selection.type === "LABELS" && !selection.labels.every((label) => project.testCatalog.labels.includes(label))) throw new Error("A chosen label no longer exists in the project.");
-      const plan = await prepareExecutionPlan(execution, project, { projectId: project.id, selection, environment: task.environment });
+      const toolVersions = toolVersionsSchema.optional().parse(task.toolVersions);
+      forget = await onlyThisRun(project, toolVersions);
+      const plan = await prepareExecutionPlan(execution, project, { projectId: project.id, selection, environment: task.environment, toolVersions });
       if (plan.status !== "READY") throw new Error(plan.readiness.filter((check) => check.status === "BLOCKED").map((check) => check.message).join(" "));
       job = (await execution.start(project, plan, "MANUAL")).job;
     } catch (error) {
@@ -260,7 +290,7 @@ export class RunnerWorker {
 
     log(`Running ${folder.name}${task.environment ? ` (${task.environment})` : ""}.`);
     this.tell({ running: folder.name });
-    const finished = await this.follow(task, job.id);
+    const finished = await this.follow(task, job.id).finally(forget);
     const { files, left } = filesOf(finished);
     if (left.length > 0) log(`Too large to send: ${left.join(", ")}.`);
     const { status, startedAt, finishedAt, durationMs, exitCode, command, result } = finished;
@@ -298,7 +328,8 @@ export class RunnerWorker {
       if (job.startedAt && told !== (job.command ?? "")) events.started = { at: job.startedAt, command: job.command ?? "" };
 
       // Refused: whatever Qualnexa thinks of this execution, it is not worth running.
-      const { stop } = await this.deliver(() => client.events(task.executionId, events)).catch(() => ({ stop: true }));
+      const { stop, questions } = await this.deliver(() => client.events(task.executionId, events)).catch(() => ({ stop: true, questions: undefined }));
+      for (const question of questions ?? []) void this.answer(question);
       told = events.started?.command ?? told;
 
       if (active && !stopping && (stop || signal.aborted)) {

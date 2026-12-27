@@ -4,17 +4,19 @@ import { ChevronRight, Loader2 } from "lucide-react";
 
 import type { ProjectManifest } from "../types/api-project";
 import type { JdkCandidate } from "../types/environment";
-import type { ExecutionSelection } from "../types/execution";
+import type { ExecutionSelection, ToolVersions } from "../types/execution";
 import type { CustomCommandConfig, ExecutionPreferences } from "../types/execution-job";
 import { formatCommandArguments, parseCommandArguments } from "../lib/command-line";
 import { onComputer } from "../lib/project-source";
+import { computerOf, LANGUAGES, versionChoices } from "../lib/tool-versions";
+import { useComputerTools } from "./ComputerTools";
 import { Alert, Dialog, Segmented } from "./ui";
 
 interface Props {
   project: ProjectManifest;
   selection: ExecutionSelection;
   onClose: () => void;
-  onConfirm: (projectId: string, selection: ExecutionSelection, environment?: string) => void;
+  onConfirm: (projectId: string, selection: ExecutionSelection, environment?: string, toolVersions?: ToolVersions) => void;
 }
 
 interface CommandForm {
@@ -26,6 +28,9 @@ interface CommandForm {
   /** Not editable here: kept as loaded so saving never drops it. */
   environment?: Record<string, string>;
 }
+
+/** No environment is called like this. */
+const ANOTHER = "\u0000";
 
 const NO_COMMAND: CommandForm = { enabled: false, executable: "", arguments: "", workingDirectory: "", timeoutMinutes: "30" };
 
@@ -46,9 +51,12 @@ function labelsOf(project: ProjectManifest, selection: ExecutionSelection): stri
 }
 
 export function ExecutionConfigurationDialog({ project, selection, onClose, onConfirm }: Props) {
-  // A connected computer chooses its own Java and command: nothing of it is set from here.
+  // The command of a connected computer is not set from here.
   const remote = onComputer(project.source.type);
   const [environment, setEnvironment] = useState(() => (project.environments.find((item) => item.isDefault) ?? project.environments[0])?.id ?? "");
+  const [typing, setTyping] = useState(project.environments.length === 0);
+  const computer = useComputerTools(remote ? computerOf(project) : undefined);
+  const [versions, setVersions] = useState<ToolVersions>({});
   const [labels, setLabels] = useState<string[]>(selection.type === "LABELS" ? selection.labels : []);
   const [labelMatch, setLabelMatch] = useState<"ANY" | "ALL">(selection.type === "LABELS" ? selection.labelMatch : "ANY");
   const [jdks, setJdks] = useState<JdkCandidate[]>([]);
@@ -116,7 +124,7 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
 
     const chosen: ExecutionSelection = selection.type === "LABELS" ? { type: "LABELS", labels, labelMatch, ...(selection.containerId ? { containerId: selection.containerId } : {}) } : selection;
     if (remote) {
-      onConfirm(projectId, chosen, environment.trim() || undefined);
+      onConfirm(projectId, chosen, environment.trim() || undefined, Object.keys(versions).length > 0 ? versions : undefined);
       return;
     }
 
@@ -185,9 +193,31 @@ export function ExecutionConfigurationDialog({ project, selection, onClose, onCo
         )}
 
         <Field label="Environment" hint={project.environments.length === 0 ? "This project names no environments. Leave it empty, or type the value your tests expect." : source ? `Defined in ${source}` : undefined}>
-          <input list="qn-environments" value={environment} onChange={(event) => setEnvironment(event.target.value)} placeholder="Project default" className="qn-input w-full" />
-          <datalist id="qn-environments">{project.environments.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}</datalist>
+          {project.environments.length > 0 && (
+            <select value={typing ? ANOTHER : environment} onChange={(event) => { const other = event.target.value === ANOTHER; setTyping(other); setEnvironment(other ? "" : event.target.value); }} className="qn-input w-full">
+              {project.environments.map((item) => <option key={item.id} value={item.id}>{item.displayName}{item.isDefault && item.displayName !== "default" ? " (default)" : ""}</option>)}
+              <option value={ANOTHER}>Another one…</option>
+            </select>
+          )}
+          {typing && <input value={environment} onChange={(event) => setEnvironment(event.target.value)} aria-label="Name of the environment" placeholder="Project default" className={`qn-input w-full ${project.environments.length > 0 ? "mt-2" : ""}`} />}
         </Field>
+
+        {remote && project.runtimes.filter((runtime) => LANGUAGES[runtime.type]).map(({ type, versionConstraint }) => {
+          const { installed, others: all } = computer.tools ? versionChoices(type, computer.tools) : { installed: [], others: [] };
+          // The one of the project is Automatic, that keeps it.
+          const others = all.filter((item) => item.value !== versionConstraint);
+          const chosen = versions[type] ?? "";
+          const apart = others.some((item) => item.value === chosen);
+          return (
+            <Field key={type} label={`${LANGUAGES[type]} version`} hint={computer.error ?? (computer.loading && !computer.tools ? "Looking at what your computer has…" : apart ? "Your computer does not have it. It is downloaded apart for this run, and removed when it ends." : "What is installed on your computer never changes.")}>
+              <select value={chosen} disabled={!computer.tools} onChange={(event) => { const { [type]: _old, ...rest } = versions; setVersions(event.target.value ? { ...rest, [type]: event.target.value } : rest); }} className="qn-input w-full">
+                <option value="">{versionConstraint ? `Automatic (the project asks for ${versionConstraint})` : "Automatic"}</option>
+                {installed.length > 0 && <optgroup label="On your computer">{installed.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}
+                {others.length > 0 && <optgroup label="Only for this run">{others.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}
+              </select>
+            </Field>
+          );
+        })}
 
         {java && !remote && (
           <Field label="Java version" hint="Automatic uses the installed version closest to what the project asks for. Your system default is never changed.">

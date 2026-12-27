@@ -1,3 +1,4 @@
+import type { ToolVersions } from "../project/tool-versions.js";
 export type ExecutionSelectionType =
   | "ALL"
   | "CONTAINER"
@@ -38,6 +39,9 @@ export interface ExecutionRequest {
     string,
     string | number | boolean
   > | undefined;
+
+  /** Versions of the languages for this run only. */
+  toolVersions?: ToolVersions | undefined;
 }
 
 export interface SelectedTest {
@@ -78,6 +82,8 @@ export interface ExecutionPlan {
 
   /** Values for the workflow of a project that runs in GitHub. */
   parameters?: ExecutionRequest["parameters"];
+
+  toolVersions?: ToolVersions | undefined;
 
   selectedTests: SelectedTest[];
 
@@ -360,6 +366,9 @@ export interface ExecutionJob {
   frameworks: string[];
 
   environment?: string | undefined;
+
+  /** What someone chose for it, instead of what the project declares. */
+  toolVersions?: ToolVersions | undefined;
 
   /** What the plan selected; absent on executions created before 0.6.0. */
   selection?: ExecutionSelection | undefined;

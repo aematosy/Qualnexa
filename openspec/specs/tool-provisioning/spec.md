@@ -30,6 +30,20 @@ Al ejecutar, el sistema SHALL usar la herramienta instalada si le sirve al proye
 - **WHEN** `QUALNEXA_AUTO_TOOLS` es `false`
 - **THEN** solo se usa lo instalado
 
+### Requirement: Versión elegida para una ejecución
+
+Al ejecutar en un equipo, el usuario SHALL poder elegir la versión de Java, Python o Node.js entre las instaladas y las que se pueden descargar. Una instalada SHALL usarse tal cual. Una descargada para probar MUST borrarse al terminar, con su entorno, salvo que sea la que declara el proyecto. Si no se consigue la elegida, la ejecución MUST terminar en `ERROR`, sin usar otra. Solo se aceptan números de versión.
+
+#### Scenario: Versión instalada
+
+- **WHEN** se elige Java 17 en un equipo que lo tiene y el proyecto declara 11
+- **THEN** la ejecución corre con ese Java 17 y no se descarga nada
+
+#### Scenario: Versión que falta
+
+- **WHEN** se elige Java 25 en un equipo que no lo tiene
+- **THEN** se descarga aparte, la ejecución corre con él y al terminar no queda en el equipo
+
 ### Requirement: Dependencias del proyecto
 
 El sistema SHALL preparar las dependencias de los proyectos Pytest en un entorno virtual propio, fuera de su carpeta, y rehacerlo cuando cambian los archivos que las declaran. SHALL respetar el `.venv` del proyecto si tiene Pytest. A los proyectos Playwright sin dependencias instaladas SHALL instalárselas en su `node_modules`, con sus navegadores, sin cambiar sus archivos de bloqueo. Con Custom Command MUST NOT instalar dependencias.

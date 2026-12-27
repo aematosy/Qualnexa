@@ -9,6 +9,8 @@ import { toolsDirectory } from "../../config/tools-dir.js";
 import type { EnvironmentPreparer, PreparationContext, PreparedEnvironment } from "../../core/execution/contracts.js";
 import type { ExecutionPlan } from "../../core/execution/model.js";
 import type { ProjectManifest } from "../../core/project/model.js";
+import { ONLY_THIS_RUN } from "../../environment/toolchain/only-this-run.js";
+import { pythonProgramFor } from "../../environment/installed-runtimes.js";
 import { probeCommand } from "../../environment/tool-probe.js";
 import { installUv } from "../../environment/toolchain/tools.js";
 import { resolvePythonInterpreter } from "../execution/python/python-build-command-adapter.js";
@@ -34,13 +36,14 @@ export class PythonEnvironmentPreparer implements EnvironmentPreparer {
     // The environment of its team, or the Python of the computer when the project does not say what it needs.
     const own = resolvePythonInterpreter(folder);
     const usable = own.startsWith(folder) || (requirements.length === 0 && definitions.length === 0);
-    if (usable && await canImport(own, "pytest", folder)) return undefined;
+    const chosen = chosenPython(project);
+    if (!chosen && usable && await canImport(own, "pytest", folder)) return undefined;
 
     try {
       return await this.environment(project, requirements, definitions, context);
     } catch (error) {
       context.signal.throwIfAborted();
-      if (!await canImport(own, "pytest", folder)) throw error;
+      if (chosen || !await canImport(own, "pytest", folder)) throw error;
       context.log(`${error instanceof Error ? error.message : "The packages could not be installed."} Using the Python of this computer.`);
       return undefined;
     }
@@ -49,13 +52,14 @@ export class PythonEnvironmentPreparer implements EnvironmentPreparer {
   private async environment(project: ProjectManifest, requirements: string[], definitions: string[], context: PreparationContext): Promise<PreparedEnvironment> {
     const folder = project.source.location;
     const root = toolsDirectory();
-    const target = join(root, "environments", `${basename(folder).replace(/[^\w.-]/g, "_")}-${createHash("sha256").update(folder).digest("hex").slice(0, 12)}`);
+    const chosen = chosenPython(project);
+    const target = join(root, "environments", `${basename(folder).replace(/[^\w.-]/g, "_")}-${createHash("sha256").update(folder).digest("hex").slice(0, 12)}${chosen ? `${ONLY_THIS_RUN}${chosen}` : ""}`);
     const bin = join(target, process.platform === "win32" ? "Scripts" : "bin");
     const python = join(bin, process.platform === "win32" ? "python.exe" : "python");
     const prepared: PreparedEnvironment = { path: [bin], variables: { VIRTUAL_ENV: target }, executable: python };
 
     // What it was made from: when that changes, it is made again.
-    const hash = createHash("sha256").update(`1 ${DEFAULT_PYTHON}`);
+    const hash = createHash("sha256").update(`1 ${DEFAULT_PYTHON}${chosen ? ` ${chosen}` : ""}`);
     for (const name of [...requirements, ...definitions]) hash.update(`\n${name}\n`).update(await readFile(join(folder, name)));
     const version = hash.digest("hex");
     const mark = join(target, ".qualnexa-version");
@@ -75,7 +79,8 @@ export class PythonEnvironmentPreparer implements EnvironmentPreparer {
     context.log("Preparing the Python of the project and its packages.");
     await rm(target, { recursive: true, force: true });
     await mkdir(dirname(target), { recursive: true });
-    await run("venv", ...pythonFor(project.runtimes.find((item) => item.type === "PYTHON")?.versionConstraint), target);
+    const installed = chosen && await pythonProgramFor(chosen);
+    await run("venv", ...installed ? ["--python", installed] : pythonFor(project.runtimes.find((item) => item.type === "PYTHON")?.versionConstraint), target);
 
     const has = (name: string) => definitions.includes(name);
     const pyproject = has("pyproject.toml") ? await readFile(join(folder, "pyproject.toml"), "utf8") : "";
@@ -107,6 +112,12 @@ export class PythonEnvironmentPreparer implements EnvironmentPreparer {
     await writeFile(mark, version);
     return prepared;
   }
+}
+
+/** The version that someone chose for this run. */
+function chosenPython(project: ProjectManifest): string | undefined {
+  const runtime = project.runtimes.find((item) => item.type === "PYTHON");
+  return runtime?.chosen ? runtime.versionConstraint : undefined;
 }
 
 /** The usual Python when the project accepts it; otherwise what it asks for. */

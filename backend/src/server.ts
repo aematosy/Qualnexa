@@ -464,6 +464,7 @@ await analyticsRoutes(
 await testSourceRoutes(
   app,
   inspectionService,
+  hosted ? runnerService : undefined,
 );
 
 const aiService =

@@ -22,7 +22,17 @@ Un `ADMIN` SHALL poder conectar un equipo con un código de un solo uso que cadu
 
 ### Requirement: Qué comparte un equipo
 
-Un equipo SHALL compartir solo los proyectos que su usuario indicó o que un `ADMIN` eligió, y de ellos solo el catálogo de tests y las herramientas que usan. Ese catálogo MUST NOT llevar rutas absolutas ni código fuente. Los cambios en sus tests SHALL aparecer sin intervención.
+Un equipo SHALL compartir solo los proyectos que su usuario indicó o que un `ADMIN` eligió, y de ellos solo el catálogo de tests y las herramientas que usan. Ese catálogo MUST NOT llevar rutas absolutas ni código fuente. Los cambios en sus tests SHALL aparecer sin intervención. El código de un test SHALL leerse en el equipo cuando alguien que puede ejecutarlo lo abre, y MUST NOT guardarse en Qualnexa.
+
+#### Scenario: Ver el Gherkin de un proyecto de un equipo
+
+- **WHEN** alguien que puede ejecutar el proyecto abre un scenario, también con una ejecución en marcha
+- **THEN** ve su texto leído en ese momento de la carpeta, sin rutas absolutas
+
+#### Scenario: Equipo que no responde
+
+- **WHEN** el equipo está apagado, no responde o tiene un Agent anterior
+- **THEN** la página dice cuál de las tres cosas ocurre
 
 #### Scenario: Dejar de compartir
 
@@ -31,7 +41,7 @@ Un equipo SHALL compartir solo los proyectos que su usuario indicó o que un `AD
 
 ### Requirement: Ejecutar en un equipo
 
-El sistema SHALL enviar al equipo solo la selección y el entorno. El equipo MUST comprobarlos contra su código y construir el comando. Estado, salida, resultado y reportes SHALL verse como en una ejecución local. Un equipo MUST ejecutar una a la vez.
+El sistema SHALL enviar al equipo solo la selección, el entorno y las versiones elegidas. El equipo MUST comprobarlos contra su código y construir el comando. Estado, salida, resultado y reportes SHALL verse como en una ejecución local. Un equipo MUST ejecutar una a la vez.
 
 #### Scenario: Run desde la página
 
@@ -42,6 +52,15 @@ El sistema SHALL enviar al equipo solo la selección y el entorno. El equipo MUS
 
 - **WHEN** llega una etiqueta que no existe en el proyecto o un entorno con forma de opción
 - **THEN** no se inicia ningún proceso y la ejecución termina en `ERROR` con el motivo
+
+### Requirement: Herramientas de un equipo
+
+El sistema SHALL mostrar, desde el Dashboard y desde Settings → Computers, las versiones de Java, Python y Node.js de cada equipo y qué otras herramientas tiene. El equipo SHALL decirlo cuando se le pregunta, sin rutas. Con el equipo apagado SHALL verse lo último que dijo, si se conoce.
+
+#### Scenario: Varias versiones de Java
+
+- **WHEN** el equipo tiene Java 17 y 21
+- **THEN** aparecen las dos y se indica cuál es la de por defecto
 
 ### Requirement: Equipo apagado o sin conexión
 

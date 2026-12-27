@@ -1,4 +1,5 @@
 import type { ProjectManifest } from "../project/model.js";
+import { withToolVersions } from "../project/tool-versions.js";
 import type { ExecutionPlan, ExecutionRequest } from "./model.js";
 import { resolveJavaRuntime } from "../../environment/jdk-selection.js";
 import { getExecutionPreferences } from "./execution-preferences-store.js";
@@ -15,7 +16,7 @@ export async function prepareExecutionPlan(
 ): Promise<ExecutionPlan> {
   const preferences = await getExecutionPreferences(project.id);
   const plan = planner.createPlan(project, request, { hasCustomCommand: Boolean(preferences?.customCommand) });
-  const javaRuntime = await resolveJavaRuntime(project, preferences?.jdkPath);
+  const javaRuntime = await resolveJavaRuntime(withToolVersions(project, request.toolVersions), request.toolVersions?.JAVA ? undefined : preferences?.jdkPath);
   const selectionCheck = executionService.assessSelection(project, plan, preferences);
 
   if (selectionCheck) {

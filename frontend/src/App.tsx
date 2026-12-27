@@ -10,7 +10,7 @@ import {
 import type { Session } from "./components/auth/AuthGate";
 import type { ProjectManifest } from "./types/api-project";
 import type { TestHistoryTarget } from "./types/comparison";
-import type { ExecutionParameters, ExecutionPlan, ExecutionSelection } from "./types/execution";
+import type { ExecutionParameters, ExecutionPlan, ExecutionSelection, ToolVersions } from "./types/execution";
 import type { ExecutionSummary } from "./types/execution-job";
 import type { AddProjectRequest } from "./types/project";
 
@@ -202,7 +202,7 @@ function App({ session }: { session: Session }) {
     navigate(request.sourceType === "CI" && !request.github ? { view: "SECTION", section: "INTEGRATIONS" } : { view: "PROJECT", projectId: project.id, tab: "OVERVIEW" });
   }
 
-  async function prepareExecution(projectId: string, selection: ExecutionSelection, environment?: string, parameters?: ExecutionParameters) {
+  async function prepareExecution(projectId: string, selection: ExecutionSelection, environment?: string, parameters?: ExecutionParameters, toolVersions?: ToolVersions) {
     setConfiguration(null);
     setPreparing(true);
     setExecutionError(null);
@@ -211,7 +211,7 @@ function App({ session }: { session: Session }) {
       const response = await fetch("/api/executions/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, selection, environment, parameters }),
+        body: JSON.stringify({ projectId, selection, environment, parameters, toolVersions }),
       });
       const body = (await response.json()) as ExecutionPlan & { message?: string };
       if (!response.ok) throw new Error(body.message ?? "Unable to prepare the execution.");
@@ -356,7 +356,7 @@ function App({ session }: { session: Session }) {
         {historyTarget && <TestHistoryPanel target={historyTarget} onClose={() => setHistoryTarget(null)} onOpenReport={(executionId: string) => openRun(executionId)} />}
         {addProjectOpen && <AddProjectDialog onClose={() => setAddProjectOpen(false)} onSubmit={addProject} onAdded={(projectId: string) => void loadProjects().then(() => { setAddProjectOpen(false); openProject(projectId); })} />}
         {configuration && configured?.github && <GitHubRunDialog project={configured} onClose={() => setConfiguration(null)} onConfirm={(parameters: ExecutionParameters) => void prepareExecution(configured.id, configuration.selection, undefined, parameters)} />}
-        {configuration && configured && !configured.github && <ExecutionConfigurationDialog project={configured} selection={configuration.selection} onClose={() => setConfiguration(null)} onConfirm={(projectId: string, selection: ExecutionSelection, environment?: string) => void prepareExecution(projectId, selection, environment)} />}
+        {configuration && configured && !configured.github && <ExecutionConfigurationDialog project={configured} selection={configuration.selection} onClose={() => setConfiguration(null)} onConfirm={(projectId: string, selection: ExecutionSelection, environment?: string, toolVersions?: ToolVersions) => void prepareExecution(projectId, selection, environment, undefined, toolVersions)} />}
         {(plan || preparing || executionError) && <ExecutionPlanDialog plan={plan} loading={preparing} starting={starting} error={executionError} onExecute={() => void startExecution()} onClose={() => { setPlan(null); setExecutionError(null); }} />}
         {openJobId && <ExecutionJobDialog key={openJobId} jobId={openJobId} onClose={closeJob} onOpenReport={(executionId: string) => { closeJob(); openRun(executionId); }} />}
       </Suspense>
