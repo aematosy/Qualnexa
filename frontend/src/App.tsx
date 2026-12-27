@@ -321,7 +321,7 @@ function App({ session }: { session: Session }) {
           case "ENVIRONMENTS":
             return HOSTED ? <EmptyState title="Tests run in your pipelines">Each pipeline decides its environment and publishes it with the results.</EmptyState> : <EnvironmentsView projects={projects} />;
           case "INTEGRATIONS":
-            return <IntegrationsView projects={projects} canManageTokens={session.user.role === "ADMIN"} onProjectCreated={addToProjects} onOpenReport={openRun} />;
+            return <IntegrationsView projects={projects} canManageTokens={session.user.role === "ADMIN"} onProjectCreated={addToProjects} onOpenReport={openRun} onOpenProject={openProject} />;
           default:
             return (
               <DashboardView

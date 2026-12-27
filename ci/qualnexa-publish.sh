@@ -144,7 +144,7 @@ if [[ "${QUALNEXA_ARTIFACT:-}" == "none" ]]; then
 elif [[ -n "${QUALNEXA_ARTIFACT:-}" ]]; then
   if [[ -e "${QUALNEXA_ARTIFACT}" ]]; then add_report "${QUALNEXA_ARTIFACT}"; else log "The report ${QUALNEXA_ARTIFACT} does not exist: only the results are sent."; fi
 else
-  for folder in target/karate-reports build/karate-reports playwright-report target/site/serenity build/reports/serenity target/cucumber-reports build/cucumber-reports allure-report mochawesome-report cypress/reports report.html; do
+  for folder in target/karate-reports build/karate-reports playwright-report target/site/serenity build/reports/serenity target/cucumber-reports build/cucumber-reports allure-report mochawesome-report target/reports cypress/reports report.html; do
     if [[ -f "$folder" || -n "$(find "$folder" -name '*.html' 2>/dev/null | head -n 1)" ]]; then add_report "$folder"; break; fi
   done
 fi

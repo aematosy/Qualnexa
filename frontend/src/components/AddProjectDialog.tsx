@@ -115,7 +115,7 @@ export function AddProjectDialog({ onClose, onSubmit, onAdded }: { onClose: () =
             {source === "ZIP" && <FilePicker folder={false} label={archive?.name ?? "Choose the ZIP file"} hint="The whole project, with its configuration files" onFiles={(files) => setArchive(files[0])} />}
             {source === "COMPUTER" && <AddFromComputer onAdded={onAdded} />}
             {source === "GITHUB" && <GitHubLinkForm onChange={(link) => { setGitHub(link); if (link) setName((current) => current.trim() ? current : link.repository.split("/")[1] ?? ""); }} />}
-            {source === "CI" && <p className="text-[13px] leading-5 text-[var(--text-tertiary)]">Next, Integrations gives you the token and the snippet for GitHub Actions, GitLab CI or Jenkins.</p>}
+            {source === "CI" && <p className="text-[13px] leading-5 text-[var(--text-tertiary)]">Next, Integrations takes you step by step to connect GitHub Actions, GitLab CI or Jenkins.</p>}
           </div>
 
           {source !== "COMPUTER" && <label className="block">

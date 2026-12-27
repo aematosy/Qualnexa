@@ -124,7 +124,11 @@ test("publishing needs a valid token and creates one execution per external id",
   const tokens = (await app.inject({ method: "GET", url: "/api/projects/p1/ingest-tokens" })).json() as { hint: string }[];
   assert.ok(!JSON.stringify(tokens).includes(token));
 
+  const states = async () => ((await app.inject({ method: "GET", url: "/api/integrations" })).json() as { projectId: string; activeKeys: number; keyUsed: boolean; last?: { id: string } }[]).map((item) => [item.projectId, item.activeKeys, item.keyUsed, item.last?.id]);
+  assert.deepEqual(await states(), [["p1", 1, true, outcome.executionId]]);
+
   await app.inject({ method: "DELETE", url: `/api/ingest-tokens/${tokenId}` });
+  assert.deepEqual(await states(), []);
   const revoked = await app.inject({ method: "POST", url: "/api/ingest/v1/executions", headers: { authorization: `Bearer ${token}`, "content-type": body.contentType }, payload: body.payload });
   assert.equal(revoked.statusCode, 401);
 });

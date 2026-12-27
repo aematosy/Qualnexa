@@ -1,0 +1,22 @@
+/* The flow and the steps. Loops move only the dots, with transform and opacity. */
+.qi-flow { display: grid; grid-template-columns: auto minmax(24px, 1fr) auto minmax(24px, 1fr) auto; align-items: center; }
+.qi-node { display: grid; justify-items: center; gap: 8px; text-align: center; font-size: 12.5px; font-weight: 560; }
+.qi-node > span:first-child { position: relative; display: grid; width: 52px; height: 52px; place-items: center; border: 1px solid var(--hairline-strong); border-radius: 15px; background: var(--surface-elevated); color: var(--text-primary); }
+.qi-line { position: relative; height: 2px; margin-bottom: 28px; margin-inline: 10px; border-radius: 2px; background: var(--hairline-strong); container-type: inline-size; }
+.qi-flow[data-state="RECEIVING"] .qi-line { background: color-mix(in srgb, var(--status-passed) 45%, var(--hairline-strong)); }
+.qi-line i { position: absolute; left: 0; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-fill); opacity: 0; animation: qi-travel 2.8s ease-in-out infinite; }
+.qi-flow[data-state="RECEIVING"] .qi-line i { background: var(--status-passed); }
+.qi-flow[data-state="NOT_CONNECTED"] .qi-line { background: repeating-linear-gradient(90deg, var(--hairline-heavy) 0 5px, transparent 5px 11px); }
+.qi-flow[data-state="NOT_CONNECTED"] .qi-line i { display: none; }
+.qi-late i { animation-delay: 1.2s; }
+
+.qi-steps > li { position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; padding-bottom: 26px; }
+.qi-steps > li:last-child { padding-bottom: 0; }
+.qi-steps > li::before { content: ""; position: absolute; left: 14px; top: 34px; bottom: 4px; width: 2px; border-radius: 2px; background: var(--hairline-strong); }
+.qi-steps > li::after { content: ""; position: absolute; left: 14px; top: 34px; bottom: 4px; width: 2px; border-radius: 2px; background: var(--status-passed); transform: scaleY(0); transform-origin: top; transition: transform var(--slow) var(--ease); }
+.qi-steps > li[data-done="true"]::after { transform: none; }
+.qi-steps > li:last-child::before, .qi-steps > li:last-child::after { display: none; }
+.qi-number { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--hairline-strong); border-radius: 50%; background: var(--surface); font-size: 13px; font-weight: 620; color: var(--text-secondary); transition: background-color var(--base), border-color var(--base), color var(--base); }
+[data-done="true"] > .qi-number { border-color: var(--status-passed); background: var(--status-passed); color: #fff; }
+
+@keyframes qi-travel { 0% { opacity: 0; transform: translateX(0); } 15%, 60% { opacity: 1; } 75%, 100% { opacity: 0; transform: translateX(calc(100cqw - 8px)); } }

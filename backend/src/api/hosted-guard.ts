@@ -39,6 +39,7 @@ const HOSTED_ROUTES = new Set([
   "POST /api/projects/:id/ingest-tokens",
   "DELETE /api/ingest-tokens/:id",
   "POST /api/ingest/v1/executions",
+  "GET /api/integrations",
   "GET /api/ingest/recent",
   "GET /api/ingest/qualnexa-publish.sh",
 

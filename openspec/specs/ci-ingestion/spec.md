@@ -25,6 +25,25 @@ El sistema SHALL permitir crear, listar y revocar tokens de ingesta asociados a 
 - **WHEN** un `MEMBER` intenta crear o revocar un token
 - **THEN** la respuesta es 403 y el token no cambia
 
+### Requirement: Estado de la conexión de cada pipeline
+
+El sistema SHALL ofrecer en `GET /api/integrations` los proyectos de CI o con tokens activos, con cuántos tokens activos tienen, si alguno ya se usó y su última publicación. La pantalla de integraciones MUST separar los pipelines de los proyectos que se ejecutan en una computadora, que no necesitan token, y MUST mostrar un pipeline como conectado solo si un token activo ya se usó y hay un resultado recibido.
+
+#### Scenario: Llega el primer resultado
+
+- **WHEN** un pipeline publica por primera vez mientras alguien mira su conexión
+- **THEN** la pantalla pasa sola de esperar el primer resultado a recibir resultados y muestra esa ejecución
+
+#### Scenario: Proyecto de una computadora
+
+- **WHEN** alguien elige en integraciones un proyecto que se ejecuta en su computadora y no tiene tokens
+- **THEN** la pantalla indica que no hay nada que conectar y ofrece abrir el proyecto
+
+#### Scenario: Token nuevo tras revocar el anterior
+
+- **WHEN** se revocan los tokens de un proyecto con resultados y se crea otro que aún no se usó
+- **THEN** la conexión vuelve a esperar un resultado aunque se conserven los anteriores
+
 ### Requirement: Publicación de resultados
 
 El sistema SHALL aceptar en `POST /api/ingest/v1/executions`, autenticado con un token de ingesta, uno o varios reportes JUnit XML, resultados Allure (`*-result.json`), reportes Cucumber JSON o reportes del reporter JSON de Playwright, y sus metadatos (rama, commit, entorno, proveedor de CI, URL del pipeline, número de build, fechas, framework, `externalId`), y SHALL crear una Execution con `trigger` `CI` cuyo resultado normalizado salga de esos reportes.

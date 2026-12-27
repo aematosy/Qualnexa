@@ -57,6 +57,7 @@ import {
 
 import {
   getProject,
+  listProjects,
 } from "../core/project/project-store.js";
 
 import {
@@ -235,6 +236,19 @@ export async function ingestRoutes(
   app.delete("/api/ingest-tokens/:id", { preHandler: requireAdmin }, async (request, reply) => {
     const revoked = await revokeIngestToken((request.params as { id: string }).id);
     return revoked ? revoked : reply.code(404).send({ message: "Token not found." });
+  });
+
+  // How far each project is from receiving the results of its pipeline.
+  app.get("/api/integrations", async () => {
+    const tokens = (await listIngestTokens()).filter((token) => !token.revokedAt);
+    const connected = (await listProjects()).filter((project) => project.source.type === "CI" || tokens.some((token) => token.projectId === project.id));
+    return Promise.all(connected.map(async ({ id }) => ({
+      projectId: id,
+      activeKeys: tokens.filter((token) => token.projectId === id).length,
+      // A new key has not proved anything yet, although there are results of an earlier one.
+      keyUsed: tokens.some((token) => token.projectId === id && token.lastUsedAt),
+      last: (await listExecutions({ trigger: "CI", projectId: id }, 1)).items[0],
+    })));
   });
 
   // Recent publications and filter values for the UI.
