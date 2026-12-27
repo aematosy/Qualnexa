@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.27.0 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, sin publicar)
+### 1.27.0 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, publicada en Render el 2026-12-26)
 
 - El Agent se conecta con Allow, sin copiar nada: abre el navegador, un administrador lo permite y queda enlazado. Contrato en `agent/CLOUD.md`.
 - El equipo del Agent es una fila de `runners`, con `device_id` propio. La credencial la crea el Agent; la nube solo guarda su hash y el equipo la guarda en el llavero del sistema.
@@ -252,9 +252,9 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - Settings → Computers pasa a tabla. Los equipos revocados con Agent siguen visibles.
 - Corregido: un token que se buscaba justo mientras se desconectaba su equipo podía seguir valiendo hasta reiniciar.
 - Probado con la ventana real en macOS arm64 (a mano) y en Linux (`e2e/agent_window_e2e.mjs`), y con el almacén seguro de los cuatro sistemas (`e2e/agent_pairing_e2e.mjs`). Change archivado `agent-pairing`.
-- Pendiente: probarlo contra Render, que exige publicar el servidor. El Agent todavía no ejecuta desde la nube.
+- Probado contra Render con la ventana real en macOS arm64: Allow, motor muerto, Retry, cerrar, reabrir y desconectar. El Agent todavía no ejecuta desde la nube.
 
-### 1.26.0 — 2026-12-26 (rama `feat/qualnexa-agent-tauri`, sin publicar)
+### 1.26.0 — 2026-12-26 (rama `feat/qualnexa-agent-tauri`, publicada en Render el 2026-12-26)
 - **Primera vertical de Qualnexa Agent** (`agent/app/`, Tauri 2): abre, lanza el motor, comprueba la versión del protocolo, deja elegir una carpeta con la ventana del sistema y muestra framework, runtime, build tool y tests encontrados. Tauri no descubre ni ejecuta nada. Change archivado `2026-12-26-agent-window`.
 - **Motor 0.2.0:** modo `ipc`, JSON por líneas en stdin/stdout con `protocolVersion` 1 (`agent/IPC.md`, `runner/ipc.ts`). El log va por stderr. Sin puertos.
 - **Una sola carpeta autorizada**, guardada con su ruta real. Tauri y el motor la comprueban por separado; un enlace que lleve fuera hace que se rechace la carpeta. No se admite el disco entero ni la carpeta personal.
