@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.30.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia la web)
+### 1.30.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Login con animación propia** (`auth/AuthOrbit.tsx`): los frameworks giran alrededor de Qualnexa y las ejecuciones se cierran en un resultado. La portada conserva la suya. El panel mide siempre el alto de la ventana y el cuadro queda centrado; antes el dibujo hacía la página más alta y lo empujaba hacia abajo.
 
