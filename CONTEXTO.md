@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.31.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`; solo cambia la web)
+### 1.31.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **El chat sin clave ya no parece desconectado** (`ChatStart.tsx`): primero muestra la aplicación de IA conectada, con "Ask in Claude" y la pregunta para copiar (con la ejecución, si se llega desde "Ask about this run"); debajo, el chat dentro de Qualnexa como opcional.
 - La ventana de claves empieza por Gemini y Copilot, y avisa de que los planes Claude Pro/Max y ChatGPT no sirven ahí.
