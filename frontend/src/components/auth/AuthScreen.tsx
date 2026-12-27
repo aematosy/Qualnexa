@@ -34,12 +34,13 @@ import {
 } from "../../lib/public-route";
 
 import {
-  HOSTED,
-} from "../../lib/platform";
-
-import {
   Logo,
 } from "../shell/Logo";
+
+import {
+  HeroBoard,
+} from "../landing/HeroBoard";
+import "../landing/landing.css";
 
 import {
   GitHubMark,
@@ -63,7 +64,7 @@ function Field({ label, icon, ...props }: { label: string; icon: ReactNode } & R
       <span className="mb-1.5 block text-[11.5px] font-semibold text-[var(--text-secondary)]">{label}</span>
       <span className="flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] px-3 transition focus-within:border-[var(--accent-strong)] focus-within:shadow-[0_0_0_3px_var(--accent-soft-surface)]">
         <span className="text-[var(--text-quaternary)]">{icon}</span>
-        <input {...props} className="h-10 w-full bg-transparent text-[13px] outline-none placeholder:text-[var(--text-quinary)]" />
+        <input {...props} className="h-11 w-full bg-transparent text-[14px] outline-none placeholder:text-[var(--text-quinary)]" />
       </span>
     </label>
   );
@@ -93,23 +94,17 @@ function Notice({ tone, children }: { tone: "error" | "success" | "info"; childr
   return <div className={`flex items-start gap-2 rounded-control border px-3 py-2.5 text-[12.5px] leading-5 ${style}`}><Icon size={14} className="mt-0.5 shrink-0" /><span>{children}</span></div>;
 }
 
-const POINTS = [
-  { title: "Every framework in one place", text: "Playwright, Karate, Serenity, Pytest or any command, run and tracked the same way." },
-  { title: "Your pipelines included", text: "GitHub Actions, GitLab CI and Jenkins publish their results here." },
-  { title: "Failures explained", text: "Triage, unstable tests and briefings, written from your real history." },
-];
-
+/** The same drawing as the home page: it moves only with transform and opacity. */
 function Brand() {
   return (
-    <aside className="hidden bg-[#101824] p-12 text-white lg:flex lg:flex-col lg:justify-between">
+    <aside className="ql ql-night hidden flex-col justify-between gap-8 p-10 lg:flex xl:p-14">
       <a href="#/" className="flex items-center gap-2.5 text-[16px] font-semibold"><Logo size={28} />Qualnexa</a>
-      <div className="qn-page max-w-md">
-        <h1 className="text-[36px] font-semibold leading-[1.12] tracking-[-0.025em]">Know whether your tests are telling you something.</h1>
-        <dl className="mt-10 divide-y divide-white/10 border-y border-white/10">
-          {POINTS.map((point) => <div key={point.title} className="py-4"><dt className="text-[14px] font-medium">{point.title}</dt><dd className="mt-0.5 text-[13px] leading-5 text-[#a9b6c6]">{point.text}</dd></div>)}
-        </dl>
+      <div className="qn-page mx-auto w-full max-w-[600px]">
+        <h1 className="text-[clamp(32px,3.1vw,50px)] font-semibold leading-[1.06] tracking-[-0.035em] text-balance">Run your tests from anywhere. Understand every result.</h1>
+        <p className="mt-4 max-w-md text-[15px] leading-6 text-[#a9b8d4]">Choose the folder of your project on your computer, press Run, and follow it here.</p>
+        <div className="mt-10"><HeroBoard /></div>
       </div>
-      <p className="text-[12.5px] text-[#8b99ab]">{HOSTED ? "Private space: only invited people can enter." : "Self-hosted. Your data stays in your infrastructure."}</p>
+      <span />
     </aside>
   );
 }
@@ -232,7 +227,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
     if (page.kind === "reset") return { title: "Choose a new password", text: "Other sessions of your account will be signed out." };
     if (mode === "signup") return { title: providers?.firstAccount ? "Create the administrator account" : "Create your account", text: providers?.firstAccount ? "This is a new Qualnexa workspace: the first account manages the team and the settings." : "Use your work email. You'll confirm it before signing in." };
     if (mode === "forgot") return { title: "Reset your password", text: "We'll email you a link to choose a new one." };
-    return { title: "Sign in to Qualnexa", text: "Use the account of your workspace." };
+    return { title: "Sign in to Qualnexa", text: "Welcome back. Your projects are waiting." };
   }, [page.kind, invitation, mode, providers?.firstAccount]);
 
   const showProviders = page.kind === "form" && mode !== "forgot" && (providers?.google || providers?.github);
@@ -245,13 +240,13 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,1fr)]">
       <Brand />
       <main className="flex items-center justify-center px-6 py-12">
-        <div className="qn-page w-full max-w-[380px]">
+        <div className="panel qn-page w-full max-w-[430px] rounded-panel p-7 sm:p-9">
           <div className="mb-7">
             <div className="mb-6 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:invisible"><Logo size={22} />Qualnexa</div>
               <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Home</a>
             </div>
-            <h2 className="text-[23px] font-semibold tracking-tight">{heading.title}</h2>
+            <h2 className="text-[26px] font-semibold tracking-[-0.025em]">{heading.title}</h2>
             <p className="mt-1.5 text-[13px] leading-5 text-[var(--text-tertiary)]">{heading.text}</p>
           </div>
 
@@ -293,7 +288,7 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
               {notice && <Notice tone="success">{notice}</Notice>}
               {devMailbox && (notice || mode === "signup") && <Notice tone="info">Development mode: emails are kept in the <a className="font-semibold underline" href="#/auth/mailbox">local dev mailbox</a>. An administrator can connect Resend in Settings → Email.</Notice>}
 
-              <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="flex h-10 w-full items-center justify-center gap-2 rounded-control bg-[var(--accent-fill)] text-[13px] font-semibold text-white transition hover:bg-[var(--accent-fill-hover)] disabled:opacity-50">
+              <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="qn-btn qn-btn-primary h-11 w-full justify-center text-[14px]">
                 {busy ? <Loader2 size={15} className="animate-spin" /> : page.kind === "invite" || mode === "signup" ? <UserPlus size={15} /> : page.kind === "reset" ? <KeyRound size={15} /> : mode === "forgot" ? <Mail size={15} /> : <LogIn size={15} />}
                 {page.kind === "invite" ? "Join the team" : page.kind === "reset" ? "Save new password" : mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
               </button>

@@ -62,6 +62,11 @@ La app SHALL pedir la conexión y abrir el navegador en la página donde se perm
 - **WHEN** nadie responde en 5 minutos
 - **THEN** la app dice que caducó y reintentar crea otra solicitud
 
+#### Scenario: Desde la web
+
+- **WHEN** en macOS se pulsa Connect en la web, que abre `qualnexa://connect`
+- **THEN** la app se muestra y pide la conexión, sin leer nada más de esa dirección
+
 ### Requirement: Identidad y credencial
 
 El equipo SHALL tener una identidad aleatoria propia, que no cambia al reiniciar ni con el nombre del equipo. La credencial MUST guardarse solo en el almacén seguro del sistema; si no existe, solo en memoria y diciéndolo. MUST NOT aparecer en archivos, logs ni en la página.
@@ -88,6 +93,11 @@ Cuando Qualnexa ya no reconoce la credencial, la app MUST borrarla, dejar de env
 
 - **WHEN** se desconecta en la web y se vuelve a abrir la app
 - **THEN** sigue sin conectar hasta otro Allow
+
+#### Scenario: Ventana cerrada
+
+- **WHEN** se desconecta en la web con la ventana del Agent cerrada
+- **THEN** la ventana vuelve a mostrarse con el botón para conectar
 
 ### Requirement: Seguir en segundo plano
 

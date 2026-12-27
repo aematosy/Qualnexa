@@ -26,7 +26,7 @@ export async function shareFolder(path: string, inspection: Inspector): Promise<
       return { type: "SEVERAL", found };
     }
   }
-  if (manifest.frameworks.length === 0) throw new Error(`No known test framework was found in ${name}.`);
+  if (manifest.frameworks.length === 0) throw new Error(`No known test framework was found in ${name}. From a folder, Qualnexa runs Playwright, Pytest, Karate and Serenity projects.`);
   writeConfig(withFolder(readConfig(), path, name));
   const id = readConfig().folders.find((folder) => folder.path === path)?.id ?? "";
   return { type: "ONE", id, name, summary: `${manifest.frameworks.map((framework) => framework.displayName).join(", ")}, ${manifest.testCatalog.testCount} tests` };

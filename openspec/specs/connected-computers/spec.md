@@ -208,7 +208,7 @@ Un equipo SHALL estar en línea solo con un heartbeat de los últimos 60 segundo
 
 ### Requirement: Tabla de equipos
 
-Settings → Computers SHALL mostrar equipo, sistema, versión del Agent, motor, estado y última vez visto, y permitir desconectar. Un equipo con Agent desconectado MUST seguir visible como tal, y su credencial MUST dejar de valer al momento.
+Settings → Computers SHALL mostrar equipo, sistema, versión del Agent, motor, estado, última vez visto y sus proyectos, y permitir añadir un proyecto y desconectar. MUST NOT pedir un comando. Un equipo con Agent desconectado MUST seguir visible como tal, y su credencial MUST dejar de valer al momento.
 
 #### Scenario: Desconectar
 

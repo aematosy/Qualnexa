@@ -195,6 +195,10 @@ pub fn run() {
                 vault,
                 move |shown| {
                     let _ = window.emit("cloud", shown);
+                    // Without its window, nobody would know that it has to be connected again.
+                    if shown.connection == Connection::Revoked {
+                        show_window(&window);
+                    }
                     let just_allowed = asking.swap(shown.connection == Connection::Pairing, Ordering::SeqCst) && shown.connection == Connection::Online;
                     if just_allowed {
                         let app = window.clone();
@@ -220,6 +224,15 @@ pub fn run() {
         .run(|app, event| match event {
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_window(app),
+            // `qualnexa://connect`, the button of the web. Whatever else the address says is not
+            // read: anyone can write one, and it only opens the page where someone has to press Allow.
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { .. } => {
+                show_window(app);
+                if let Some(link) = app.try_state::<Arc<Link>>() {
+                    link.connect();
+                }
+            }
             RunEvent::Exit => {
                 // First the engine, that tells how its run ended; then this computer leaves.
                 app.state::<Arc<Agent>>().end();

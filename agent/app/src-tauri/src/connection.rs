@@ -20,7 +20,9 @@ const LAST_RETRY: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum Connection {
-    /// Before the first answer, or never allowed.
+    /// The system is giving the permission that was kept, and it may ask the person.
+    Starting,
+    /// Never allowed.
     Disconnected { message: Option<String> },
     /// Someone has to press Allow in the browser.
     Pairing,
@@ -89,7 +91,7 @@ impl Link {
         open: impl Fn(&str) -> Result<(), String> + Send + 'static,
         allowed: impl Fn(&str, Option<&Credential>) + Send + 'static,
     ) -> Self {
-        let first = Shown { server: cloud.server().into(), name: device.name.clone(), connection: Connection::Disconnected { message: None }, note: None };
+        let first = Shown { server: cloud.server().into(), name: device.name.clone(), connection: Connection::Starting, note: None };
         let shown = Arc::new(Mutex::new(first));
         let (orders, received) = channel();
         let engine = EngineHealth { status: EngineStatus::Starting, version: None };
@@ -131,8 +133,12 @@ impl Worker {
                 self.show(Connection::Offline { message: None });
                 Doing::Beating { credential, failures: 0, next: Instant::now() }
             }
-            Ok(None) => Doing::Nothing,
+            Ok(None) => {
+                self.show(Connection::Disconnected { message: None });
+                Doing::Nothing
+            }
             Err(error) => {
+                self.show(Connection::Disconnected { message: None });
                 self.note(Some(format!("The permission of this computer could not be read from the system: {error}")));
                 Doing::Nothing
             }

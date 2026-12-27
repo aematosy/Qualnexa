@@ -158,7 +158,7 @@ function ServerSettings({ tab }: { tab: SettingsTab }) {
   ]} /></Section>;
 }
 
-export function SettingsView({ session, tab: requested, onOpenReport }: { session: Session; tab: SettingsTab; onOpenReport: (executionId: string) => void }) {
+export function SettingsView({ session, tab: requested, onOpenReport, onChooseFolder }: { session: Session; tab: SettingsTab; onChooseFolder: () => void; onOpenReport: (executionId: string) => void }) {
   const { theme, setTheme } = useTheme();
   const admin = session.user.role === "ADMIN";
   const tab = !admin && ADMIN_TABS.includes(requested) ? "PROFILE" : requested;
@@ -182,7 +182,7 @@ export function SettingsView({ session, tab: requested, onOpenReport }: { sessio
         <div key={tab} className="animate-fade-in min-w-0">
           {tab === "PROFILE" ? <ProfileSettings user={session.user} onUserChange={session.setUser} onSignOut={() => void session.signOut()} />
             : tab === "TEAM" ? <TeamSettings currentUser={session.user} />
-              : tab === "COMPUTERS" && HOSTED ? <ComputersSettings />
+              : tab === "COMPUTERS" && HOSTED ? <ComputersSettings onChooseFolder={onChooseFolder} />
               : tab === "GITHUB" && HOSTED ? <ConfigSettings section="github" currentEmail={session.user.email} />
               : tab === "NOTIFICATIONS" ? <NotificationsSettings onOpenReport={onOpenReport} />
                 : tab === "AI" || tab === "EMAIL" || tab === "SIGN_IN" || tab === "STORAGE" ? <ConfigSettings section={tab === "AI" ? "ai" : tab === "EMAIL" ? "email" : tab === "STORAGE" ? "storage" : "signin"} currentEmail={session.user.email} />

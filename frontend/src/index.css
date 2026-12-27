@@ -319,6 +319,8 @@
 }
 @keyframes qn-flow { to { stroke-dashoffset: -24; } }
 
+.qn-ping { position: absolute; inset: 0; border-radius: 999px; background: var(--status-passed); animation: qn-pulse 2.4s ease-out infinite; }
+
 .qn-page > *, .qn-stagger > * { animation: qn-rise 480ms var(--ease) backwards; }
 .qn-page > .qn-stagger { animation: none; }
 :is(.qn-page, .qn-stagger) > :nth-child(2) { animation-delay: 60ms; }

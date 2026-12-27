@@ -304,7 +304,7 @@ function App({ session }: { session: Session }) {
         return <PairComputerView key={route.pairingId} pairingId={route.pairingId} canAllow={session.user.role === "ADMIN"} onChooseFolder={chooseFolder} />;
 
       case "SETTINGS":
-        return <SettingsView session={session} tab={route.tab} onOpenReport={openRun} />;
+        return <SettingsView session={session} tab={route.tab} onOpenReport={openRun} onChooseFolder={chooseFolder} />;
 
       case "SECTION":
         switch (route.section) {

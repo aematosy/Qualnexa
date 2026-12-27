@@ -4,6 +4,7 @@ import { FolderOpen, Loader2 } from "lucide-react";
 
 import type { Computer } from "../types/computer";
 import { api } from "../lib/session";
+import { ConnectAgent } from "./settings/ConnectAgent";
 import { FoundProjects } from "./settings/FoundProjects";
 import { Alert, RowsSkeleton } from "./ui";
 
@@ -104,13 +105,11 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
         </div>
       ))}
       {online.length === 0 && (
-        <p role="status" className="flex items-start gap-3 rounded-control border border-dashed border-[var(--hairline-heavy)] px-4 py-5">
-          <Loader2 size={20} className="shrink-0 animate-spin text-[var(--text-tertiary)]" />
-          <span>
-            <span className="block font-medium">{computers.length === 0 ? "Waiting for your computer" : `Waiting for ${computers.map((computer) => computer.name).join(", ")}`}</span>
-            <span className="block text-[12px] text-[var(--text-tertiary)]">Open Qualnexa Agent on the one that has your tests{computers.length === 0 && <> and press <strong className="font-medium">Connect to Qualnexa</strong></>}. It appears here by itself.</span>
-          </span>
-        </p>
+        <div className="rounded-control border border-dashed border-[var(--hairline-heavy)] px-4 py-5">
+          <p className="font-medium">{computers.length === 0 ? "First, connect the computer that has your tests" : `${computers.map((computer) => computer.name).join(", ")} ${computers.length === 1 ? "is" : "are"} not connected now`}</p>
+          <p className="mb-3 text-[12px] text-[var(--text-tertiary)]">Then you choose the folder here.</p>
+          <ConnectAgent />
+        </div>
       )}
     </div>
   );
