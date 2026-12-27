@@ -1,0 +1,30 @@
+/*
+ * The drawing of the sign-in. It takes the room that is left, so it never
+ * makes the page taller than the window. The orbits are circles seen from the
+ * side: --tilt flattens them, and each name undoes it to stay readable.
+ */
+.qo-stage { container-type: size; display: grid; min-height: 0; flex: 1; place-items: center; }
+.qo { --tilt: 0.6; --loop: 8s; container-type: inline-size; position: relative; width: min(100cqw, 164cqh, 760px); aspect-ratio: 1 / 0.6; }
+.qo-orbit, .qo-beam { position: absolute; left: 50%; top: 50%; width: calc(var(--radius) * 2); height: calc(var(--radius) * 2); border-radius: 50%; transform: translate(-50%, -50%) scaleY(var(--tilt)); }
+.qo-orbit { --radius: 42cqw; --turn: 360deg; --time: 64s; border: 1.5px solid rgb(150 178 255 / 0.26); }
+.qo-orbit[data-inner="true"] { --radius: 28cqw; --turn: -360deg; --time: 46s; border-style: dashed; }
+.qo-beam { --radius: 42cqw; overflow: hidden; background: radial-gradient(closest-side, rgb(63 108 240 / 0.3), transparent); }
+.qo-beam::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 66%, rgb(110 150 255 / 0.34)); animation: qo-turn 9s linear infinite; }
+
+.qo-seat { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: rotate(var(--angle)) translateX(var(--radius)) rotate(calc(var(--angle) * -1)) scaleY(calc(1 / var(--tilt))); animation: qo-seat var(--time) linear infinite; }
+.qo-chip { position: absolute; display: flex; width: max-content; translate: -50% -50%; align-items: center; gap: 0.5em; border: 1px solid rgb(150 178 255 / 0.32); border-radius: 99px; background: #17233f; padding: 0.42em 0.95em; font-size: clamp(11px, 2.7cqw, 18px); font-weight: 600; line-height: 1.3; color: #e6edfb; box-shadow: 0 10px 24px -10px rgb(0 0 0 / 0.8); animation: qo-in 700ms var(--ease) backwards; }
+.qo-chip::before { content: ""; width: 0.45em; height: 0.45em; border-radius: 50%; background: #2fd17c; }
+
+.qo-core { position: absolute; left: 50%; top: 50%; width: 23cqw; translate: -50% -50%; overflow: visible; }
+.qo-mark, .qo-tick { stroke-width: 4; stroke-linecap: round; }
+.qo-mark { stroke: rgb(150 178 255 / 0.2); }
+.qo-tick { animation: qo-tick var(--loop) linear var(--at) infinite backwards; }
+.qo-check { stroke-dasharray: 1 2; animation: qo-check var(--loop) var(--ease) 4.5s infinite backwards; }
+.qo-wave { stroke: #2fd17c; stroke-width: 3; opacity: 0; transform-box: fill-box; transform-origin: center; animation: qo-wave var(--loop) ease-out 4.7s infinite; }
+
+@keyframes qo-turn { to { transform: rotate(360deg); } }
+@keyframes qo-seat { to { transform: rotate(calc(var(--angle) + var(--turn))) translateX(var(--radius)) rotate(calc((var(--angle) + var(--turn)) * -1)) scaleY(calc(1 / var(--tilt))); } }
+@keyframes qo-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes qo-tick { 0% { opacity: 0; } 2%, 62% { opacity: 1; } 68%, 100% { opacity: 0; } }
+@keyframes qo-check { 0% { stroke-dashoffset: 1; opacity: 1; } 6%, 38% { stroke-dashoffset: 0; opacity: 1; } 44%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes qo-wave { 0% { opacity: 0.7; transform: scale(1); } 22%, 100% { opacity: 0; transform: scale(2.1); } }

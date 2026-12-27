@@ -38,8 +38,8 @@ import {
 } from "../shell/Logo";
 
 import {
-  HeroBoard,
-} from "../landing/HeroBoard";
+  AuthOrbit,
+} from "./AuthOrbit";
 import "../landing/landing.css";
 
 import {
@@ -94,17 +94,16 @@ function Notice({ tone, children }: { tone: "error" | "success" | "info"; childr
   return <div className={`flex items-start gap-2 rounded-control border px-3 py-2.5 text-[12.5px] leading-5 ${style}`}><Icon size={14} className="mt-0.5 shrink-0" /><span>{children}</span></div>;
 }
 
-/** The same drawing as the home page: it moves only with transform and opacity. */
+/** As tall as the window, and it stays in place when the form is longer. */
 function Brand() {
   return (
-    <aside className="ql ql-night hidden flex-col justify-between gap-8 p-10 lg:flex xl:p-14">
-      <a href="#/" className="flex items-center gap-2.5 text-[16px] font-semibold"><Logo size={28} />Qualnexa</a>
-      <div className="qn-page mx-auto w-full max-w-[600px]">
-        <h1 className="text-[clamp(32px,3.1vw,50px)] font-semibold leading-[1.06] tracking-[-0.035em] text-balance">Run your tests from anywhere. Understand every result.</h1>
-        <p className="mt-4 max-w-md text-[15px] leading-6 text-[#a9b8d4]">Choose the folder of your project on your computer, press Run, and follow it here.</p>
-        <div className="mt-10"><HeroBoard /></div>
+    <aside className="ql ql-night sticky top-0 hidden h-svh flex-col gap-[clamp(18px,4vh,44px)] p-[clamp(28px,5vh,56px)] lg:flex">
+      <a href="#/" className="flex items-center gap-2.5 self-start text-[16px] font-semibold"><Logo size={28} />Qualnexa</a>
+      <div className="qn-page">
+        <h1 className="max-w-[17em] text-[clamp(28px,min(3.1vw,6vh),50px)] font-semibold leading-[1.06] tracking-[-0.035em] text-balance">Run your tests from anywhere. Understand every result.</h1>
+        <p className="mt-3 max-w-md text-[15px] leading-6 text-[#a9b8d4]">Choose the folder of your project on your computer, press Run, and follow it here.</p>
       </div>
-      <span />
+      <AuthOrbit />
     </aside>
   );
 }
@@ -237,13 +236,13 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
   const newPassword = page.kind !== "form" || mode === "signup";
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,1fr)]">
+    <div className="grid min-h-svh lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,1fr)]">
       <Brand />
-      <main className="flex items-center justify-center px-6 py-12">
+      <main className="flex items-center justify-center px-6 py-8">
         <div className="panel qn-page w-full max-w-[430px] rounded-panel p-7 sm:p-9">
           <div className="mb-7">
-            <div className="mb-6 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:invisible"><Logo size={22} />Qualnexa</div>
+            <div className="mb-6 flex items-center justify-between gap-3 lg:mb-5">
+              <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight lg:hidden"><Logo size={22} />Qualnexa</div>
               <a href="#/" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--text-tertiary)] transition hover:text-[var(--text-primary)]"><ArrowLeft size={13} />Home</a>
             </div>
             <h2 className="text-[26px] font-semibold tracking-[-0.025em]">{heading.title}</h2>

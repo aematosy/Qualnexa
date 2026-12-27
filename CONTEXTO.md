@@ -244,6 +244,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.30.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia la web)
+
+- **Login con animación propia** (`auth/AuthOrbit.tsx`): los frameworks giran alrededor de Qualnexa y las ejecuciones se cierran en un resultado. La portada conserva la suya. El panel mide siempre el alto de la ventana y el cuadro queda centrado; antes el dibujo hacía la página más alta y lo empujaba hacia abajo.
+
 ### 1.30.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)
 
 - **Certificados del sistema en Java** (`environment/java-trust.ts`): en una red que inspecciona el tráfico, los proyectos Java fallaban con `PKIX path building failed`. Se crea en `~/.qualnexa/tools/java-trust` un almacén con los de Java más los del sistema y se pasa por `JAVA_TOOL_OPTIONS`. No se toca Java ni el proyecto. Comprobado en macOS con los 17 tests de una copia de `restful-booker-restassured`. Agent y motor 0.5.1.
