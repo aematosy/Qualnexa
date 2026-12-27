@@ -76,6 +76,11 @@ El equipo SHALL tener una identidad aleatoria propia, que no cambia al reiniciar
 - **WHEN** se cierra y se abre la app ya permitida
 - **THEN** se conecta sola, como el mismo equipo y sin navegador
 
+#### Scenario: Versión nueva en macOS
+
+- **WHEN** se abre por primera vez una versión nueva del Agent en un Mac
+- **THEN** macOS no pide la contraseña del llavero, y tras permitirla en Qualnexa es el mismo equipo con sus proyectos
+
 ### Requirement: Reconexión
 
 Si Qualnexa no responde, la app SHALL reintentar con esperas crecientes de hasta un minuto, sin pedir permiso otra vez ni crear otro equipo. MUST NOT haber más de un heartbeat a la vez.

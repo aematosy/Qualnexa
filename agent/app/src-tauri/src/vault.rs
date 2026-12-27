@@ -2,6 +2,8 @@
 //! Windows, Secret Service (GNOME Keyring, KWallet) on Linux.
 use std::sync::Mutex;
 
+use sha2::{Digest, Sha256};
+
 use crate::device::Credential;
 
 pub trait Vault: Send {
@@ -13,15 +15,29 @@ pub trait Vault: Send {
 
 pub struct SystemVault {
     service: String,
+    owner: String,
+}
+
+/// Which build of the Agent this is. Keychain asks for the password of the Mac
+/// when a program reads what another one saved, and without a signature of Apple
+/// each build is another program. So each one only looks at what it saved: a new
+/// one is allowed again in Qualnexa, as the same computer.
+fn this_build() -> String {
+    if !cfg!(target_os = "macos") {
+        return String::new();
+    }
+    let program = std::env::current_exe().and_then(std::fs::read).unwrap_or_default();
+    let hash: String = Sha256::digest(&program).iter().take(6).map(|byte| format!("{byte:02x}")).collect();
+    format!("#{hash}")
 }
 
 impl SystemVault {
     pub fn new(service: &str) -> Self {
-        Self { service: service.into() }
+        Self { service: service.into(), owner: this_build() }
     }
 
     fn entry(&self, server: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(&self.service, server).map_err(|error| error.to_string())
+        keyring::Entry::new(&self.service, &format!("{server}{}", self.owner)).map_err(|error| error.to_string())
     }
 }
 

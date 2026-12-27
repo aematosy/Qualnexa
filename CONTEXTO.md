@@ -244,6 +244,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.29.1 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)
+
+- **Sin la ventana del llavero.** Al reemplazar el Agent, macOS pedía la contraseña del Mac: sin firma de Apple cada compilación es otra aplicación y leía la clave de la anterior. Ahora cada una solo busca la suya (`vault.rs`, cuenta con la huella del programa) y se permite de nuevo en la web, como el mismo equipo. Agent 0.4.1; el motor sigue en 0.4.0. La clave anterior queda en el llavero y deja de valer al permitir la nueva.
+
 ### 1.29.0 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-26)
 
 - **Entornos:** siempre se leyeron del repositorio; el campo era un `datalist`, que filtra por lo escrito y solo mostraba `default`. Ahora es una lista, con "Another one…" para escribir otro.
