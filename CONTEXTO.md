@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.31.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`; solo cambia la web)
+### 1.31.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **"Your AI apps" dice cuándo la aplicación ya está conectada:** los pasos se cambian por "Claude is connected" con una pregunta de ejemplo (`lib/ai-apps.ts` reconoce cada aplicación por el nombre que da). La lista se actualiza al volver a la pestaña y cada 4 segundos.
 - Los pasos de Claude siguen su página actual, que se llama Plugins. La dirección del navegador conserva la pestaña abierta.
