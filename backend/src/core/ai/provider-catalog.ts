@@ -25,6 +25,8 @@ export interface ProviderEntry {
   baseUrlRequired?: boolean | undefined;
   structured: StructuredSupport;
   tools: "yes" | "model-dependent";
+  /** Asked of the models that reason, when their own default makes people wait. */
+  reasoning?: "low" | undefined;
   models: ModelListing;
   modelHint: string;
   defaultModel?: string | undefined;
@@ -48,7 +50,7 @@ export const PROVIDERS: ProviderEntry[] = [
   },
   {
     id: "gemini", label: "Google Gemini", kind: "openai-compatible", description: "Gemini through its OpenAI-compatible API (Google AI Studio key).",
-    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keyEnv: "GEMINI_API_KEY", keyRequired: true, structured: "json_schema", tools: "yes", models: "openai-list",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keyEnv: "GEMINI_API_KEY", keyRequired: true, structured: "json_schema", tools: "yes", reasoning: "low", models: "openai-list",
     modelHint: "gemini-2.5-flash, gemini-2.5-pro…", keyUrl: "https://aistudio.google.com/apikey", docsUrl: "https://ai.google.dev/gemini-api/docs/openai", badges: [], external: true,
   },
   {

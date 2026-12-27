@@ -136,7 +136,7 @@ export function Thinking({ label, since }: { label: string; since?: string }) {
 }
 
 /** Polls `load` while `active`, every `intervalMs`. */
-export function usePolling(load: () => void, active: boolean, intervalMs = 1500) {
+export function usePolling(load: () => void, active: boolean, intervalMs = 1000) {
   useEffect(() => {
     if (!active) return;
     const timer = window.setInterval(load, intervalMs);

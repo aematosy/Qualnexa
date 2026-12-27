@@ -60,17 +60,10 @@ const describe = (job: ExecutionJob) => ({
   tests: job.result ? { total: job.result.total, passed: job.result.passed, failed: job.result.failed, skipped: job.result.skipped } : undefined,
 });
 
-const compareTool: AgentTool<any> = {
-  definition: {
-    name: "compare_with_last_passed",
-    description: "Compares a run with the last one of the same project that passed: environment, branch, commit, command, duration, tests that passed there and fail now, and tests that did not exist or did not run.",
-    inputSchema: { type: "object", properties: { executionId: { type: "string" } }, required: ["executionId"], additionalProperties: false },
-  },
-  input: z.object({ executionId: z.string().min(1) }),
-  run: async ({ executionId }: { executionId: string }) => {
-    const job = await requireExecution(executionId);
+/** What is different from the last good run; nothing if there is none. */
+export async function compareWithLastPassed(job: ExecutionJob) {
     const good = await lastPassed(job);
-    if (!good) return { message: "This project has no earlier run that passed." };
+    if (!good) return undefined;
     const now = new Map((job.result?.tests ?? []).map((test) => [testKeyOf(test), test]));
     const then = new Map((good.result?.tests ?? []).map((test) => [testKeyOf(test), test]));
     const names = (tests: ExecutionTestResult[]) => tests.slice(0, 25).map((test) => test.name);
@@ -82,12 +75,22 @@ const compareTool: AgentTool<any> = {
       failNowAndWereNotThere: names(failing.filter(([key]) => !then.has(key)).map(([, test]) => test)),
       ranThenAndNotNow: names([...then].filter(([key]) => !now.has(key)).map(([, test]) => test)),
     };
+}
+
+const compareTool: AgentTool<any> = {
+  definition: {
+    name: "compare_with_last_passed",
+    description: "Compares a run with the last one of the same project that passed: environment, branch, commit, command, duration, tests that passed there and fail now, and tests that did not exist or did not run.",
+    inputSchema: { type: "object", properties: { executionId: { type: "string" } }, required: ["executionId"], additionalProperties: false },
   },
+  input: z.object({ executionId: z.string().min(1) }),
+  run: async ({ executionId }: { executionId: string }) =>
+    (await compareWithLastPassed(await requireExecution(executionId))) ?? { message: "This project has no earlier run that passed." },
 };
 
 /** For the chat: everything that it had and the comparison. */
 export const CHAT_TOOLS = [...ASSISTANT_TOOLS, compareTool];
 
 const INVESTIGATION = new Set(["list_executions", "get_execution", "get_test_history", "get_test_source", "get_execution_logs", "search_failures"]);
-/** For the analysis of a run. */
-export const INVESTIGATION_TOOLS = [...ASSISTANT_TOOLS.filter((tool) => INVESTIGATION.has(tool.definition.name)), compareTool];
+/** For the analysis of a run, which already has the comparison. */
+export const INVESTIGATION_TOOLS = [...ASSISTANT_TOOLS.filter((tool) => INVESTIGATION.has(tool.definition.name))];

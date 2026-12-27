@@ -276,6 +276,14 @@
     box-shadow: 0 0 0 3px var(--accent-soft-surface);
   }
   .qn-input:disabled { opacity: 0.55; }
+  select.qn-input {
+    appearance: none;
+    padding-right: 32px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%), linear-gradient(-45deg, transparent 50%, var(--text-tertiary) 50%);
+    background-position: right 17px center, right 12px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
 
   .qn-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
   .qn-table th {

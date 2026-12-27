@@ -49,6 +49,7 @@ interface ChatResponse {
 }
 
 class FormatRejected extends Error {}
+class ReasoningRejected extends Error {}
 
 /** Joins the pieces of an answer that arrives while it is written. */
 async function readStream(response: Response, onText: (piece: string) => void): Promise<ChatResponse> {
@@ -153,6 +154,8 @@ export interface OpenAiCompatibleOptions {
   endpoint?: string | undefined;
   /** Human name for messages (e.g. "Google Gemini"). */
   label?: string;
+  /** How much the model reasons before it answers; its own default if not given. */
+  reasoning?: "low" | undefined;
 }
 
 type Format = StructuredSupport;
@@ -181,13 +184,28 @@ export class OpenAiCompatibleProvider implements AiProvider {
     readonly model: string,
     private readonly baseUrl: string,
     private readonly options: OpenAiCompatibleOptions = {},
-  ) {}
+  ) {
+    this.reasoning = options.reasoning;
+  }
+
+  private reasoning: "low" | undefined;
 
   private get label(): string {
     return this.options.label ?? this.id;
   }
 
   async complete(request: AiCompletionRequest): Promise<AiCompletion> {
+    try {
+      return await this.answer(request);
+    } catch (error) {
+      // Not every model of the provider lets this be chosen.
+      if (!(error instanceof ReasoningRejected)) throw error;
+      this.reasoning = undefined;
+      return this.answer(request);
+    }
+  }
+
+  private async answer(request: AiCompletionRequest): Promise<AiCompletion> {
     const format: Format = this.options.structured ?? "json_schema";
 
     try {
@@ -213,6 +231,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
       messages: toChatMessages(system, request.messages, this.id),
       // The current models of OpenAI refuse the earlier name.
       [this.id === "openai" || this.id === "azure-openai" ? "max_completion_tokens" : "max_tokens"]: request.maxTokens ?? 8_000,
+      ...(this.reasoning ? { reasoning_effort: this.reasoning } : {}),
       ...(request.onText ? { stream: true, ...(this.id === "mistral" ? {} : { stream_options: { include_usage: true } }) } : {}),
       ...(hasTools
         ? { tools: (request.tools ?? []).map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } })) }
@@ -257,6 +276,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
 
     if (!response.ok) {
       const detail = (typeof payload.error === "object" ? payload.error?.message : undefined) ?? response.statusText;
+      if (this.reasoning && response.status === 400 && /reasoning|thinking/i.test(detail)) throw new ReasoningRejected(detail);
       if (schema && isFormatRejection(response.status, detail)) throw new FormatRejected(`${this.label} does not accept structured output for ${this.model}: ${detail}`);
       if (hasTools && isToolRejection(response.status, detail)) {
         throw new AiResponseError(`The model ${this.model} of ${this.label} does not support tools, which Ask Qualnexa needs: choose another model in Settings → AI provider.`);

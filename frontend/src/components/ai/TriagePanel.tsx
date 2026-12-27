@@ -39,10 +39,13 @@ import {
 
 import {
   postJson,
-  Thinking,
   usePolling,
   VERDICTS,
 } from "./ai-ui";
+
+import {
+  Investigation,
+} from "./Investigation";
 
 import {
   TriageResultView,
@@ -108,10 +111,10 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
-      <aside className="panel max-h-[760px] overflow-y-auto rounded-panel border border-[var(--hairline)] p-2">
-        <div className="flex items-center justify-between px-2 pb-2 pt-1 text-[11px] font-semibold text-[var(--text-quaternary)]">
-          Needs triage
+    <div className="grid gap-5 lg:grid-cols-[264px_minmax(0,1fr)]">
+      <aside className="panel max-h-[300px] self-start overflow-y-auto rounded-panel p-2 lg:sticky lg:top-4 lg:max-h-[calc(100vh-32px)]">
+        <div className="flex items-center justify-between px-2 pb-2 pt-1 text-[13px] font-semibold">
+          Failed runs
           <button type="button" onClick={() => void loadExecutions()} className="rounded-control p-1 hover:bg-[var(--fill-tertiary)]" aria-label="Refresh"><RefreshCw size={13} /></button>
         </div>
         <ul className="space-y-1">
@@ -124,19 +127,19 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
               <li key={execution.id}>
                 <button type="button" onClick={() => setSelectedId(execution.id)} className={`w-full rounded-control px-3 py-2.5 text-left transition ${active ? "bg-[var(--accent-soft-surface)] ring-1 ring-[var(--accent-soft-border)]" : "hover:bg-[var(--fill-quaternary)]"}`}>
                   <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold">{execution.projectName}</span>
+                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{execution.projectName}</span>
                     <JobStatusPill status={execution.status} />
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)]">
+                  <div className="mt-0.5 truncate text-[12px] text-[var(--text-tertiary)]">
                     {describeRun(execution)} · {execution.result ? `${execution.result.failed} failed` : "no results"} · {formatRelativeTime(execution.createdAt, now)}
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    {item?.status === "RUNNING" && <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--accent-strong)]"><Bot size={11} />Analyzing…</span>}
-                    {item?.status === "FAILED" && <span className="text-[10.5px] font-semibold text-[var(--badge-red-text)]">Analysis failed</span>}
+                    {item?.status === "RUNNING" && <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent-strong)]"><Bot size={11} />Analyzing…</span>}
+                    {item?.status === "FAILED" && <span className="text-[12px] font-semibold text-[var(--badge-red-text)]">Analysis failed</span>}
                     {verdicts.map((verdict) => (
-                      <span key={verdict} className="inline-flex items-center gap-1 text-[10.5px] text-[var(--text-tertiary)]"><span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[verdict].dot }} />{VERDICTS[verdict].label}</span>
+                      <span key={verdict} className="inline-flex items-center gap-1 text-[12px] text-[var(--text-tertiary)]"><span className="h-1.5 w-1.5 rounded-full" style={{ background: VERDICTS[verdict].dot }} />{VERDICTS[verdict].label}</span>
                     ))}
-                    {!item && <span className="text-[10.5px] text-[var(--text-quaternary)]">Not analyzed</span>}
+                    {!item && <span className="text-[12px] text-[var(--text-quaternary)]">Not analyzed</span>}
                   </div>
                 </button>
               </li>
@@ -147,42 +150,39 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
 
       <section className="min-w-0 space-y-4">
         {selected && (
-          <div className="panel flex flex-wrap items-center gap-3 rounded-panel border border-[var(--hairline)] p-4">
+          <div className="flex flex-wrap items-center gap-2.5 pb-1">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="text-[15px] font-semibold tracking-tight">{selected.projectName}</span>
+                <span className="text-[18px] font-semibold tracking-tight">{selected.projectName}</span>
                 <JobStatusPill status={selected.status} />
               </div>
-              <div className="mt-0.5 text-[12px] text-[var(--text-tertiary)]">
+              <div className="mt-0.5 text-[13px] text-[var(--text-tertiary)]">
                 {selected.frameworks.join(", ")} · {describeRun(selected)}{selected.environment ? ` · ${selected.environment}` : ""} · #{selected.id.slice(0, 8)}
               </div>
               {selected.error && <div className="mt-1 truncate text-[11.5px] text-[var(--badge-red-text)]" title={selected.error}>{selected.error}</div>}
             </div>
-            <button type="button" onClick={() => onOpenReport(selected.id)} className="inline-flex items-center gap-1.5 rounded-control border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--fill-tertiary)]">
+            <button type="button" onClick={() => onOpenReport(selected.id)} className="qn-btn qn-btn-secondary">
               Open report <ArrowUpRight size={13} />
             </button>
             <button
               type="button"
               disabled={!status.ready || analysis?.status === "RUNNING"}
               onClick={() => void analyze(selected.id)}
-              className="inline-flex items-center gap-1.5 rounded-control bg-[var(--accent-fill)] px-4 py-1.5 text-[12px] font-semibold text-white transition hover:bg-[var(--accent-fill-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+              className={`qn-btn ${analysis ? "qn-btn-secondary" : "qn-btn-primary"}`}
             >
               <Sparkles size={13} />
-              {analysis ? "Re-analyze" : "Analyze with AI"}
+              {analysis?.status === "RUNNING" ? "Analyzing" : analysis ? "Analyze again" : "Find the cause"}
             </button>
           </div>
         )}
 
         {error && <div className="flex items-center gap-2 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{error}</div>}
 
-        {analysis?.status === "RUNNING" && <Thinking label="The triage agent is reading the failures, the tests' source code, their history and the execution log…" since={analysis.createdAt} />}
+        {analysis?.status === "RUNNING" && <Investigation key={analysis.id} analysis={analysis} />}
         {analysis?.status === "FAILED" && <div className="flex items-center gap-2 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{analysis.error}</div>}
-        {analysis?.status === "COMPLETED" && <TriageResultView analysis={analysis} now={now} />}
+        {analysis?.status === "COMPLETED" && <TriageResultView key={analysis.id} analysis={analysis} now={now} />}
         {!analysis && selected && (
-          <div className="rounded-panel border border-dashed border-[var(--hairline-strong)] p-6 text-[12.5px] leading-6 text-[var(--text-tertiary)]">
-            <div className="mb-1 text-[14px] font-semibold text-[var(--text-primary)]">AI triage</div>
-            The agent classifies each failure (product bug, test bug, environment, data, flaky or infrastructure), explains the root cause with evidence and proposes a fix, using the failure details, the test's source, its history and the log.
-          </div>
+          <p className="qa-card p-5 text-[13.5px] leading-6 text-[var(--text-secondary)]">The analyst has not looked at this run yet. It reads the errors, the code of the tests, their history and the log, and tells you why it failed and how to fix it.</p>
         )}
       </section>
     </div>

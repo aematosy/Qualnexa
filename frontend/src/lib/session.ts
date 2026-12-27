@@ -29,6 +29,10 @@ export async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
     ...init,
     credentials: "include",
     headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers ?? {}) },
+  }).catch((cause: unknown) => {
+    // The browser only says "Failed to fetch".
+    if (cause instanceof TypeError) throw new Error("The connection with Qualnexa was lost. Check your internet and try again.");
+    throw cause;
   });
   const payload = (await response.json().catch(() => ({}))) as T & { message?: string };
   if (!response.ok) throw new Error(payload.message ?? `Request failed (${response.status}).`);

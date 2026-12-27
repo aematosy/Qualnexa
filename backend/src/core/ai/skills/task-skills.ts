@@ -33,7 +33,7 @@ export const LAST_GOOD_RUN: AnalystSkill = {
   title: "What changed since the last good run",
   description: "Compare a failed run with the last one that passed, to find the change that broke it.",
   kind: "TASK",
-  instructions: `- Use compare_with_last_passed. Look first at what is different: environment, branch, commit, command and tests that did not exist.
+  instructions: `- Use the comparison that you were given, or compare_with_last_passed. Look first at what is different: environment, branch, commit, command and tests that did not exist.
 - Tests that passed there and fail now are the regression. Tests that were not in the good run are not a regression.
 - With the same commit and another environment, suspect configuration, data or access. With another commit, name it and say what the failing tests cover.
 - Much longer or shorter durations are evidence: a run that ends too soon did not start correctly; a much slower one suggests a slow or saturated target.

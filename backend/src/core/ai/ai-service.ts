@@ -34,6 +34,7 @@ import {
 import {
   AiNotConfiguredError,
   AiResponseError,
+  type AiCompletion,
   textOf,
   type AiMessage,
   type AiProvider,
@@ -68,6 +69,7 @@ import {
 
 import {
   CHAT_TOOLS,
+  compareWithLastPassed,
   INVESTIGATION_TOOLS,
   SKILLS,
   skillsFor,
@@ -81,6 +83,7 @@ import {
 } from "./skills/skill.js";
 
 import {
+  LAST_GOOD_RUN,
   QUALITY_SUMMARY,
   ROOT_CAUSE,
   RUN_WITHOUT_TESTS,
@@ -138,6 +141,9 @@ const MAX_FLAKY_TESTS = 8;
 
 const DEFAULT_DAILY_ANALYSES = 20;
 const DAY_MS = 86_400_000;
+/** Before the proxy of the published version gives up on the request. */
+const TEST_TIMEOUT_MS = 40_000;
+const DRAFT_EVERY_MS = 1_000;
 
 interface Work {
   skills: AnalystSkill[];
@@ -176,11 +182,20 @@ export class AiService {
   async testConnection(id?: string): Promise<{ provider: string; model: string; latencyMs: number; reply: string }> {
     const provider = id ? this.makeProvider(readProviderConfig(await effectiveEnv(), id)) : await this.provider();
     const started = Date.now();
-    const completion = await provider.complete({
-      system: "You are a connectivity check. Reply with the single word OK.",
-      messages: [{ role: "user", content: [{ type: "text", text: "Reply with OK." }] }],
-      maxTokens: 512,
-    });
+    const signal = AbortSignal.timeout(TEST_TIMEOUT_MS);
+    const slow = () => new AiResponseError(`${provider.model} did not answer in ${TEST_TIMEOUT_MS / 1000} seconds. It may be busy: try again or choose another model.`);
+    let completion: AiCompletion;
+    try {
+      completion = await provider.complete({
+        system: "You are a connectivity check. Reply with the single word OK.",
+        messages: [{ role: "user", content: [{ type: "text", text: "Reply with OK." }] }],
+        maxTokens: 512,
+        signal,
+      });
+    } catch (error) {
+      throw signal.aborted ? slow() : error;
+    }
+    if (signal.aborted) throw slow();
     return {
       provider: provider.id,
       model: completion.model,
@@ -244,16 +259,24 @@ export class AiService {
     await saveAnalysis(record);
 
     // What it does is seen while it works. Losing one of these notes does not stop it.
-    const progress = async (changes: Partial<AiAnalysisRecord>) => {
+    // One after another, so that none arrives after the final result.
+    let saving: Promise<unknown> = Promise.resolve();
+    const progress = (changes: Partial<AiAnalysisRecord>) => {
       record = { ...record, ...changes };
-      await saveAnalysis(record).catch(() => undefined);
+      const current = record;
+      saving = saving.then(() => saveAnalysis(current)).catch(() => undefined);
+      return saving.then(() => undefined);
     };
 
     this.working.set(record.id, (async () => {
       try {
         const { result, usage, model } = await work.run(provider, progress);
+        await saving;
+        record = { ...record, draft: undefined };
         await whenAvailable(() => saveAnalysis({ ...record, status: "COMPLETED", finishedAt: new Date().toISOString(), result, usage, model }));
       } catch (error) {
+        await saving;
+        record = { ...record, draft: undefined };
         await whenAvailable(() => saveAnalysis({ ...record, status: "FAILED", finishedAt: new Date().toISOString(), error: describeError(error) }));
       } finally {
         done();
@@ -311,7 +334,8 @@ export class AiService {
       throw new AiRequestError(`Only FAILED, ERROR or TIMEOUT executions can be triaged (this one is ${job.status}).`);
     }
 
-    const skills = skillsFor(job.frameworks, ROOT_CAUSE, ...(job.result?.failures.length ? [] : [RUN_WITHOUT_TESTS]));
+    const lastPassed = await compareWithLastPassed(job);
+    const skills = skillsFor(job.frameworks, ROOT_CAUSE, ...(lastPassed ? [LAST_GOOD_RUN] : []), ...(job.result?.failures.length ? [] : [RUN_WITHOUT_TESTS]));
 
     return this.start("execution", job.id, { failures: job.result?.failures.length ?? 0 }, {
       skills,
@@ -319,13 +343,20 @@ export class AiService {
       run: async (provider, progress) => {
         const used = skills.map(refOf);
         const steps: AgentStep[] = [];
+        let drafted = 0;
         return triageExecution(provider, await executionContext(job), {
           skills,
           teamRules: await this.teamRules(),
           tools: [...INVESTIGATION_TOOLS, skillTool(skills, (skill) => { if (!used.some((item) => item.id === skill.id)) used.push(skill); })],
+          lastPassed,
           onStep: (step) => {
             steps.push(step);
-            return progress({ steps: [...steps], skills: [...used] });
+            return progress({ steps: [...steps], skills: [...used], draft: undefined });
+          },
+          onSummary: (draft) => {
+            if (Date.now() - drafted < DRAFT_EVERY_MS) return;
+            drafted = Date.now();
+            void progress({ draft });
           },
         });
       },

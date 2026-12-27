@@ -37,6 +37,8 @@ export interface AiAnalysis<Result = unknown> {
   skills?: { id: string; title: string }[];
   /** What it looked up by itself. */
   steps?: AgentStep[];
+  /** The summary as it is written, only while it runs. */
+  draft?: string;
   /** Started by itself when the run failed. */
   automatic?: boolean;
 }

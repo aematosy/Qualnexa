@@ -40,6 +40,7 @@ export function createAiProvider(config: AiConfig): AiProvider {
     apiKey: config.apiKey,
     structured: entry.structured,
     label: entry.label,
+    reasoning: entry.reasoning,
     ...(entry.kind === "azure-openai"
       ? {
           auth: "api-key" as const,

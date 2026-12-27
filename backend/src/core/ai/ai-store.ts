@@ -40,6 +40,8 @@ export interface AiAnalysisRecord {
   skills?: SkillRef[] | undefined;
   /** What it looked up by itself. */
   steps?: AgentStep[] | undefined;
+  /** The summary as it is written, only while it runs. */
+  draft?: string | undefined;
   /** Started by itself when the run failed. */
   automatic?: boolean | undefined;
 }

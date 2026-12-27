@@ -179,3 +179,20 @@ test("GitHub Copilot: only the tools of Qualnexa, the text as it comes, and its 
   assert.match(seen.prompt, /User: First[\s\S]*You: Yes[\s\S]*Second$/);
   assert.deepEqual([pieces, completion.usage, completion.model, seen.deleted], [["Done"], { inputTokens: 5, outputTokens: 2 }, "gpt-x", ["s1"]]);
 });
+
+test("Gemini is asked to reason little, and asked again without it if the model refuses", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const provider = new OpenAiCompatibleProvider("gemini", "gemini-x", "https://example.test", {
+    apiKey: "k", reasoning: "low",
+    fetch: (async (_url: unknown, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      bodies.push(body);
+      return body.reasoning_effort ? reply(400, { error: { message: "Thinking level is not supported" } }) : reply(200, { choices: [{ message: { content: "OK" }, finish_reason: "stop" }] });
+    }) as typeof fetch,
+  });
+  const ask = () => provider.complete({ system: "s", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] });
+  await ask();
+  await ask();
+  assert.deepEqual(bodies.map((body) => body.reasoning_effort), ["low", undefined, undefined]);
+});

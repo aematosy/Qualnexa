@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 
 import { formatRoute } from "../../lib/app-route";
 import { api } from "../../lib/session";
 import type { AiAnalysis, TriageResult } from "../../types/ai";
 import { Alert } from "../ui";
 import { useAiStatus, usePolling } from "./ai-ui";
-import { DOING } from "./tool-names";
+import { Investigation } from "./Investigation";
 import { TriageResultView } from "./TriageResult";
 
 /** The analyst inside the report of a run that failed: it arrives by itself, or it is asked for. */
@@ -46,29 +46,22 @@ export function RunAnalysis({ executionId, finishedAt }: { executionId: string; 
     return (
       <section className="animate-fade-in mb-5" aria-label="Analysis of the failure">
         {error && <Alert className="mb-3">{error}</Alert>}
-        <TriageResultView analysis={analysis} now={now} />
-        {status.ready && <button type="button" onClick={() => void analyze()} className="qn-btn qn-btn-ghost qn-btn-sm mt-2"><RefreshCw size={13} />Analyze again</button>}
+        <TriageResultView analysis={analysis} now={now} actions={status.ready && <button type="button" onClick={() => void analyze()} className="qn-btn qn-btn-ghost qn-btn-sm"><RefreshCw size={13} />Analyze again</button>} />
       </section>
     );
   }
 
-  const step = analysis?.steps?.at(-1);
+  if (analysis?.status === "RUNNING") return <div className="mb-5"><Investigation analysis={analysis} /></div>;
+
   return (
     <section className="panel animate-fade-in mb-5 rounded-panel px-4 py-3.5" aria-label="Analysis of the failure" aria-live="polite">
       {(error ?? analysis?.error) && <Alert className="mb-3">{error ?? analysis?.error}</Alert>}
-      {analysis?.status === "RUNNING" ? (
-        <div>
-          <p className="flex items-center gap-2 text-[13.5px] font-medium"><Loader2 size={15} className="animate-spin text-[var(--accent-strong)]" />The analyst is investigating the failure</p>
-          <p key={analysis.steps?.length ?? 0} className="animate-fade-in mt-1 pl-[23px] text-[12.5px] text-[var(--text-tertiary)]">{step ? DOING[step.tool]?.[0] ?? step.tool : "Reading the errors, the code of the tests and their history"}</p>
-        </div>
-      ) : (
         <div className="flex flex-wrap items-center gap-3">
           <Sparkles size={17} className="shrink-0 text-[var(--accent-strong)]" />
           <p className="min-w-0 flex-1 basis-60 text-[13.5px]">{status.ready ? "The analyst can find the cause of this failure and how to fix it." : "The analyst can explain this failure when Qualnexa has an AI with its key."}</p>
           {status.ready ? <button type="button" onClick={() => void analyze()} className="qn-btn qn-btn-primary">{analysis ? "Try again" : "Find the cause"}</button>
             : <a href={formatRoute({ view: "AI" })} className="qn-btn qn-btn-secondary">Set up the AI</a>}
         </div>
-      )}
     </section>
   );
 }

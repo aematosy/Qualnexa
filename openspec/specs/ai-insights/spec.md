@@ -62,6 +62,20 @@ Al terminar una ejecución en `FAILED`, `ERROR` o `TIMEOUT`, el sistema SHALL an
 - **WHEN** falla una ejecución y el límite ya se alcanzó
 - **THEN** no se analiza sola, y se puede pedir desde su reporte
 
+### Requirement: Análisis sin esperas innecesarias
+
+El análisis SHALL recibir desde el inicio la comparación con la última ejecución buena, consultar lo que falte en dos rondas como máximo y pedir poco razonamiento a los modelos que lo admiten y razonan mucho por defecto; si el modelo no lo admite, SHALL repetir sin esa opción. Mientras trabaja, MUST mostrar lo consultado y el resumen según se escribe. La prueba de conexión MUST terminar en 40 segundos con un mensaje que diga qué hacer.
+
+#### Scenario: Modelo que tarda
+
+- **WHEN** el modelo elegido no contesta a la prueba en 40 segundos
+- **THEN** se avisa de que puede estar ocupado y de que se puede reintentar o elegir otro
+
+#### Scenario: Ver la conclusión llegar
+
+- **WHEN** el analista empieza a escribir
+- **THEN** el reporte muestra el resumen a medida que llega
+
 ### Requirement: Reglas del equipo
 
 Un `ADMIN` SHALL poder escribir reglas de su equipo (hasta 4000 caracteres), que el analista y el chat reciben junto a sus instrucciones, con los secretos ocultos.
