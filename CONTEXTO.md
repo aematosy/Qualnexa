@@ -247,6 +247,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 ### 1.27.1 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, sin publicar)
 
 - Settings → Computers: un equipo desconectado dice cómo volver a conectarlo desde el Agent. El método anterior queda plegado y con otro nombre: su botón parecía el de volver a conectar y abría el Qualnexa local.
+- Ventana del Agent rediseñada con los colores de la web, en claro y oscuro: el equipo y Qualnexa unidos por una línea animada que cuenta el estado (pedir permiso, conectado, reintentando, desconectado). Solo anima `transform` y `opacity`, y respeta `prefers-reduced-motion`.
 
 ### 1.27.0 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, publicada en Render el 2026-12-26)
 

@@ -7,16 +7,42 @@
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="main.mjs"></script>
   </head>
-  <body>
-    <h1>Qualnexa Agent</h1>
-    <!-- Before the script runs, and if it does not. -->
-    <dl id="facts"><div><dt>Engine</dt><dd>Starting…</dd></div></dl>
-    <p id="problem" role="alert" hidden></p>
-    <div class="actions">
-      <button id="connect" type="button" hidden>Connect to Qualnexa</button>
-      <button id="cancel" type="button" hidden>Cancel</button>
-      <button id="select" type="button" disabled>Select Folder</button>
-      <button id="retry" type="button" hidden>Retry</button>
-    </div>
+  <body data-cloud="starting" data-engine="starting">
+    <main>
+      <section class="hero">
+        <div class="link" aria-hidden="true">
+          <div class="node computer">
+            <svg viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="10.5" rx="1.8" /><path d="M2.5 19h19" /></svg>
+          </div>
+          <div class="wire"><i></i><i></i><i></i></div>
+          <div class="node qualnexa">
+            <svg viewBox="0 0 24 24"><path d="M5.5 9.5v5M9 7v10" opacity=".62" /><path d="m12.4 13 2.4 2.6 4.2-6.8" /></svg>
+          </div>
+        </div>
+        <!-- What is written here is seen before the script runs, and if it does not. -->
+        <div aria-live="polite">
+          <h1 id="title">Starting…</h1>
+          <p id="detail"></p>
+        </div>
+        <p id="problem" role="alert" hidden></p>
+        <div class="actions">
+          <button id="connect" class="primary" type="button" hidden>Connect to Qualnexa</button>
+          <button id="cancel" type="button" hidden>Cancel</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row">
+          <div><h2 id="computer">This computer</h2><p id="version">Test engine</p></div>
+          <span class="state"><i aria-hidden="true"></i><span id="engine">Starting…</span></span>
+          <button id="retry" type="button" hidden>Retry</button>
+        </div>
+        <div class="row">
+          <div><h2 id="project">Test project</h2><p id="folder">Its folder stays on this computer.</p></div>
+          <button id="select" type="button" disabled>Select Folder</button>
+        </div>
+        <dl id="facts"></dl>
+      </section>
+    </main>
   </body>
 </html>

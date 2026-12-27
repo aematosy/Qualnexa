@@ -3,8 +3,22 @@ import { viewOf } from "./view.mjs";
 const { core, event } = window.__TAURI__;
 const byId = (id) => document.getElementById(id);
 
-function show(state) {
-  const { facts, problem, connect, canCancel, canSelect, canRetry } = viewOf(state);
+/** Only what changed is written, so the animations of the rest go on. */
+function write(id, text) {
+  const element = byId(id);
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function arrive(element) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  element.animate([{ opacity: 0, transform: "translateY(6px)" }, {}], { duration: 320, easing: "ease-out" });
+}
+
+let shownFacts;
+function showFacts(facts) {
+  const now = JSON.stringify(facts);
+  if (now === shownFacts) return;
+  shownFacts = now;
   byId("facts").replaceChildren(...facts.map(([name, value]) => {
     const row = document.createElement("div");
     for (const [tag, text] of [["dt", name], ["dd", value]]) {
@@ -14,14 +28,29 @@ function show(state) {
     }
     return row;
   }));
-  byId("problem").textContent = problem;
-  byId("problem").hidden = !problem;
-  byId("connect").textContent = connect ?? "";
-  byId("connect").hidden = !connect;
-  byId("cancel").hidden = !canCancel;
-  byId("select").disabled = !canSelect;
-  byId("retry").hidden = !canRetry;
 }
+
+function show(state) {
+  const view = viewOf(state);
+  if (document.body.dataset.cloud !== state.cloud.status) arrive(byId("title").parentElement);
+  document.body.dataset.cloud = state.cloud.status;
+  document.body.dataset.engine = state.agent.engine.status;
+  document.body.classList.toggle("looking", view.looking);
+  for (const id of ["title", "detail", "computer", "engine", "version", "project", "folder", "problem"]) write(id, view[id]);
+  showFacts(view.facts);
+  byId("problem").hidden = !view.problem;
+  if (view.connect) write("connect", view.connect);
+  byId("connect").hidden = !view.connect;
+  byId("cancel").hidden = !view.canCancel;
+  write("select", view.selectLabel);
+  byId("select").disabled = !view.canSelect;
+  byId("retry").hidden = !view.canRetry;
+}
+
+const active = () => document.body.classList.toggle("active", document.hasFocus());
+window.addEventListener("focus", active);
+window.addEventListener("blur", active);
+active();
 
 /** The last thing heard of each part; the rest comes from the first answer. */
 const heard = {};

@@ -13,7 +13,7 @@
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost"
     },
     "windows": [
-      { "label": "main", "title": "Qualnexa Agent", "width": 560, "height": 520, "minWidth": 420, "minHeight": 420 }
+      { "label": "main", "title": "Qualnexa Agent", "width": 480, "height": 600, "minWidth": 400, "minHeight": 480 }
     ]
   },
   "bundle": {
