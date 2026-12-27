@@ -2,7 +2,6 @@ import type { AiAnalysis, BriefingResult, FlakyResult, Level, TriageResult } fro
 import type { ProjectHealth, ReportsOverview } from "../../types/analytics.ts";
 import type { ExecutionJob, ExecutionJobStatus } from "../../types/execution-job.ts";
 import { displayTestName } from "../analytics-format.ts";
-import { formatDuration } from "../execution-format.ts";
 import { fixSteps } from "../fix-steps.ts";
 import { languageOf } from "../text-language.ts";
 import { band, bar, COLOR, dayColumns, donut, dot, gauge, LEVEL, logo, strip, type Outcome, type Slice } from "./charts.ts";
@@ -13,7 +12,7 @@ import { WORDS, type Words } from "./words.ts";
 export type PdfReport =
   | { kind: "briefing"; analysis: AiAnalysis<BriefingResult>; project: ProjectHealth; days: number; period: ReportsOverview }
   | { kind: "flaky"; analysis: AiAnalysis<FlakyResult>; project: ProjectHealth; days: number; period: ReportsOverview }
-  | { kind: "triage"; analysis: AiAnalysis<TriageResult>; job: ExecutionJob; history: Outcome[]; address: string };
+  | { kind: "triage"; analysis: AiAnalysis<TriageResult>; job: ExecutionJob; history: { outcome: Outcome; at: string }[]; address: string };
 
 /** A node of pdfmake. */
 export type Node = Record<string, unknown>;
@@ -38,13 +37,29 @@ const outcome = (status: ExecutionJobStatus): Outcome => (status === "PASSED" ? 
 
 function dates(words: Words) {
   const format = (options: Intl.DateTimeFormatOptions) => (value: string) => new Intl.DateTimeFormat(words.locale, options).format(new Date(value));
+  const clock = { hour: "numeric", minute: "2-digit" } as const;
+  /** A calendar day such as 2026-12-27. */
+  const day = (value: string, options: Intl.DateTimeFormatOptions = {}) => format({ day: "numeric", month: "short", timeZone: "UTC", ...options })(`${value}T00:00:00.000Z`);
   return {
-    long: format({ day: "numeric", month: "long", year: "numeric" }),
-    moment: format({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
-    /** A calendar day such as 2026-12-27. */
-    day: (value: string) => format({ day: "numeric", month: "short", timeZone: "UTC" })(`${value}T00:00:00.000Z`),
+    day,
+    days: (from: string, to: string) => `${day(from)} – ${day(to, { year: "numeric" })}`,
+    /** With its time, so that nobody has to guess which run it is. */
+    moment: format({ day: "numeric", month: "short", year: "numeric", ...clock }),
+    exact: format({ day: "numeric", month: "short", year: "numeric", ...clock, second: "2-digit" }),
+    zone: (value: string) => new Intl.DateTimeFormat("en-US", { timeZoneName: "short" }).formatToParts(new Date(value)).find((part) => part.type === "timeZoneName")?.value ?? "",
   };
 }
+
+/** `2.5 s`, `42 s`, `1 min 18 s`: always in seconds, to compare them. */
+function lasting(ms: number, words: Words): string {
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toLocaleString(words.locale, { maximumFractionDigits: seconds < 10 ? 1 : 0 })} s`;
+  const whole = Math.round(seconds);
+  return whole % 60 === 0 ? `${whole / 60} min` : `${Math.floor(whole / 60)} min ${whole % 60} s`;
+}
+
+/** The start of the id that Qualnexa shows for a run. */
+const shortId = (id: string) => `#${id.slice(0, 8)}`;
 
 /** A title and its content. Each part stays in one page, and the title with the first one. */
 function row(label: string, content: Node | Node[], first = false): Node {
@@ -61,7 +76,7 @@ function heading(text: string, note?: string): Node {
 }
 
 /** The main numbers, all of the same size. */
-function numbers(cells: { label: string; value: string; color?: string | undefined; meter?: number | undefined }[]): Node {
+function numbers(cells: { label: string; value: string; note?: string | undefined; color?: string | undefined; meter?: number | undefined }[]): Node {
   const inside = (WIDTH - 1.5 * (cells.length - 1)) / cells.length - 22;
   return {
     unbreakable: true,
@@ -71,6 +86,7 @@ function numbers(cells: { label: string; value: string; color?: string | undefin
         stack: [
           plain(cell.label, { style: "note" }),
           { columns: [...(cell.color && cell.meter === undefined ? [{ svg: dot(cell.color), width: 7, margin: [0, 7.5, 0, 0] }] : []), plain(cell.value, { fontSize: cell.value.length > 15 ? 10.5 : 13, bold: true, color: COLOR.ink, width: "*", margin: [0, cell.value.length > 15 ? 5 : 3, 0, 0] })], columnGap: 6 },
+          ...(cell.note ? [plain(cell.note, { style: "note", margin: [0, 2, 0, 0] })] : []),
           ...(cell.meter === undefined ? [] : [{ svg: bar([{ value: cell.meter, color: cell.color ?? COLOR.brand }], 1, inside, 4), margin: [0, 4, 0, 0] }]),
         ],
       }))],
@@ -142,85 +158,154 @@ function proof(items: string[]): Node {
   };
 }
 
-/** The runs or the tests of the period, as charts. */
-function periodCharts(period: ReportsOverview, words: Words): Node[] {
-  const date = dates(words);
-  const { kpis } = period;
-  const slices = [
-    { label: words.passed, value: kpis.testsPassed, color: COLOR.passed },
-    { label: words.failed, value: kpis.testsFailed, color: COLOR.failed },
-    { label: words.skipped, value: kpis.testsSkipped, color: COLOR.other },
-  ].filter((slice) => slice.value > 0);
-  const half = (WIDTH - 32) / 2;
-  const active = period.daily.filter((day) => day.testsPassed + day.testsFailed > 0).length;
-  const recent = period.executions.slice(0, 36).map((run) => outcome(run.status)).reverse();
-  return [
-    ...(slices.length > 0 || recent.length > 0 ? [{ unbreakable: true, margin: [0, 22, 0, 0], columns: [
-      ...(slices.length > 0 ? [{ width: half, ...donutCard(words.results, slices, kpis.testPassRate === null ? "0%" : percent(kpis.testPassRate), words.passed.toLowerCase()) }] : []),
-      ...(recent.length > 0 ? [{ width: half, ...stripCard(words.history, recent, words.runMany, words.historyHint, half) }] : []),
-    ], columnGap: 32 }] : []),
-    // With one active day the ring already says it.
-    ...(active > 1 ? [{ unbreakable: true, stack: [
-      heading(words.perDay, `${date.day(period.period.from)} – ${date.day(period.period.to)}`),
-      { svg: dayColumns(period.daily.map((day) => ({ label: date.day(day.date), passed: day.testsPassed, failed: day.testsFailed })), WIDTH) },
-      { ...legend([{ label: words.passed, value: kpis.testsPassed, color: COLOR.passed }, { label: words.failed, value: kpis.testsFailed, color: COLOR.failed }]), margin: [30, 6, 0, 0] },
-    ] }] : []),
-  ];
-}
+const small = (text: string, more: Node = {}) => plain(text, { style: "note", ...more });
 
-function runsTable(period: ReportsOverview, words: Words): Node {
-  const date = dates(words);
-  const runs = period.executions.slice(0, 10);
-  const color = Object.fromEntries(OUTCOMES) as Record<Outcome, string>;
-  const head = (text: string, right = false) => plain(text, { style: "note", ...(right ? { alignment: "right" } : {}) });
+/** Rows with their titles; it goes to the next page whole. */
+function table(widths: (number | string)[], head: Node[], rows: Node[][]): Node {
   return {
     fontSize: 9,
-    table: {
-      headerRows: 1, dontBreakRows: true, widths: [92, 92, "*", 84, 58],
-      body: [
-        [head(words.date), head(words.result), head(words.environment), head(words.testsColumn, true), head(words.duration, true)],
-        ...runs.map((run) => {
-          const key = outcome(run.status);
-          return [
-            plain(date.moment(run.createdAt)),
-            { columns: [{ svg: dot(color[key]), width: 7, margin: [0, 2.6, 0, 0] }, plain(words.run[key], { color: COLOR.ink })], columnGap: 5 },
-            plain(run.environment ?? "–"),
-            { text: run.tests ? `${run.tests.passed} / ${run.tests.total}` : "–", alignment: "right" },
-            { text: run.durationMs === undefined ? "–" : formatDuration(run.durationMs), alignment: "right" },
-          ];
-        }),
-      ],
-    },
-    layout: { ...none, hLineWidth: (line: number) => (line > 0 && line <= runs.length ? 0.6 : 0), hLineColor: () => COLOR.line, paddingTop: () => 5.5, paddingBottom: () => 5.5, paddingRight: () => 8 },
+    table: { headerRows: 1, dontBreakRows: true, widths, body: [head, ...rows] },
+    layout: { ...none, hLineWidth: (line: number) => (line > 0 && line <= rows.length ? 0.6 : 0), hLineColor: () => COLOR.line, paddingTop: () => 5.5, paddingBottom: () => 5.5, paddingRight: (column: number) => (column < widths.length - 1 ? 12 : 0) },
   };
+}
+
+const section = (title: string, note: string | undefined, ...content: Node[]): Node => ({ unbreakable: true, stack: [heading(title, note), ...content] });
+const join = (...parts: (string | undefined | false)[]) => parts.filter(Boolean).join("  ·  ");
+
+const OUTCOME_COLOR = Object.fromEntries(OUTCOMES) as Record<Outcome, string>;
+const FINISHED: ExecutionJobStatus[] = ["PASSED", "FAILED", "ERROR", "TIMEOUT"];
+
+function testSlices(tests: { passed: number; failed: number; skipped: number; flaky?: number }, words: Words): Slice[] {
+  return [
+    { label: words.passed, value: tests.passed, color: COLOR.passed }, { label: words.failed, value: tests.failed, color: COLOR.failed },
+    { label: words.flakyResult, value: tests.flaky ?? 0, color: COLOR.warning }, { label: words.skipped, value: tests.skipped, color: COLOR.other },
+  ].filter((slice) => slice.value > 0);
+}
+
+function testsDonut(period: ReportsOverview, words: Words): Node | undefined {
+  const { kpis } = period;
+  const slices = testSlices({ passed: kpis.testsPassed, failed: kpis.testsFailed, skipped: kpis.testsSkipped }, words);
+  return slices.length === 0 || kpis.testPassRate === null ? undefined : donutCard(words.testsOf(kpis.runs), slices, percent(kpis.testPassRate), words.passed.toLowerCase());
+}
+
+/** With one active day the ring already says it. */
+function perDay(period: ReportsOverview, words: Words): Node[] {
+  const date = dates(words);
+  if (period.daily.filter((day) => day.testsPassed + day.testsFailed > 0).length < 2) return [];
+  return [section(words.perDay, date.days(period.period.from, period.period.to),
+    { svg: dayColumns(period.daily.map((day) => ({ label: date.day(day.date), passed: day.testsPassed, failed: day.testsFailed })), WIDTH) },
+    { ...legend([{ label: words.passed, value: period.kpis.testsPassed, color: COLOR.passed }, { label: words.failed, value: period.kpis.testsFailed, color: COLOR.failed }]), margin: [30, 6, 0, 0] },
+  )];
+}
+
+/** Which runs these numbers come from, and when each one ran. */
+function runsOf(period: ReportsOverview, words: Words): Node[] {
+  const all = period.executions;
+  const latest = all[0];
+  const oldest = all.at(-1);
+  if (!latest || !oldest) return [];
+  const date = dates(words);
+  const shown = all.slice(0, 10);
+  const environments = shown.some((run) => run.environment);
+  const recent = all.slice(0, 26).map((run) => outcome(run.status)).reverse();
+  const right = { alignment: "right" };
+  return [section(words.periodRuns, join(shown.length < period.kpis.runs && words.latestOf(shown.length, period.kpis.runs), words.localTime(date.zone(latest.createdAt))),
+    ...(all.length > shown.length ? [{ svg: strip(recent, WIDTH), margin: [0, 2, 0, 0] }, small(words.oldest(date.moment((all[recent.length - 1] ?? oldest).createdAt), date.moment(latest.createdAt)), { margin: [0, 6, 0, 8] })] : []),
+    table([58, 104, "*", ...(environments ? [70] : []), 50, 62],
+      [small(words.run1), small(words.date), small(words.result), ...(environments ? [small(words.environment)] : []), small(words.testsColumn, right), small(words.duration, right)],
+      shown.map((run) => {
+        const key = outcome(run.status);
+        return [
+          { text: mono(shortId(run.id), { fontSize: 8 }), margin: [0, 0.6, 0, 0] },
+          plain(date.moment(run.startedAt ?? run.createdAt), { color: COLOR.ink }),
+          { columns: [{ svg: dot(OUTCOME_COLOR[key]), width: 7, margin: [0, 2.6, 0, 0] }, plain(words.run[key], { color: COLOR.ink })], columnGap: 5 },
+          ...(environments ? [plain(run.environment ?? "–")] : []),
+          plain(run.tests ? words.of(run.tests.passed, run.tests.total) : "–", right),
+          plain(run.durationMs === undefined ? "–" : lasting(run.durationMs, words), right),
+        ];
+      })),
+  )];
+}
+
+function failuresOf(period: ReportsOverview, words: Words): Node[] {
+  const clusters = period.failureClusters;
+  if (clusters.length === 0) return [];
+  const date = dates(words);
+  const shown = clusters.slice(0, 5);
+  return [section(words.failures, clusters.length > shown.length ? words.topOf(shown.length, clusters.length) : undefined,
+    table([150, "*", 34, 92], [small(words.test), small(words.message), small(words.times, { alignment: "right" }), small(words.lastTime)], shown.map((cluster) => {
+      // What failed in the last one, not the pattern that groups them.
+      const message = cluster.sampleMessage.split("\n").find((line) => line.trim() !== "")?.trim() ?? cluster.signature;
+      return [
+        { stack: cluster.tests.slice(0, 2).map((test) => plain(displayTestName(test.name), { color: COLOR.ink })) },
+        { text: mono(message.length > 150 ? `${message.slice(0, 149)}…` : message, { fontSize: 8 }) },
+        plain(String(cluster.occurrences), { bold: true, color: COLOR.ink, alignment: "right" }),
+        plain(date.moment(cluster.lastSeenAt)),
+      ];
+    })),
+  )];
+}
+
+function slowestOf(period: ReportsOverview, words: Words): Node[] {
+  return period.slowestTests.length === 0 ? [] : [section(words.slowest, words.average, bars(period.slowestTests.slice(0, 5).map((test) => ({ name: fontRuns(displayTestName(test.name)), parts: [{ value: test.avgDurationMs, color: COLOR.brand }], value: lasting(test.avgDurationMs, words) }))))];
+}
+
+/** The parts of the health, as the backend weighs them. */
+function healthCard(period: ReportsOverview, passRate: number | null, words: Words): Node {
+  const finished = period.executions.filter((run) => FINISHED.includes(run.status));
+  const clean = finished.filter((run) => outcome(run.status) !== "ERROR").length;
+  const unstable = Math.min(10, period.kpis.unstableTests * 2);
+  const rows: [string, string, string][] = [
+    ...(period.kpis.testPassRate === null ? [] : [[words.testsPassedRate, percent(period.kpis.testPassRate), words.healthPart(40)] as [string, string, string]]),
+    ...(passRate === null ? [] : [[words.runsPassed, percent(passRate), words.healthPart(40)] as [string, string, string]]),
+    ...(finished.length === 0 ? [] : [[words.noErrors, percent(clean / finished.length), words.healthPart(20)] as [string, string, string]]),
+    ...(unstable === 0 ? [] : [[words.flaky, String(period.kpis.unstableTests), words.minus(unstable)] as [string, string, string]]),
+  ];
+  return { stack: [plain(words.healthWhy, { style: "label" }), { margin: [0, 8, 0, 0], ...facts(rows.map(([label, value, note]) => [small(label), plain(value, { fontSize: 9, bold: true, color: COLOR.ink, alignment: "right" }), small(note, { alignment: "right" })]), ["*", 30, 58]) }] };
+}
+
+function facts(rows: Node[][], widths: (number | string)[]): Node {
+  return { table: { widths, body: rows }, layout: { ...none, hLineWidth: (line: number) => (line > 0 && line < rows.length ? 0.5 : 0), hLineColor: () => COLOR.line, paddingTop: () => 5, paddingBottom: () => 5 } };
+}
+
+function side(left: Node | undefined, right: Node | undefined): Node[] {
+  const width = (WIDTH - 32) / 2;
+  const parts = [left, right].filter((part) => part !== undefined);
+  return parts.length === 0 ? [] : [{ unbreakable: true, margin: [0, 22, 0, 0], columns: parts.map((part) => ({ width, ...part })), columnGap: 32 }];
 }
 
 function briefing(report: Extract<PdfReport, { kind: "briefing" }>, words: Words): Node[] {
   const result = report.analysis.result as BriefingResult;
-  const { facts } = result;
   const { period } = report;
-  const change = facts.passRate === null || facts.previousPassRate === null ? null : Math.round(facts.passRate * 100) - Math.round(facts.previousPassRate * 100);
-  const later = period.executions.filter((run) => run.createdAt > report.analysis.createdAt).length;
+  const { kpis } = period;
+  const { passRate, previousPassRate } = result.facts;
+  const date = dates(words);
+  const change = passRate === null || previousPassRate === null ? null : Math.round(passRate * 100) - Math.round(previousPassRate * 100);
+  const finished = period.executions.filter((run) => FINISHED.includes(run.status));
+  const passed = finished.filter((run) => run.status === "PASSED").length;
+  const latest = period.executions[0];
+  // The days just before these, as many.
+  const before = (ago: number) => new Date(Date.parse(period.period.from) - ago * 86_400_000).toISOString().slice(0, 10);
   const point = (item: { title: string; detail: string }, width: number) => [{ text: rich(item.title), bold: true, color: COLOR.ink }, paragraph(item.detail, width, { margin: [0, 2, 0, 0] })];
   return [
     { text: rich(result.headline), style: "lead" },
     paragraph(result.summary, WIDTH, { margin: [0, 8, 0, 18] }),
     numbers([
-      { label: words.runs, value: facts.runs.toLocaleString("en-US") },
-      { label: words.runsPassed, value: facts.passRate === null ? words.noData : percent(facts.passRate), ...(facts.passRate === null ? {} : { color: rateColor(facts.passRate) }) },
-      { label: words.testsPassedRate, value: facts.testPassRate === null ? words.noData : percent(facts.testPassRate), ...(facts.testPassRate === null ? {} : { color: rateColor(facts.testPassRate) }) },
-      { label: words.against(report.days), value: change === null ? words.noRunsBefore : change === 0 ? words.same : change > 0 ? words.better(change) : words.worse(-change) },
+      ...(latest ? [{ label: words.lastRun, value: words.run[outcome(latest.status)], color: OUTCOME_COLOR[outcome(latest.status)], note: date.moment(latest.startedAt ?? latest.createdAt) }] : []),
+      // The list has the last 200: with more, only the rate is exact.
+      { label: words.runsPassed, value: passRate === null ? words.noData : period.executions.length === kpis.runs ? words.of(passed, finished.length) : percent(passRate), note: passRate === null ? undefined : period.executions.length === kpis.runs ? percent(passRate) : words.ofRuns(kpis.runs) },
+      { label: words.averageTime, value: kpis.avgDurationMs === null ? words.noData : lasting(kpis.avgDurationMs, words), note: words.perRun },
+      { label: words.against, value: change === null ? words.noRunsBefore : change === 0 ? words.same : change > 0 ? words.better(change) : words.worse(-change), note: date.days(before(report.days), before(1)) },
     ]),
-    ...periodCharts(period, words),
-    ...(later > 0 ? [plain(words.later(later), { style: "note", margin: [0, 12, 0, 0] })] : []),
+    ...side(testsDonut(period, words), result.healthScore === null ? undefined : healthCard(period, passRate, words)),
+    ...perDay(period, words),
+    ...runsOf(period, words),
+    { text: "", fontSize: 1, margin: [0, 6, 0, 0] },
     ...(result.risks.length > 0 ? [row(words.risks, list(result.risks.map((risk) => ({ mark: levelMark(risk.severity, words), content: point(risk, BODY - 58) })), 48))] : []),
     ...(result.recommendations.length > 0 ? [row(words.todo, list(result.recommendations.map((item, index) => ({ mark: step(index), content: point(item, BODY - 20) })), 10))] : []),
     ...(result.highlights.length > 0 ? [row(words.highlights, bullets(result.highlights))] : []),
-    ...(period.failureClusters.length > 0 ? [{ unbreakable: true, stack: [heading(words.commonFailures, words.times), bars(period.failureClusters.slice(0, 5).map((cluster) => ({
-      name: mono(cluster.signature.length > 130 ? `${cluster.signature.slice(0, 130)}…` : cluster.signature, { fontSize: 8 }), note: cluster.tests[0] && displayTestName(cluster.tests[0].name), parts: [{ value: cluster.occurrences, color: COLOR.failed }], value: String(cluster.occurrences),
-    })))] }] : []),
-    ...(period.slowestTests.length > 0 ? [{ unbreakable: true, stack: [heading(words.slowest, words.average), bars(period.slowestTests.slice(0, 5).map((test) => ({ name: fontRuns(displayTestName(test.name)), parts: [{ value: test.avgDurationMs, color: COLOR.brand }], value: formatDuration(test.avgDurationMs) })))] }] : []),
-    ...(period.executions.length > 0 ? [{ unbreakable: true, stack: [heading(words.recentRuns), runsTable(period, words)] }] : []),
+    ...failuresOf(period, words),
+    ...slowestOf(period, words),
   ];
 }
 
@@ -239,7 +324,8 @@ function flaky(report: Extract<PdfReport, { kind: "flaky" }>, words: Words): Nod
     paragraph(result.summary, WIDTH, { style: "lead", alignment: "left" }),
     ...(unstable.length > 0 ? [heading(words.changes, words.runs), bars(unstable.map((test) => ({ name: fontRuns(displayTestName(test.name)), note: `${words.passed}: ${test.passes}  ·  ${words.failed}: ${test.failures}`, parts: [{ value: test.passes, color: COLOR.passed }, { value: test.failures, color: COLOR.failed }], value: String(test.passes + test.failures) }))),
       { ...legend([{ label: words.passed, value: 0, color: COLOR.passed }, { label: words.failed, value: 0, color: COLOR.failed }], false), margin: [0, 8, 0, 0] }] : []),
-    ...periodCharts(report.period, words),
+    ...perDay(report.period, words),
+    ...runsOf(report.period, words),
     ...result.tests.flatMap((test, index) => [
       piece(words.unstableOne(index + 1, result.tests.length), testTitle(test.test, test.catalogTestId), numbers([
         { label: words.cause, value: words.unstable[test.likelyCause] ?? test.likelyCause }, certainty(test.confidence, words), { label: words.meanwhile, value: test.quarantine ? words.quarantine : words.keep },
@@ -255,27 +341,25 @@ function triage(report: Extract<PdfReport, { kind: "triage" }>, words: Words): N
   const { job } = report;
   const tests = job.result;
   const date = dates(words);
-  const slices = tests ? [
-    { label: words.passed, value: tests.passed, color: COLOR.passed }, { label: words.failed, value: tests.failed, color: COLOR.failed },
-    { label: words.flakyResult, value: tests.flaky, color: COLOR.warning }, { label: words.skipped, value: tests.skipped, color: COLOR.other },
-  ].filter((slice) => slice.value > 0) : [];
+  const slices = tests ? testSlices(tests, words) : [];
   const counted = tests ? tests.passed + tests.flaky + tests.failed : 0;
-  const half = (WIDTH - 32) / 2;
   const causes = new Map<string, number>();
   for (const finding of result.findings) causes.set(finding.verdict, (causes.get(finding.verdict) ?? 0) + 1);
   const about = ([
-    [words.framework, job.frameworks.join(", ")], [words.environment, job.environment], [words.date, job.startedAt ? date.moment(job.startedAt) : undefined],
-    [words.duration, job.durationMs === undefined ? undefined : formatDuration(job.durationMs)], [words.branch, job.ci?.branch], [words.commit, job.ci?.commit?.slice(0, 10)],
-  ] as [string, string | undefined][]).flatMap(([label, value]) => (value ? [[plain(label, { style: "note" }), plain(value, { fontSize: 9, color: COLOR.ink })]] : []));
+    [words.run1, shortId(job.id)], [words.executed, job.startedAt && date.exact(job.startedAt)], [words.duration, job.durationMs === undefined ? undefined : lasting(job.durationMs, words)],
+    [words.framework, job.frameworks.join(", ")], [words.environment, job.environment], [words.branch, job.ci?.branch], [words.commit, job.ci?.commit?.slice(0, 10)],
+  ] as [string, string | undefined][]).flatMap(([label, value]) => (value ? [[small(label), plain(value, { fontSize: 9, color: COLOR.ink })]] : []));
+  const oldest = report.history[0];
+  const latest = report.history.at(-1);
 
   return [
     { text: words.what, style: "eyebrow" },
-    paragraph(result.summary, WIDTH, { style: "lead", alignment: "left", margin: [0, 5, 0, 16] }),
-    { unbreakable: true, columns: [
-      ...(slices.length > 0 && counted > 0 ? [{ width: half, ...donutCard(words.results, slices, percent(((tests?.passed ?? 0) + (tests?.flaky ?? 0)) / counted), words.passed.toLowerCase()) }] : []),
-      { width: "*", stack: [plain(words.facts, { style: "label" }), { margin: [0, 8, 0, 0], table: { widths: [72, "*"], body: about.length > 0 ? about : [["", ""]] }, layout: { ...none, hLineWidth: (line: number) => (line > 0 && line < about.length ? 0.5 : 0), hLineColor: () => COLOR.line, paddingTop: () => 4, paddingBottom: () => 4 } }] },
-    ], columnGap: 32 },
-    ...(report.history.length > 1 ? [{ unbreakable: true, margin: [0, 18, 0, 0], ...stripCard(words.testHistory, report.history, { PASS: words.passed, FAIL: words.failed, ERROR: words.run.ERROR, SKIP: words.skipped }, words.historyHint, WIDTH) }] : []),
+    paragraph(result.summary, WIDTH, { style: "lead", alignment: "left", margin: [0, 5, 0, 0] }),
+    ...side(
+      slices.length > 0 && counted > 0 ? donutCard(words.testsOfRun, slices, percent(((tests?.passed ?? 0) + (tests?.flaky ?? 0)) / counted), words.passed.toLowerCase()) : undefined,
+      { stack: [plain(words.facts, { style: "label" }), { margin: [0, 8, 0, 0], ...facts(about, [72, "*"]) }] },
+    ),
+    ...(oldest && latest && report.history.length > 1 ? [{ unbreakable: true, margin: [0, 18, 0, 0], ...stripCard(words.testHistory, report.history.map((entry) => entry.outcome), { PASS: words.passed, FAIL: words.failed, ERROR: words.run.ERROR, SKIP: words.skipped }, words.oldest(date.moment(oldest.at), date.moment(latest.at)), WIDTH) }] : []),
     ...(causes.size > 1 && result.findings.length > 2 ? [{ unbreakable: true, stack: [heading(words.causes), bars([...causes].sort((left, right) => right[1] - left[1]).map(([verdict, value]) => ({ name: fontRuns(words.verdict[verdict as keyof Words["verdict"]] ?? verdict), parts: [{ value, color: COLOR.brand }], value: String(value) })))] }] : []),
     ...result.findings.flatMap((finding, index) => {
       const fix = fixSteps(finding.suggestedFix);
@@ -293,44 +377,49 @@ function triage(report: Extract<PdfReport, { kind: "triage" }>, words: Words): N
   ];
 }
 
-function cover(report: PdfReport, words: Words): { title: string; note: string; gauge?: string } {
+function cover(report: PdfReport, words: Words): { title: string; notes: string[]; gauge?: string } {
   const date = dates(words);
   if (report.kind === "triage") {
     const { job } = report;
     const risk = (report.analysis.result as TriageResult).risk;
     return {
       title: job.projectName,
-      note: [job.frameworks.join(", "), job.environment, job.startedAt && date.long(job.startedAt)].filter(Boolean).join("  ·  "),
+      notes: [join(job.frameworks.join(", "), job.environment), job.startedAt ? `${words.executed}: ${date.moment(job.startedAt)}` : ""],
       gauge: gauge({ value: { LOW: 1 / 3, MEDIUM: 2 / 3, HIGH: 1 }[risk], main: words.level[risk], note: words.releaseRisk, color: LEVEL[risk] }),
     };
   }
   const { project, days, period } = report;
-  const note = [project.frameworks.join(", "), words.lastDays(days), `${date.day(period.period.from)} – ${date.day(period.period.to)}`].filter(Boolean).join("  ·  ");
+  const latest = period.executions[0];
+  const notes = [join(project.frameworks.join(", "), words.lastDays(days), date.days(period.period.from, period.period.to)), latest ? `${words.lastRun}: ${date.moment(latest.startedAt ?? latest.createdAt)}` : ""];
   if (report.kind === "flaky") {
-    const seen = Math.max(project.catalogTests, project.unstable.total, 1);
-    return { title: project.projectName, note, gauge: gauge({ value: project.unstable.total / seen, main: String(project.unstable.total), note: words.unstableCount, color: LEVEL.MEDIUM }) };
+    const { total } = project.unstable;
+    const known = Math.max(project.catalogTests, total);
+    return { title: project.projectName, notes, gauge: gauge({ value: total / Math.max(known, 1), main: String(total), note: words.unstableCount(project.catalogTests >= total ? known : 0), color: LEVEL.MEDIUM }) };
   }
   const health = (report.analysis.result as BriefingResult).healthScore;
-  return { title: project.projectName, note, ...(health === null ? {} : { gauge: gauge({ value: health / 100, main: String(health), note: words.health, color: rateColor(health / 100) }) }) };
+  return { title: project.projectName, notes, ...(health === null ? {} : { gauge: gauge({ value: health / 100, main: String(health), note: words.health, color: rateColor(health / 100) }) }) };
 }
 
 export function wordsOf(report: PdfReport): Words {
   return WORDS[languageOf((report.analysis.result as { summary: string }).summary)];
 }
 
+/** Short: the project, what it is and its day. */
 export function fileNameOf(report: PdfReport): string {
   const project = report.kind === "triage" ? report.job.projectName : report.project.projectName;
-  const slug = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
-  return `qualnexa-${slug(project)}-${slug(wordsOf(report)[report.kind])}-${(report.analysis.finishedAt ?? report.analysis.createdAt).slice(0, 10)}.pdf`;
+  const slug = project.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 28).replace(/^-|-$/g, "") || "qualnexa";
+  // The day of the person, not the one in UTC.
+  const day = new Intl.DateTimeFormat("sv-SE").format(new Date(report.analysis.finishedAt ?? report.analysis.createdAt));
+  return `${slug}-${wordsOf(report).file[report.kind]}-${day}.pdf`;
 }
 
 /** The whole PDF, as pdfmake reads it. */
 export function reportDocument(report: PdfReport): Node {
   const words = wordsOf(report);
-  const { title: name, note, gauge: ring } = cover(report, words);
+  const { title: name, notes, gauge: ring } = cover(report, words);
   const title = name.length > 80 ? `${name.slice(0, 79)}…` : name;
   const kind = words[report.kind];
-  const written = dates(words).long(report.analysis.finishedAt ?? report.analysis.createdAt);
+  const written = dates(words).moment(report.analysis.finishedAt ?? report.analysis.createdAt);
   const body = report.kind === "briefing" ? briefing(report, words) : report.kind === "flaky" ? flaky(report, words) : triage(report, words);
   const size = title.length > 34 ? 18 : title.length > 22 ? 22 : 27;
 
@@ -350,7 +439,7 @@ export function reportDocument(report: PdfReport): Node {
       stack: [
         // Who wrote it, once, at the end.
         page === pages ? plain(words.written(report.analysis.model, written), { style: "note", alignment: "justify" }) : { text: " \n ", style: "note" },
-        { margin: [0, 9, 0, 0], columns: [plain(`Qualnexa  ·  ${written}`, { style: "note" }), plain(words.page(page, pages), { style: "note", alignment: "right" })] },
+        { margin: [0, 9, 0, 0], columns: [plain(`Qualnexa  ·  ${words.analyzed(written)}`, { style: "note" }), plain(words.page(page, pages), { style: "note", alignment: "right" })] },
       ],
     }),
     content: [
@@ -361,9 +450,9 @@ export function reportDocument(report: PdfReport): Node {
           body: [[
             { stack: [
               { columns: [{ svg: logo(18), width: 18 }, { text: "Qualnexa", color: "#ffffff", bold: true, fontSize: 11, margin: [0, 2, 0, 0] }], columnGap: 8 },
-              plain(kind, { color: "#8fb0ff", bold: true, fontSize: 10, margin: [0, title.length > 34 ? 18 : 26, 0, 0] }),
+              plain(kind, { color: "#8fb0ff", bold: true, fontSize: 10, margin: [0, title.length > 34 ? 9 : 18, 0, 0] }),
               plain(title, { color: "#ffffff", bold: true, fontSize: size, lineHeight: 1.1, margin: [0, 3, 0, 5] }),
-              plain(note, { color: "#b8c4dc", fontSize: 9.5 }),
+              ...notes.filter(Boolean).map((note, index) => plain(note, { color: index === 0 ? "#b8c4dc" : "#ffffff", fontSize: 9.5, margin: [0, index, 0, 0] })),
             ] },
             ring ? { svg: ring, margin: [0, 13, 0, 0] } : { text: "" },
           ]],

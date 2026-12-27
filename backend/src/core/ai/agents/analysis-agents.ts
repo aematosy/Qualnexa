@@ -372,6 +372,7 @@ Rules:
 - Compare with the previous period when it has data; a rate of null means "no data", not 0%.
 - It is about this project only: do not mention others, nor compare it with them.
 - The person already sees the health, the number of runs and the pass rates: do not list them again.
+- testsExecuted counts results: one test in three runs counts three. Every number or word such as "only", "always" or "never" must match the data.
 - Prioritize what a team should act on this week. Put code, files and variables between backticks.
 Answer only with the JSON object requested.`;
 

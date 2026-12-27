@@ -98,11 +98,19 @@ Al salir de AI Insights y volver, o al recargar, la pantalla SHALL abrir la mism
 
 ### Requirement: Análisis en PDF
 
-Un análisis terminado de un proyecto o de una ejecución SHALL poder descargarse en PDF, con sus textos y con gráficas hechas solo con resultados guardados. El PDF SHALL indicar el modelo y la fecha del texto, y si hay ejecuciones posteriores al resumen. Lo que no tenga datos MUST omitirse, y el PDF MUST generarse en el navegador sin pedir recursos a otros sitios.
+Un análisis terminado de un proyecto o de una ejecución SHALL poder descargarse en PDF, con sus textos y con gráficas hechas solo con resultados guardados. El PDF SHALL indicar el modelo, cuándo se analizó y la fecha y hora de cada ejecución. Lo que no tenga datos MUST omitirse, y el PDF MUST generarse en el navegador sin pedir recursos a otros sitios.
 
 #### Scenario: Descargar el resumen de un proyecto
 - **WHEN** se pulsa "Download PDF" en el resumen de `cypress-e2e`
 - **THEN** se descarga un PDF solo de `cypress-e2e`, con sus gráficas, en el idioma del análisis
+
+### Requirement: Números del PDF
+
+Los números de un resumen o de los tests inestables MUST ser los de las ejecuciones que había al analizarse, aunque después haya otras. La salud SHALL mostrar de qué partes sale. El archivo SHALL llamarse con el proyecto, el tipo y el día.
+
+#### Scenario: Ejecución posterior al análisis
+- **WHEN** se descarga un resumen y después de escribirlo hubo otra ejecución
+- **THEN** el PDF cuenta solo las ejecuciones que vio el analista
 
 ### Requirement: Reglas del equipo
 

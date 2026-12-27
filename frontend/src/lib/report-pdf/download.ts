@@ -1,5 +1,5 @@
 import type { AiAnalysis, BriefingResult, FlakyResult, TriageResult } from "../../types/ai";
-import type { ProjectHealth, ReportsOverview } from "../../types/analytics";
+import type { DashboardOverview, ProjectHealth, ReportsOverview } from "../../types/analytics";
 import type { ExecutionJob, ExecutionTestResult } from "../../types/execution-job";
 import { formatRoute } from "../app-route";
 import { api } from "../session";
@@ -22,7 +22,13 @@ const OUTCOME = { PASSED: "PASS", FLAKY: "PASS", FAILED: "FAIL", SKIPPED: "SKIP"
 async function complete(subject: PdfSubject): Promise<PdfReport> {
   if (subject.kind !== "triage") {
     const query = new URLSearchParams({ projectId: subject.project.projectId, days: String(subject.days), tzOffsetMinutes: String(new Date().getTimezoneOffset()) });
-    return { ...subject, period: await api<ReportsOverview>(`/api/analytics/reports?${query}`) };
+    // The runs that the analyst saw, so that the text and the numbers agree.
+    query.set("until", subject.analysis.createdAt);
+    const [period, overview] = await Promise.all([
+      api<ReportsOverview>(`/api/analytics/reports?${query}`),
+      subject.kind === "flaky" ? api<DashboardOverview>(`/api/analytics/dashboard?${new URLSearchParams([...query].filter(([name]) => name !== "projectId"))}`) : undefined,
+    ]);
+    return { ...subject, period, project: overview?.projects.find((project) => project.projectId === subject.project.projectId) ?? subject.project };
   }
 
   const job = await api<ExecutionJob>(`/api/executions/jobs/${encodeURIComponent(subject.analysis.subject)}`);
@@ -32,7 +38,7 @@ async function complete(subject: PdfSubject): Promise<PdfReport> {
   const history = test ? await api<{ entries: { at: string; status: ExecutionTestResult["status"] }[] }>(`/api/analytics/test-history?${new URLSearchParams({ projectId: job.projectId, testKey: testKeyOf(test) })}`).catch(() => ({ entries: [] })) : { entries: [] };
   return {
     ...subject, job,
-    history: history.entries.toSorted((left, right) => left.at.localeCompare(right.at)).slice(-26).map((entry) => OUTCOME[entry.status]),
+    history: history.entries.toSorted((left, right) => left.at.localeCompare(right.at)).slice(-26).map((entry) => ({ outcome: OUTCOME[entry.status], at: entry.at })),
     address: `${window.location.origin}/${formatRoute({ view: "RUN", executionId: job.id })}`,
   };
 }

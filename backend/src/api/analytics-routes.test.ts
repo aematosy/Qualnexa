@@ -74,3 +74,21 @@ test("comparison and test history routes", async () => {
   assert.equal((await app.inject({ method: "GET", url: "/api/analytics/test-history?projectId=web&testKey=bad" })).statusCode, 400);
   await app.close();
 });
+
+test("a saved analysis sees the period as it was when it was written", async () => {
+  current = await useTempDatabase();
+  await saveExecutionJob(job("before", "qa", "PASSED", 10));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const until = new Date().toISOString();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  await saveExecutionJob(job("after", "qa", "FAILED", 5));
+
+  const app = Fastify();
+  await analyticsRoutes(app);
+  const ids = async (query: string) => (await app.inject({ method: "GET", url: `/api/analytics/reports?days=7&projectId=web${query}` })).json().executions.map((run: { id: string }) => run.id);
+  assert.deepEqual(await ids(""), ["after", "before"]);
+  assert.deepEqual(await ids(`&until=${encodeURIComponent(until)}`), ["before"]);
+  const dashboard = await app.inject({ method: "GET", url: `/api/analytics/dashboard?days=7&until=${encodeURIComponent(until)}` });
+  assert.equal(dashboard.json().kpis.executions, 1);
+  assert.equal((await app.inject({ method: "GET", url: "/api/analytics/reports?until=yesterday" })).statusCode, 400);
+});

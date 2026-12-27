@@ -85,7 +85,17 @@ const dashboardQuerySchema =
         .min(-840)
         .max(840)
         .default(0),
+
+    // The period as it was at that moment: a saved analysis with its own numbers.
+    until:
+      z.iso.datetime()
+        .optional(),
   });
+
+/** The moment asked for, never in the future. */
+function momentOf(until: string | undefined): number {
+  return until === undefined ? Date.now() : Math.min(Date.parse(until), Date.now());
+}
 
 const reportsQuerySchema =
   dashboardQuerySchema.extend({
@@ -158,13 +168,13 @@ export async function analyticsRoutes(
       const options = {
         days: parsed.data.days as (typeof DASHBOARD_PERIODS)[number],
         tzOffsetMinutes: parsed.data.tzOffsetMinutes,
-        now: Date.now(),
+        now: momentOf(parsed.data.until),
       };
 
       const json = await sharedAnalytics(`reports ${JSON.stringify(parsed.data)}`, async () => buildReports(
-        await listExecutionsCreatedSince(
+        (await listExecutionsCreatedSince(
           new Date(periodBounds(options).start).toISOString(),
-        ),
+        )).filter((item) => Date.parse(item.createdAt) <= options.now),
         (await listProjects()).map((project) => ({ id: project.id, name: project.name })),
         { projectId: parsed.data.projectId, statuses: parsed.data.status },
         options,
@@ -192,7 +202,7 @@ export async function analyticsRoutes(
       const options = {
         days: parsed.data.days as (typeof DASHBOARD_PERIODS)[number],
         tzOffsetMinutes: parsed.data.tzOffsetMinutes,
-        now: Date.now(),
+        now: momentOf(parsed.data.until),
       };
 
       const bounds =
@@ -201,9 +211,9 @@ export async function analyticsRoutes(
       const json = await sharedAnalytics(`dashboard ${JSON.stringify(parsed.data)}`, async () => buildDashboard(
         {
           executions:
-            await listExecutionsCreatedSince(
+            (await listExecutionsCreatedSince(
               new Date(bounds.previousStart).toISOString(),
-            ),
+            )).filter((item) => Date.parse(item.createdAt) <= options.now),
           latestPerProject:
             await listLatestExecutionPerProject(),
           active:
