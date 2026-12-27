@@ -11,6 +11,7 @@ import type { DashboardOverview, ProjectHealth } from "../../types/analytics";
 import { Alert } from "../ui";
 import { postJson, usePolling } from "./ai-ui";
 import { Footer, Meter, Row, Working } from "./AnalysisParts";
+import { PdfButton } from "./PdfButton";
 import { WithCode } from "./WithCode";
 
 const PERIODS = [7, 14, 30] as const;
@@ -121,7 +122,7 @@ function ByProject({ place, days, order, note, children }: { place: string; days
   );
 }
 
-function ProjectHeader({ project, days, onDays, action, running, disabled, onStart }: { project: ProjectHealth; days: Period; onDays: (days: Period) => void; action: string; running: boolean; disabled: boolean; onStart: () => void }) {
+function ProjectHeader({ project, days, onDays, action, running, disabled, onStart, pdf }: { project: ProjectHealth; days: Period; onDays: (days: Period) => void; action: string; running: boolean; disabled: boolean; onStart: () => void; pdf?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-2.5 pb-1">
       <div className="min-w-0 flex-1 basis-52">
@@ -129,6 +130,7 @@ function ProjectHeader({ project, days, onDays, action, running, disabled, onSta
         <p className="mt-0.5 truncate text-[13px] text-[var(--text-tertiary)]">{[project.frameworks.join(", "), project.executions > 0 ? `${count(project.executions, "run")} in ${days} days` : `No runs in ${days} days`].filter(Boolean).join(" · ")}</p>
       </div>
       <PeriodPicker value={days} onChange={onDays} />
+      {pdf}
       <button type="button" disabled={disabled || running} onClick={onStart} className="qn-btn qn-btn-primary"><Sparkles size={13} />{running ? "Writing" : action}</button>
     </div>
   );
@@ -181,7 +183,8 @@ function ProjectBriefing({ project, status, days, onDays }: { project: ProjectHe
   const empty = project.executions === 0;
   return (
     <>
-      <ProjectHeader project={project} days={days} onDays={onDays} action={analysis?.result ? "Write again" : "Write the summary"} running={analysis?.status === "RUNNING"} disabled={!status.ready || empty} onStart={() => void start()} />
+      <ProjectHeader project={project} days={days} onDays={onDays} action={analysis?.result ? "Write again" : "Write the summary"} running={analysis?.status === "RUNNING"} disabled={!status.ready || empty} onStart={() => void start()}
+        pdf={analysis?.status === "COMPLETED" && analysis.result && <PdfButton subject={{ kind: "briefing", analysis, project, days }} />} />
       {error && <Alert>{error}</Alert>}
       {analysis?.status === "RUNNING" && <Working title="Writing the summary" label="Reading the runs, the failures and the previous period" since={analysis.createdAt} />}
       {analysis?.status === "COMPLETED" && analysis.result && <Briefing analysis={analysis} now={now} days={days} />}
@@ -224,7 +227,8 @@ function ProjectFlaky({ project, status, days, onDays }: { project: ProjectHealt
   const unstable = project.unstable.tests;
   return (
     <>
-      <ProjectHeader project={project} days={days} onDays={onDays} action={result ? "Analyze again" : "Find the cause"} running={analysis?.status === "RUNNING"} disabled={!status.ready || unstable.length === 0} onStart={() => void start()} />
+      <ProjectHeader project={project} days={days} onDays={onDays} action={result ? "Analyze again" : "Find the cause"} running={analysis?.status === "RUNNING"} disabled={!status.ready || unstable.length === 0} onStart={() => void start()}
+        pdf={result && analysis && <PdfButton subject={{ kind: "flaky", analysis, project, days }} />} />
       {error && <Alert>{error}</Alert>}
       {analysis?.status === "RUNNING" && <Working title="Finding why they change" label="Comparing the runs, the messages and the code of each test" since={analysis.createdAt} />}
       {result && analysis && (

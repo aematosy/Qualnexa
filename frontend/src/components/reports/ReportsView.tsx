@@ -1,53 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Download, Search } from "lucide-react";
 
-import type { ExecutionBrief } from "../../types/analytics";
-import type { ExecutionFailure, ExecutionJobStatus } from "../../types/execution-job";
+import type { ReportExecution, ReportsOverview } from "../../types/analytics";
+import type { ExecutionJobStatus } from "../../types/execution-job";
 import { compactNumber, displayTestName, formatPercent, formatRelativeTime } from "../../lib/analytics-format";
 import { describeRun, formatDuration } from "../../lib/execution-format";
 import { DailyStackedChart, RateMeter } from "../dashboard/charts";
 import { JobStatusPill, jobStatusLabel } from "../JobStatusPill";
 import { Alert, EmptyState, PageHeader, PageSkeleton, RefreshButton, Section, Segmented, StatRow } from "../ui";
 
-/** GET /api/analytics/reports */
-interface ReportExecution extends ExecutionBrief {
-  frameworks: string[];
-  artifacts: { index: number; name: string; sizeBytes: number }[];
-  testPassRate: number | null;
-}
-
-interface ReportsOverview {
-  generatedAt: string;
-  period: { days: number; from: string; to: string };
-  projects: { id: string; name: string }[];
-  kpis: {
-    runs: number;
-    failedRuns: number;
-    testsExecuted: number;
-    testsPassed: number;
-    testsFailed: number;
-    testsSkipped: number;
-    testPassRate: number | null;
-    avgDurationMs: number | null;
-    unstableTests: number;
-  };
-  daily: { date: string; runs: number; testsPassed: number; testsFailed: number; testsSkipped: number }[];
-  failureClusters: {
-    key: string;
-    signature: string;
-    sampleMessage: string;
-    category: ExecutionFailure["category"];
-    occurrences: number;
-    testCount: number;
-    tests: { name: string; projectName: string; catalogTestId?: string }[];
-    projects: string[];
-    lastSeenAt: string;
-    lastExecutionId: string;
-  }[];
-  slowestTests: { key: string; name: string; projectName: string; catalogTestId?: string; runs: number; avgDurationMs: number; maxDurationMs: number; lastExecutionId: string }[];
-  frameworks: { framework: string; runs: number; testsExecuted: number; testPassRate: number | null }[];
-  executions: ReportExecution[];
-}
 
 const PERIODS: { value: 7 | 14 | 30; label: string }[] = [{ value: 7, label: "7 days" }, { value: 14, label: "14 days" }, { value: 30, label: "30 days" }];
 const STATUS_FILTERS: ExecutionJobStatus[] = ["PASSED", "FAILED", "NO_RESULTS", "ERROR", "TIMEOUT", "CANCELLED"];

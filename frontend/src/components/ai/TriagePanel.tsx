@@ -53,6 +53,10 @@ import {
 } from "./Investigation";
 
 import {
+  PdfButton,
+} from "./PdfButton";
+
+import {
   TriageResultView,
 } from "./TriageResult";
 
@@ -163,7 +167,7 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
       <section className="min-w-0 space-y-4">
         {selected && (
           <div className="flex flex-wrap items-center gap-2.5 pb-1">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-72">
               <div className="flex items-center gap-2">
                 <span className="text-[18px] font-semibold tracking-tight">{selected.projectName}</span>
                 <JobStatusPill status={selected.status} />
@@ -173,6 +177,7 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
               </div>
               {selected.error && <div className="mt-1 truncate text-[11.5px] text-[var(--badge-red-text)]" title={selected.error}>{selected.error}</div>}
             </div>
+            {analysis?.status === "COMPLETED" && <PdfButton key={analysis.id} subject={{ kind: "triage", analysis }} />}
             <button type="button" onClick={() => onOpenReport(selected.id)} className="qn-btn qn-btn-secondary">
               Open report <ArrowUpRight size={13} />
             </button>

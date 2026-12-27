@@ -96,6 +96,14 @@ Al salir de AI Insights y volver, o al recargar, la pantalla SHALL abrir la mism
 - **WHEN** se pide el resumen de `karate-v2-demo`, se abre otra pantalla y se vuelve a AI Insights
 - **THEN** aparece `karate-v2-demo` en Quality summary con su análisis en curso o ya terminado
 
+### Requirement: Análisis en PDF
+
+Un análisis terminado de un proyecto o de una ejecución SHALL poder descargarse en PDF, con sus textos y con gráficas hechas solo con resultados guardados. El PDF SHALL indicar el modelo y la fecha del texto, y si hay ejecuciones posteriores al resumen. Lo que no tenga datos MUST omitirse, y el PDF MUST generarse en el navegador sin pedir recursos a otros sitios.
+
+#### Scenario: Descargar el resumen de un proyecto
+- **WHEN** se pulsa "Download PDF" en el resumen de `cypress-e2e`
+- **THEN** se descarga un PDF solo de `cypress-e2e`, con sus gráficas, en el idioma del análisis
+
 ### Requirement: Reglas del equipo
 
 Un `ADMIN` SHALL poder escribir reglas de su equipo (hasta 4000 caracteres), que el analista y el chat reciben junto a sus instrucciones, con los secretos ocultos.

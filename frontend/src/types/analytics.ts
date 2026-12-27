@@ -106,3 +106,43 @@ export interface DashboardOverview {
   recent: ExecutionBrief[];
   catalog: { projects: number; containers: number; tests: number; labels: number; testsExercised: number };
 }
+
+/** GET /api/analytics/reports */
+export interface ReportExecution extends ExecutionBrief {
+  frameworks: string[];
+  artifacts: { index: number; name: string; sizeBytes: number }[];
+  testPassRate: number | null;
+}
+
+export interface ReportsOverview {
+  generatedAt: string;
+  period: { days: number; from: string; to: string };
+  projects: { id: string; name: string }[];
+  kpis: {
+    runs: number;
+    failedRuns: number;
+    testsExecuted: number;
+    testsPassed: number;
+    testsFailed: number;
+    testsSkipped: number;
+    testPassRate: number | null;
+    avgDurationMs: number | null;
+    unstableTests: number;
+  };
+  daily: { date: string; runs: number; testsPassed: number; testsFailed: number; testsSkipped: number }[];
+  failureClusters: {
+    key: string;
+    signature: string;
+    sampleMessage: string;
+    category: ExecutionFailure["category"];
+    occurrences: number;
+    testCount: number;
+    tests: { name: string; projectName: string; catalogTestId?: string }[];
+    projects: string[];
+    lastSeenAt: string;
+    lastExecutionId: string;
+  }[];
+  slowestTests: { key: string; name: string; projectName: string; catalogTestId?: string; runs: number; avgDurationMs: number; maxDurationMs: number; lastExecutionId: string }[];
+  frameworks: { framework: string; runs: number; testsExecuted: number; testPassRate: number | null }[];
+  executions: ReportExecution[];
+}

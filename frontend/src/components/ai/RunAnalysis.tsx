@@ -7,6 +7,7 @@ import type { AiAnalysis, TriageResult } from "../../types/ai";
 import { Alert } from "../ui";
 import { useAiStatus, usePolling } from "./ai-ui";
 import { Investigation } from "./Investigation";
+import { PdfButton } from "./PdfButton";
 import { TriageResultView } from "./TriageResult";
 
 /** The analyst inside the report of a run that failed: it arrives by itself, or it is asked for. */
@@ -46,7 +47,7 @@ export function RunAnalysis({ executionId, finishedAt }: { executionId: string; 
     return (
       <section className="animate-fade-in mb-5" aria-label="Analysis of the failure">
         {error && <Alert className="mb-3">{error}</Alert>}
-        <TriageResultView analysis={analysis} now={now} actions={status.ready && <button type="button" onClick={() => void analyze()} className="qn-btn qn-btn-ghost qn-btn-sm"><RefreshCw size={13} />Analyze again</button>} />
+        <TriageResultView analysis={analysis} now={now} actions={<span className="flex flex-wrap justify-end gap-1"><PdfButton key={analysis.id} quiet subject={{ kind: "triage", analysis }} />{status.ready && <button type="button" onClick={() => void analyze()} className="qn-btn qn-btn-ghost qn-btn-sm"><RefreshCw size={13} />Analyze again</button>}</span>} />
       </section>
     );
   }
