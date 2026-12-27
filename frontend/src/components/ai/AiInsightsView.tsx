@@ -49,7 +49,7 @@ export function AiInsightsView({ executionId, tab: asked, canManage, onOpenRepor
 
   function change(next: AiTab) {
     // The address keeps saying what is on screen.
-    if (asked || executionId) window.history.replaceState(null, "", formatRoute(next === "APPS" ? { view: "AI", tab: "APPS" } : { view: "AI" }));
+    window.history.replaceState(null, "", formatRoute(next === "APPS" ? { view: "AI", tab: "APPS" } : { view: "AI" }));
     setShown({ address, tab: next });
   }
 

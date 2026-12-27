@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Loader2, Plug, ShieldCheck } from "lucide-react";
+import { Check, ExternalLink, Loader2, Plug, ShieldCheck } from "lucide-react";
 
+import { connectionsOf, type AppId } from "../../lib/ai-apps";
 import { formatRelativeTime } from "../../lib/analytics-format";
 import { api } from "../../lib/session";
 import { CopyField } from "../settings/settings-ui";
@@ -9,15 +10,15 @@ import "./ai-chat.css";
 
 interface Connection { id: string; name: string; createdAt: string; lastUsedAt?: string }
 interface Connections { url: string; connections: Connection[] }
-type AppId = "CLAUDE" | "CODEX" | "COPILOT" | "ANTIGRAVITY";
 
-const REFRESH_MS = 6_000;
+const REFRESH_MS = 4_000;
+const APP_NAME: Record<AppId, string> = { CLAUDE: "Claude", CODEX: "Codex", COPILOT: "Copilot", ANTIGRAVITY: "Antigravity" };
 
 function guide(app: AppId, url: string): { steps: React.ReactNode[]; command?: { label: string; value: string }; open?: { label: string; href: string } } {
   switch (app) {
     case "CLAUDE": return {
-      open: { label: "Open the connectors of Claude", href: "https://claude.ai/customize/connectors" },
-      steps: [<>In <strong>Connectors</strong>, press <strong>Add</strong> and then <strong>Add custom connector</strong></>, "Paste the address and continue", <>Press <strong>Connect</strong>: Qualnexa opens and you press <strong>Allow</strong></>],
+      open: { label: "Open the plugins of Claude", href: "https://claude.ai/customize/connectors" },
+      steps: [<>In <strong>Plugins</strong>, press <strong>Add</strong> and choose the custom connector</>, <>Paste the address, continue and press <strong>Add</strong>. Leave the rest as it comes</>, <>Press <strong>Connect</strong>: Qualnexa opens and you press <strong>Allow</strong></>],
       command: { label: "Or in Claude Code", value: `claude mcp add --transport http qualnexa ${url}` },
     };
     case "CODEX": return {
@@ -42,6 +43,7 @@ export function AppsPanel() {
   const [now, setNow] = useState(() => Date.now());
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [again, setAgain] = useState<AppId | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -56,7 +58,15 @@ export function AppsPanel() {
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => { if (!document.hidden) void load(); }, REFRESH_MS);
-    return () => window.clearInterval(timer);
+    // Coming back from the AI app shows the new connection at once.
+    const back = () => { if (!document.hidden) void load(); };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [load]);
 
   async function disconnect(id: string) {
@@ -74,6 +84,7 @@ export function AppsPanel() {
 
   if (!data) return error ? <Alert onRetry={() => void load()}>{error}</Alert> : <div className="panel rounded-panel p-4"><RowsSkeleton rows={4} /></div>;
   const { steps, command, open } = guide(app, data.url);
+  const connected = connectionsOf(app, data.connections).length > 0;
   const local = /^http:\/\/(127\.0\.0\.1|localhost)/.test(data.url);
 
   return (
@@ -81,7 +92,15 @@ export function AppsPanel() {
       {error && <Alert className="xl:col-span-2">{error}</Alert>}
       <Section title="Ask Qualnexa from your AI app" description="With the plan you already have, without a key">
         <Segmented<AppId> label="Your app" value={app} onChange={setApp} options={[{ value: "CLAUDE", label: "Claude" }, { value: "CODEX", label: "Codex" }, { value: "COPILOT", label: "Copilot" }, { value: "ANTIGRAVITY", label: "Antigravity" }]} />
-        <div key={app} className="qc-step mt-5">
+        {connected && again !== app ? (
+          <div key={`${app}-connected`} className="qc-step py-8 text-center" role="status">
+            <span className="qc-done"><Check size={26} /></span>
+            <p className="mt-4 text-[15px] font-semibold">{APP_NAME[app]} is connected</p>
+            <p className="mx-auto mt-1 max-w-sm text-[13px] text-[var(--text-tertiary)]">Open a new chat there and ask, for example:</p>
+            <div className="mx-auto mt-4 max-w-md text-left"><CopyField label="Question" value="Use Qualnexa and tell me what failed in my last run" /></div>
+            <button type="button" onClick={() => setAgain(app)} className="qn-btn qn-btn-ghost qn-btn-sm mt-4">See the steps again</button>
+          </div>
+        ) : <div key={app} className="qc-step mt-5">
           {app !== "CODEX" && <CopyField label="Address of Qualnexa" value={data.url} />}
           <ol className="qc-list my-5">
             {steps.map((step, index) => <li key={index}><span>{index + 1}</span><p>{step}</p></li>)}
@@ -89,7 +108,7 @@ export function AppsPanel() {
           {open && <a href={open.href} {...(open.href.startsWith("https:") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="qn-btn qn-btn-primary mb-5">{open.label}<ExternalLink size={13} /></a>}
           {command && <CopyField label={command.label} value={command.value} />}
           {app === "CLAUDE" && local && <p className="mt-3 text-[12.5px] text-[var(--text-tertiary)]">This Qualnexa is only on this computer: Claude Code reaches it, the Claude app needs the published one.</p>}
-        </div>
+        </div>}
       </Section>
 
       <Section title="Connected apps" description="Only yours" flush={data.connections.length > 0}>
