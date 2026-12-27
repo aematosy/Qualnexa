@@ -36,7 +36,8 @@ impl Device {
         };
         Ok(Self {
             device_id,
-            name: name(&whoami::devicename().unwrap_or_default()),
+            // Only to show it. Many Linux have no name for people.
+            name: name(&[whoami::devicename(), whoami::hostname()].into_iter().flatten().find(|name| !name.trim().is_empty()).unwrap_or_default()),
             // As the engine and the server call them.
             platform: match std::env::consts::OS { "macos" => "darwin", "windows" => "win32", other => other }.into(),
             arch: match std::env::consts::ARCH { "aarch64" => "arm64", "x86_64" => "x64", other => other }.into(),

@@ -3,7 +3,7 @@
  * Qualnexa: Connect, Allow, an engine that dies, Retry, close, open, Disconnect.
  * Only Linux: WebDriver cannot use the window of an app on macOS.
  *
- *   dbus-run-session, with gnome-keyring, xvfb, webkit2gtk-driver and tauri-driver
+ *   dbus-run-session, with gnome-keyring, xvfb, openbox, wmctrl, webkit2gtk-driver and tauri-driver
  *   node e2e/agent_window_e2e.mjs <program>
  */
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ async function drive(method, path, body) {
   return value;
 }
 
-let published, driver, session;
+let published, driver, windows, session;
 const openApp = async () => { session = (await drive("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application } } } })).sessionId; };
 const text = () => drive("POST", `/session/${session}/execute/sync`, { script: "return document.body.innerText", args: [] });
 const shows = (what, seconds) => { let last = ""; return until(() => `the window to show ${what}: ${last}`, async () => { last = await text(); return what.test(last); }, seconds); };
@@ -41,8 +41,14 @@ async function press(id) {
   const element = await drive("POST", `/session/${session}/element`, { using: "css selector", value: `#${id}` });
   await drive("POST", `/session/${session}/element/${element[ELEMENT]}/click`, {});
 }
-/** Its close button: it ends by itself. */
-const closeApp = async () => { await drive("DELETE", `/session/${session}/window`); await drive("DELETE", `/session/${session}`).catch(() => undefined); session = undefined; };
+const app = () => { try { return execFileSync("pgrep", ["-f", `^${application}`], { encoding: "utf8" }).trim(); } catch { return ""; } };
+/** Its close button: it has to end by itself, before the driver ends it. */
+const closeApp = async () => {
+  execFileSync("wmctrl", ["-c", "Qualnexa Agent"]);
+  await until("the app to end", () => !app(), 10);
+  await drive("DELETE", `/session/${session}`).catch(() => undefined);
+  session = undefined;
+};
 const engine = () => { try { return Number(execFileSync("pgrep", ["-f", "engine\\.mjs ipc"], { encoding: "utf8" }).trim().split("\n")[0]); } catch { return 0; } };
 
 try {
@@ -55,6 +61,7 @@ try {
   driver = spawn("tauri-driver", [], { stdio: "inherit", env: { ...process.env, PATH: `${join(base, "bin")}:${process.env.PATH}`, QUALNEXA_URL: published.url, XDG_CONFIG_HOME: join(base, "config"), XDG_DATA_HOME: join(base, "share") } });
   await until("tauri-driver", () => fetch(`${DRIVER}/status`).then(() => true, () => false));
 
+  windows = spawn("openbox", [], { stdio: "ignore" });
   await openApp();
   await shows(/Not connected[\s\S]*Ready/);
   await press("connect");
@@ -99,8 +106,9 @@ try {
   console.error(published?.log.slice(-3000));
   throw error;
 } finally {
-  if (session) await closeApp().catch(() => undefined);
+  if (session) await drive("DELETE", `/session/${session}`).catch(() => undefined);
   await stop(driver);
+  await stop(windows);
   await published?.end();
   rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }

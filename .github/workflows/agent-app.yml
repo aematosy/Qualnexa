@@ -40,7 +40,7 @@ jobs:
         with:
           node-version: 26 # only to build and to test
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb webkit2gtk-driver gnome-keyring dbus-x11
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb webkit2gtk-driver openbox wmctrl gnome-keyring dbus-x11
       - uses: actions/cache@v4
         with:
           path: |

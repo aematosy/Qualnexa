@@ -244,6 +244,15 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.27.0 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, sin publicar)
+
+- El Agent se conecta con Allow, sin copiar nada: abre el navegador, un administrador lo permite y queda enlazado. Contrato en `agent/CLOUD.md`.
+- El equipo del Agent es una fila de `runners`, con `device_id` propio. La credencial la crea el Agent; la nube solo guarda su hash y el equipo la guarda en el llavero del sistema.
+- Presencia por heartbeat (20 s, límite 60 s), en memoria para no despertar la base. El estado del motor va aparte.
+- Settings → Computers pasa a tabla. Los equipos revocados con Agent siguen visibles.
+- Corregido: un token que se buscaba justo mientras se desconectaba su equipo podía seguir valiendo hasta reiniciar.
+- Pendiente: probarlo contra Render, que exige publicar el servidor. El Agent todavía no ejecuta desde la nube.
+
 ### 1.26.0 — 2026-12-26 (rama `feat/qualnexa-agent-tauri`, sin publicar)
 - **Primera vertical de Qualnexa Agent** (`agent/app/`, Tauri 2): abre, lanza el motor, comprueba la versión del protocolo, deja elegir una carpeta con la ventana del sistema y muestra framework, runtime, build tool y tests encontrados. Tauri no descubre ni ejecuta nada. Change archivado `2026-12-26-agent-window`.
 - **Motor 0.2.0:** modo `ipc`, JSON por líneas en stdin/stdout con `protocolVersion` 1 (`agent/IPC.md`, `runner/ipc.ts`). El log va por stderr. Sin puertos.
