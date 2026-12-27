@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.32.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; solo cambia la web)
+### 1.32.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Análisis más rápido:** a Gemini se le pide `reasoning_effort: low` (`reasoning` en el catálogo); los modelos Gemini 4 razonan al máximo por defecto y no se puede apagar. Si el modelo lo rechaza, se repite sin él. La comparación con la última ejecución buena va en el contexto inicial, con dos rondas de consultas como máximo (antes cinco), y se piden respuestas más cortas.
 - **El resumen se ve mientras se escribe** (`draft` en el análisis), con los pasos del analista (`Investigation.tsx`).
