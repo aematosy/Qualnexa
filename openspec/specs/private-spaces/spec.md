@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 2026-12-27-add-private-spaces. Update Purpose after archive.
+Que cada cuenta tenga su propio espacio, con sus proyectos, ejecuciones, análisis y ajustes, y que nadie vea ni cambie lo de otro espacio, tampoco el dueño de la instalación.
 
 ## Requirements
 
