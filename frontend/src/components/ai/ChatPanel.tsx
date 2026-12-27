@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, FileChartColumn, History, Loader2, MessageSquarePlus, Plus, Search, Square, Trash2, TriangleAlert, X } from "lucide-react";
 
 import { formatRoute } from "../../lib/app-route";
+import { recall, remember, useRemembered } from "../../lib/remembered";
 import { api } from "../../lib/session";
 import type { AgentStep, AiConversation, AiConversationSummary, AiTurn } from "../../types/ai";
 import type { ExecutionJob } from "../../types/execution-job";
@@ -103,8 +104,10 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
   const [conversations, setConversations] = useState<AiConversationSummary[]>([]);
   const [conversation, setConversation] = useState<AiConversation | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [about, setAbout] = useState<About | null>(null);
+  const [draft, setDraft] = useRemembered("ai.chat.draft", "");
+  // The conversation that was open, until it loads.
+  const [restoring, setRestoring] = useState(() => (executionId ? null : recall<string | null>("ai.chat.conversation", null)));
+  const [about, setAbout] = useRemembered<About | null>("ai.chat.about", null);
   const [chosen, setChosen] = useState(() => localStorage.getItem(LAST_CHOICE) ?? "");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,18 +125,29 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
   }, []);
   useEffect(() => { if (!running) void loadList(); }, [running, loadList]);
 
+  useEffect(() => { if (!restoring) remember("ai.chat.conversation", id); }, [id, restoring]);
+  useEffect(() => {
+    if (!restoring) return;
+    let stopped = false;
+    // Deleted meanwhile: a new chat.
+    api<AiConversation>(`/api/ai/conversations/${encodeURIComponent(restoring)}`).then((next) => { if (!stopped) setConversation(next); }).catch(() => undefined)
+      .finally(() => { if (!stopped) setRestoring(null); });
+    return () => { stopped = true; };
+  }, [restoring]);
+
   // The run that the question is about.
   useEffect(() => {
     if (!executionId) return;
     let stopped = false;
     api<ExecutionJob>(`/api/executions/jobs/${encodeURIComponent(executionId)}`).then((job) => {
       if (stopped) return;
+      setRestoring(null);
       setConversation(null);
       setAbout({ executionId, label: job.projectName, failed: !["PASSED", "RUNNING", "QUEUED"].includes(job.status) });
       input.current?.focus();
     }).catch((cause: unknown) => { if (!stopped) setError(cause instanceof Error ? cause.message : "The run could not be loaded."); });
     return () => { stopped = true; };
-  }, [executionId]);
+  }, [executionId, setAbout]);
 
   // The answer as it is written.
   useEffect(() => {
@@ -172,6 +186,7 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
   }
 
   function restart() {
+    setRestoring(null);
     setConversation(null);
     setAbout(null);
     setError(null);
@@ -180,6 +195,7 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
   }
 
   async function open(next: string) {
+    setRestoring(null);
     setHistoryOpen(false);
     setError(null);
     setAbout(null);
@@ -203,7 +219,7 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
 
   async function send(text: string, retryOf?: AiTurn) {
     const message = text.trim();
-    if (!message || running || sending || !choice) return;
+    if (!message || running || sending || restoring || !choice) return;
     setSending(true);
     setError(null);
     following.current = true;
@@ -254,7 +270,7 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
         }}>
           {conversation ? (
             <div className="qc-column">{conversation.turns.map((turn, index) => <Turn key={turn.id} turn={turn} onRetry={index === conversation.turns.length - 1 && choice ? () => void send(turn.question, turn) : undefined} />)}</div>
-          ) : choices.length === 0 ? <ChatStart about={about} canManage={canManage} onConnect={onConnect} /> : (
+          ) : restoring ? <div className="qc-column"><div className="qn-skeleton h-24 rounded-panel" /></div> : choices.length === 0 ? <ChatStart about={about} canManage={canManage} onConnect={onConnect} /> : (
             <div className="qc-welcome">
               <Logo size={46} />
               <h2>{about ? `Ask about this run of ${about.label}` : "What do you want to know?"}</h2>

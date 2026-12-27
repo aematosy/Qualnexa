@@ -24,6 +24,10 @@ import {
   Logo,
 } from "../shell/Logo";
 
+import {
+  forgetAll,
+} from "../../lib/remembered";
+
 const DevMailbox = lazy(async () => ({ default: (await import("./DevMailbox")).DevMailbox }));
 const AuthScreen = lazy(async () => ({ default: (await import("./AuthScreen")).AuthScreen }));
 const LandingPage = lazy(async () => ({ default: (await import("../landing/LandingPage")).LandingPage }));
@@ -117,6 +121,7 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
 
   useEffect(() => {
     if (user !== null) return;
+    forgetAll();
     if (isAppLink(hash)) sessionStorage.setItem(RETURN_TO, hash);
     // Back on the public page without signing in: the link is no longer wanted.
     else if (resolvePublicView(hash, false, false).view === "landing") sessionStorage.removeItem(RETURN_TO);

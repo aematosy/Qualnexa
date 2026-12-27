@@ -3,6 +3,7 @@ import { Sparkles } from "lucide-react";
 
 import { LEVEL_COLOR, LEVEL_LABEL, rateColor, vars } from "../../lib/analysis-style";
 import { displayTestName } from "../../lib/analytics-format";
+import { useRemembered } from "../../lib/remembered";
 import { api } from "../../lib/session";
 import { languageOf } from "../../lib/text-language";
 import type { AiAnalysis, AiStatus, BriefingResult, FlakyResult, Level } from "../../types/ai";
@@ -81,16 +82,19 @@ function PeriodPicker({ value, onChange }: { value: Period; onChange: (period: P
 }
 
 /** The projects on the left and the chosen one on the right, like the failure analysis. */
-function ByProject({ days, order, note, children }: { days: Period; order: (project: ProjectHealth) => number; note: (project: ProjectHealth) => { text: string; color?: string }; children: (project: ProjectHealth) => React.ReactNode }) {
+function ByProject({ place, days, order, note, children }: { place: string; days: Period; order: (project: ProjectHealth) => number; note: (project: ProjectHealth) => { text: string; color?: string }; children: (project: ProjectHealth) => React.ReactNode }) {
   const period = usePeriod(days);
-  const [chosen, setChosen] = useState<string | null>(null);
-  if (period.error) return <Alert>{period.error}</Alert>;
+  const [chosen, setChosen] = useRemembered<string | null>(`${place}.project`, null);
   const { overview } = period;
-  if (!overview) return <div className="qn-skeleton h-40 rounded-panel" />;
-
   // The one that needs attention goes first; without runs, last.
-  const projects = [...overview.projects].sort((left, right) => order(left) - order(right) || right.executions - left.executions || left.projectName.localeCompare(right.projectName));
+  const projects = [...(overview?.projects ?? [])].sort((left, right) => order(left) - order(right) || right.executions - left.executions || left.projectName.localeCompare(right.projectName));
   const selected = projects.find((project) => project.projectId === chosen) ?? projects[0];
+  // Another run or period changes the order, not the project on screen.
+  const shown = selected?.projectId;
+  useEffect(() => { if (shown && shown !== chosen) setChosen(shown); }, [shown, chosen, setChosen]);
+
+  if (period.error) return <Alert>{period.error}</Alert>;
+  if (!overview) return <div className="qn-skeleton h-40 rounded-panel" />;
   if (!selected) return <p className="qa-card qa-pad qa-text">Add a project and run it to see its quality here.</p>;
 
   return (
@@ -187,9 +191,9 @@ function ProjectBriefing({ project, status, days, onDays }: { project: ProjectHe
 }
 
 export function BriefingPanel({ status }: { status: AiStatus }) {
-  const [days, setDays] = useState<Period>(7);
+  const [days, setDays] = useRemembered<Period>("ai.briefing.days", 7);
   return (
-    <ByProject days={days} order={(project) => project.passRate ?? 2} note={(project) => (project.passRate === null ? { text: project.executions > 0 ? "No finished runs" : "No runs" } : { text: `${percentOf(project.passRate)}% of ${count(project.executions, "run")} passed`, color: rateColor(project.passRate) })}>
+    <ByProject place="ai.briefing" days={days} order={(project) => project.passRate ?? 2} note={(project) => (project.passRate === null ? { text: project.executions > 0 ? "No finished runs" : "No runs" } : { text: `${percentOf(project.passRate)}% of ${count(project.executions, "run")} passed`, color: rateColor(project.passRate) })}>
       {(project) => <ProjectBriefing project={project} status={status} days={days} onDays={setDays} />}
     </ByProject>
   );
@@ -237,9 +241,9 @@ function ProjectFlaky({ project, status, days, onDays }: { project: ProjectHealt
 }
 
 export function FlakyPanel({ status }: { status: AiStatus }) {
-  const [days, setDays] = useState<Period>(14);
+  const [days, setDays] = useRemembered<Period>("ai.flaky.days", 14);
   return (
-    <ByProject days={days} order={(project) => -project.unstable.total}
+    <ByProject place="ai.flaky" days={days} order={(project) => -project.unstable.total}
       note={(project) => (project.unstable.total > 0 ? { text: count(project.unstable.total, "unstable test"), color: LEVEL_COLOR.MEDIUM } : { text: project.executions > 0 ? "No unstable tests" : "No runs" })}>
       {(project) => <ProjectFlaky project={project} status={status} days={days} onDays={setDays} />}
     </ByProject>

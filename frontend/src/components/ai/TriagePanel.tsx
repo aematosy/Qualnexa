@@ -38,6 +38,11 @@ import {
 } from "../../lib/analytics-format";
 
 import {
+  recall,
+  remember,
+} from "../../lib/remembered";
+
+import {
   postJson,
   usePolling,
   VERDICTS,
@@ -51,10 +56,10 @@ import {
   TriageResultView,
 } from "./TriageResult";
 
-export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status: AiStatus; focusExecutionId?: string | null; onOpenReport: (executionId: string) => void }) {
-  const [executions, setExecutions] = useState<ExecutionSummary[]>([]);
+export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status: AiStatus; focusExecutionId?: string | undefined; onOpenReport: (executionId: string) => void }) {
+  const [executions, setExecutions] = useState<ExecutionSummary[] | null>(null);
   const [analyses, setAnalyses] = useState<Record<string, AiAnalysis<TriageResult>>>({});
-  const [selectedId, setSelectedId] = useState<string | null>(focusExecutionId ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => focusExecutionId ?? recall<string | null>("ai.triage.run", null));
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -72,9 +77,14 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
     if (!response.ok) return;
     const page = (await response.json()) as ExecutionListPage;
     setExecutions(page.items);
-    setSelectedId((current) => current ?? page.items[0]?.id ?? null);
+    // The remembered run may no longer be in the list.
+    setSelectedId((current) => (current && (current === focusExecutionId || page.items.some((item) => item.id === current)) ? current : page.items[0]?.id ?? null));
     await loadAnalyses(page.items.map((item) => item.id));
-  }, [loadAnalyses]);
+  }, [loadAnalyses, focusExecutionId]);
+
+  useEffect(() => {
+    if (selectedId) remember("ai.triage.run", selectedId);
+  }, [selectedId]);
 
   useEffect(() => {
     void loadExecutions();
@@ -88,7 +98,7 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
   const pollRunning = useCallback(() => void loadAnalyses(runningIds), [loadAnalyses, runningIds]);
   usePolling(pollRunning, runningIds.length > 0);
 
-  const selected = executions.find((execution) => execution.id === selectedId);
+  const selected = executions?.find((execution) => execution.id === selectedId);
   const analysis = selectedId ? analyses[selectedId] : undefined;
 
   async function analyze(executionId: string) {
@@ -100,6 +110,8 @@ export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status
       setError(cause instanceof Error ? cause.message : "Unable to start the analysis.");
     }
   }
+
+  if (!executions) return <div className="qn-skeleton h-40 rounded-panel" />;
 
   if (executions.length === 0) {
     return (

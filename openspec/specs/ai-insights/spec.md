@@ -88,6 +88,14 @@ El resumen de calidad y el análisis de tests inestables SHALL ser de un solo pr
 - **WHEN** el proyecto elegido no tiene ejecuciones en el periodo
 - **THEN** no se puede pedir el resumen y se explica el motivo
 
+### Requirement: Volver a donde se estaba
+
+Al salir de AI Insights y volver, o al recargar, la pantalla SHALL abrir la misma pestaña, proyecto, periodo, ejecución y conversación, con el análisis en curso y su tiempo real. Un enlace a una ejecución concreta SHALL tener prioridad. Lo recordado SHALL ser solo de esa pestaña del navegador y MUST borrarse al cerrar la sesión.
+
+#### Scenario: Volver durante un análisis
+- **WHEN** se pide el resumen de `karate-v2-demo`, se abre otra pantalla y se vuelve a AI Insights
+- **THEN** aparece `karate-v2-demo` en Quality summary con su análisis en curso o ya terminado
+
 ### Requirement: Reglas del equipo
 
 Un `ADMIN` SHALL poder escribir reglas de su equipo (hasta 4000 caracteres), que el analista y el chat reciben junto a sus instrucciones, con los secretos ocultos.

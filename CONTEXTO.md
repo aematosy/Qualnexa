@@ -244,6 +244,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.32.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; solo cambia la web)
+
+- **AI Insights vuelve a donde se estaba** (`lib/remembered.ts`): pestaña, proyecto, periodo, ejecución fallida, conversación y pregunta a medio escribir. Se guarda en `sessionStorage` (solo esa pestaña del navegador) y se borra al cerrar sesión. Un enlace a una ejecución manda hasta que se cambia de pestaña.
+- Cambiar el periodo ya no salta a otro proyecto, y el análisis de fallos ya no muestra "No failed" mientras carga.
+
 ### 1.32.3 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Resumen de calidad y tests inestables por proyecto**: antes mezclaban todos los proyectos y una salud general de 93 escondía uno al 0 %. `POST /api/ai/analyses` pide `projectId`; el sujeto guardado es `project:<id>:days:<n>`, así que los resúmenes generales anteriores ya no se muestran.

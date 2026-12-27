@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FileText, Loader2, MessagesSquare, Plug, Shuffle, Stethoscope } from "lucide-react";
 
 import { formatRoute } from "../../lib/app-route";
+import { recall, remember } from "../../lib/remembered";
 import { api } from "../../lib/session";
 import { Alert, PageHeader } from "../ui";
 import { ProviderBadge, ProviderSetup, useAiStatus } from "./ai-ui";
@@ -29,11 +30,16 @@ export function AiInsightsView({ executionId, tab: asked, canManage, onOpenRepor
   const [choices, setChoices] = useState<AiChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
-  const wanted: AiTab = asked ?? (executionId ? "TRIAGE" : "ASK");
-  const address = `${wanted}:${executionId ?? ""}`;
-  const [shown, setShown] = useState<{ address: string; tab: AiTab }>({ address, tab: wanted });
+  // Without a link to something, it opens where the person was.
+  const wanted: AiTab = asked ?? (executionId ? "TRIAGE" : recall<AiTab>("ai.tab", "ASK"));
+  const address = `${asked ?? ""}:${executionId ?? ""}`;
+  const [shown, setShown] = useState<{ address: string; tab: AiTab } | null>(null);
   // A link to another part of this page changes the tab.
-  const tab: AiTab = shown.address === address ? shown.tab : wanted;
+  const moved = shown?.address === address;
+  const tab: AiTab = moved ? shown.tab : wanted;
+  // The run of the link counts until the person changes the tab; from then on, what they chose.
+  const linked = moved ? undefined : executionId;
+  useEffect(() => remember("ai.tab", tab), [tab]);
 
   const loadChoices = useCallback(async () => {
     try {
@@ -72,12 +78,12 @@ export function AiInsightsView({ executionId, tab: asked, canManage, onOpenRepor
       <div key={tab} className="animate-fade-in">
         {tab === "APPS" ? <AppsPanel /> : tab === "ASK" ? (
           error ? <Alert onRetry={() => void loadChoices()}>{error}</Alert>
-            : choices ? <ChatPanel choices={choices} canManage={canManage} executionId={asked === "ASK" ? executionId : undefined} onConnect={() => setConnecting(true)} />
+            : choices ? <ChatPanel choices={choices} canManage={canManage} executionId={asked === "ASK" ? linked : undefined} onConnect={() => setConnecting(true)} />
               : <Loader2 size={18} className="qn-late mx-auto mt-16 animate-spin text-[var(--text-quaternary)]" />
         ) : status && (
           <>
             {!status.ready && <ProviderSetup canManage={canManage} onConnect={() => setConnecting(true)} />}
-            {tab === "TRIAGE" && <TriagePanel status={status} focusExecutionId={executionId} onOpenReport={onOpenReport} />}
+            {tab === "TRIAGE" && <TriagePanel status={status} focusExecutionId={linked} onOpenReport={onOpenReport} />}
             {tab === "FLAKY" && <FlakyPanel status={status} />}
             {tab === "BRIEFING" && <BriefingPanel status={status} />}
           </>
