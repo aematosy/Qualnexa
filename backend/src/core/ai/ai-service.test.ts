@@ -1,4 +1,12 @@
 import {
+  saveProject,
+} from "../project/project-store.js";
+
+import type {
+  ProjectManifest,
+} from "../project/model.js";
+
+import {
   providerEntry,
   type ProviderEntry,
 } from "./provider-catalog.js";
@@ -139,8 +147,7 @@ test("execution triage runs in the background, with redacted context, and is sto
 test("requests that cannot be analyzed fail fast and nothing is stored", async () => {
   current = await useTempDatabase();
   const service = new AiService(() => readyConfig, () => fakeProvider([]));
-  await assert.rejects(() => service.startFlakyAnalysis(7, 0), /No unstable tests/);
-  await assert.rejects(() => service.startBriefing(7, 0), /No executions/);
+  await assert.rejects(() => service.startBriefing("nope", 7, 0), /Project not found/);
 
   await saveExecutionJob({ ...failedJob(), id: "ok", status: "PASSED" });
   await assert.rejects(() => service.startExecutionTriage("ok"), AiRequestError);
@@ -150,6 +157,30 @@ test("requests that cannot be analyzed fail fast and nothing is stored", async (
   await saveExecutionJob(failedJob());
   await assert.rejects(() => notConfigured.startExecutionTriage("exec-1"), AiNotConfiguredError);
   assert.deepEqual(await notConfigured.latest("execution", ["exec-1"]), []);
+});
+
+test("the quality summary and the unstable tests are of one project", async () => {
+  current = await useTempDatabase();
+  const manifest = (id: string, name: string): ProjectManifest => ({
+    id, name, source: { type: "LOCAL_PATH", location: `/projects/${id}` }, runtimes: [], buildTools: [], frameworks: [],
+    testCatalog: { containers: [], labels: [], selectors: [], testCount: 0 }, environments: [], executionProfiles: [], inspectionStatus: "INSPECTED",
+  });
+  await saveProject(manifest("proj", "pytest-demo"));
+  await saveProject(manifest("other", "other-demo"));
+  await saveExecutionJob(failedJob());
+  await saveExecutionJob({ ...failedJob(), id: "exec-2", projectId: "other", projectName: "other-demo", status: "PASSED", result: { total: 7, passed: 7, failed: 0, skipped: 0, flaky: 0, source: "junit-xml", tests: [], failures: [] } });
+
+  const requests: AiCompletionRequest[] = [];
+  const answer = JSON.stringify({ headline: "One test fails.", summary: "It is a bug.", highlights: [], risks: [], recommendations: [] });
+  const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: answer }] }], requests));
+  const started = await service.startBriefing("proj", 7, 0);
+  assert.equal(started.subject, "project:proj:days:7");
+  const done = await until(() => service.getAnalysis(started.id), (record) => record.status !== "RUNNING");
+  assert.equal(done.status, "COMPLETED", done.error);
+  assert.deepEqual((done.result as { facts: unknown }).facts, { runs: 1, passRate: 0, previousPassRate: null, tests: 2, testPassRate: 0.5 });
+  assert.ok(!JSON.stringify(requests[0]?.messages ?? "").includes("other-demo"), "nothing of other projects is sent");
+  assert.deepEqual(await service.latest("briefing", ["project:other:days:7"]), []);
+  await assert.rejects(() => service.startFlakyAnalysis("proj", 7, 0), /No unstable tests of pytest-demo/);
 });
 
 test("the assistant answers with tools, keeps the trace and continues the conversation", async () => {

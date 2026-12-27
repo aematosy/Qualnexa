@@ -97,6 +97,8 @@ export interface ProjectHealth {
   /** Statuses of the period's executions, oldest first (at most 12). */
   recentStatuses: ExecutionJobStatus[];
   lastExecution?: ExecutionBrief | undefined;
+  /** Tests that passed and failed in the period: how many, and the ones that change the most. */
+  unstable: { total: number; tests: TestInsight[] };
 }
 
 export interface TestInsight {
@@ -145,6 +147,8 @@ export interface DashboardOverview {
     testsExercised: number;
   };
 }
+
+const MAX_FLAKY = 6;
 
 const TERMINAL_FINISHED: ReadonlySet<ExecutionJobStatus> =
   new Set(["PASSED", "FAILED", "ERROR", "TIMEOUT"]);
@@ -297,6 +301,7 @@ function projectHealth(
   current: StoredExecution[],
   previous: StoredExecution[],
   latest: StoredExecution[],
+  flaky: TestInsight[],
 ): ProjectHealth[] {
 
   const latestByProject = new Map(latest.map((item) => [item.job.projectId, item]));
@@ -307,6 +312,7 @@ function projectHealth(
       const ownPrevious = previous.filter((item) => item.job.projectId === project.id);
       const kpis = kpisOf(own);
       const last = latestByProject.get(project.id);
+      const unstable = flaky.filter((test) => test.projectId === project.id);
 
       return {
         projectId: project.id,
@@ -322,6 +328,7 @@ function projectHealth(
           .map((item) => item.job.status)
           .reverse(),
         lastExecution: last ? brief(last.job, last.createdAt) : undefined,
+        unstable: { total: unstable.length, tests: unstable.slice(0, MAX_FLAKY) },
       };
     })
     .sort(
@@ -419,6 +426,14 @@ export function buildDashboard(
   );
 
   const insights = testInsights(current);
+  const flaky = insights
+    .filter((insight) => insight.flakyMarks > 0 || (insight.passes > 0 && insight.failures > 0))
+    .sort(
+      (left, right) =>
+        Math.min(right.passes, right.failures) + right.flakyMarks -
+          (Math.min(left.passes, left.failures) + left.flakyMarks) ||
+        right.runs - left.runs,
+    );
   const createdAtById = new Map(input.executions.map((item) => [item.job.id, item.createdAt]));
 
   return {
@@ -435,7 +450,7 @@ export function buildDashboard(
     active: input.active
       .map((job) => brief(job, createdAtById.get(job.id) ?? job.startedAt ?? new Date(options.now).toISOString()))
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
-    projects: projectHealth(input.projects, current, previous, input.latestPerProject),
+    projects: projectHealth(input.projects, current, previous, input.latestPerProject, flaky),
     failingTests: insights
       .filter((insight) => insight.failures > 0)
       .sort(
@@ -444,15 +459,7 @@ export function buildDashboard(
           (right.lastFailedAt ?? "").localeCompare(left.lastFailedAt ?? ""),
       )
       .slice(0, 8),
-    flakyTests: insights
-      .filter((insight) => insight.flakyMarks > 0 || (insight.passes > 0 && insight.failures > 0))
-      .sort(
-        (left, right) =>
-          Math.min(right.passes, right.failures) + right.flakyMarks -
-            (Math.min(left.passes, left.failures) + left.flakyMarks) ||
-          right.runs - left.runs,
-      )
-      .slice(0, 6),
+    flakyTests: flaky.slice(0, MAX_FLAKY),
     failureCategories: failureCategories(current),
     recent: current
       .slice(0, 8)

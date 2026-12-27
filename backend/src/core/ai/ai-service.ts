@@ -117,7 +117,7 @@ import {
 } from "../execution/execution-store.js";
 
 import {
-  listProjects,
+  getProject,
 } from "../project/project-store.js";
 
 import {
@@ -144,6 +144,8 @@ const DAY_MS = 86_400_000;
 /** Before the proxy of the published version gives up on the request. */
 const TEST_TIMEOUT_MS = 40_000;
 const DRAFT_EVERY_MS = 1_000;
+
+const periodSubject = (projectId: string, days: number) => `project:${projectId}:days:${days}`;
 
 interface Work {
   skills: AnalystSkill[];
@@ -363,32 +365,34 @@ export class AiService {
     });
   }
 
-  private async period(days: DashboardPeriod, tzOffsetMinutes: number) {
+  /** The period of one project: mixing projects hides the one that fails. */
+  private async period(projectId: string, days: DashboardPeriod, tzOffsetMinutes: number) {
+    const project = await getProject(projectId);
+    if (!project) throw new AiNotFoundError("Project not found.");
+    const own = <Item extends { job: { projectId: string } }>(items: Item[]) => items.filter((item) => item.job.projectId === projectId);
     const options = { days, tzOffsetMinutes, now: Date.now() };
     const bounds = periodBounds(options);
     const dashboard = buildDashboard({
-      executions: await listExecutionsCreatedSince(new Date(bounds.previousStart).toISOString()),
-      latestPerProject: await listLatestExecutionPerProject(),
-      active: listActiveExecutionJobs(),
-      projects: await listProjects(),
+      executions: own(await listExecutionsCreatedSince(new Date(bounds.previousStart).toISOString())),
+      latestPerProject: own(await listLatestExecutionPerProject()),
+      active: listActiveExecutionJobs().filter((job) => job.projectId === projectId),
+      projects: [project],
     }, options);
-    const reports = buildReports(await listExecutionsCreatedSince(new Date(bounds.start).toISOString()), [], {}, options);
-    return { dashboard, reports };
+    const reports = buildReports(own(await listExecutionsCreatedSince(new Date(bounds.start).toISOString())), [], { projectId }, options);
+    return { project, dashboard, reports };
   }
 
-  async startFlakyAnalysis(days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
-    const { dashboard } = await this.period(days, tzOffsetMinutes);
+  async startFlakyAnalysis(projectId: string, days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
+    const { project, dashboard } = await this.period(projectId, days, tzOffsetMinutes);
     const unstable = dashboard.flakyTests.slice(0, MAX_FLAKY_TESTS);
 
     if (unstable.length === 0) {
-      throw new AiRequestError(`No unstable tests in the last ${days} days: nothing to analyze.`);
+      throw new AiRequestError(`No unstable tests of ${project.name} in the last ${days} days: nothing to analyze.`);
     }
 
-    const ids = new Set(unstable.map((test) => test.projectId));
-    const frameworks = dashboard.projects.filter((project) => ids.has(project.projectId)).flatMap((project) => project.frameworks);
-    const skills = skillsFor(frameworks, UNSTABLE_TEST);
+    const skills = skillsFor(project.frameworks.map((framework) => framework.displayName), UNSTABLE_TEST);
 
-    return this.start("flaky", `days:${days}`, { tests: unstable.length, days }, { skills, run: async (provider) => {
+    return this.start("flaky", periodSubject(projectId, days), { tests: unstable.length, days }, { skills, run: async (provider) => {
       const inputs: FlakyInput[] = await Promise.all(unstable.map(async (test) => {
         const history = await testHistory(test.projectId, { catalogTestId: test.catalogTestId, suite: test.suite, name: test.name }, 15);
         const source = test.catalogTestId ? await catalogTestSource(test.projectId, test.catalogTestId).catch(() => undefined) : undefined;
@@ -409,14 +413,14 @@ export class AiService {
     } });
   }
 
-  async startBriefing(days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
-    const { dashboard, reports } = await this.period(days, tzOffsetMinutes);
+  async startBriefing(projectId: string, days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
+    const { project, dashboard, reports } = await this.period(projectId, days, tzOffsetMinutes);
 
     if (dashboard.kpis.executions === 0) {
-      throw new AiRequestError(`No executions in the last ${days} days: nothing to summarize.`);
+      throw new AiRequestError(`No executions of ${project.name} in the last ${days} days: nothing to summarize.`);
     }
 
-    return this.start("briefing", `days:${days}`, { executions: dashboard.kpis.executions, days }, {
+    return this.start("briefing", periodSubject(projectId, days), { executions: dashboard.kpis.executions, days }, {
       skills: [QUALITY_SUMMARY],
       run: async (provider) => writeBriefing(provider, dashboard, reports, { skills: [QUALITY_SUMMARY], teamRules: await this.teamRules() }),
     });

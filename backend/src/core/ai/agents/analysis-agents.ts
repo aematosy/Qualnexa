@@ -319,7 +319,11 @@ export const briefingSchema = z.object({
   recommendations: z.array(z.object({ title: z.string(), detail: z.string(), impact: z.enum(LEVEL) })),
 });
 
-export type BriefingResult = z.infer<typeof briefingSchema> & { healthScore: number | null };
+export type BriefingResult = z.infer<typeof briefingSchema> & {
+  healthScore: number | null;
+  /** The numbers of the period when it was written. */
+  facts: { runs: number; passRate: number | null; previousPassRate: number | null; tests: number; testPassRate: number | null };
+};
 
 /**
  * 0-100 health computed from the period's real rates (never by the model):
@@ -349,24 +353,26 @@ const briefingJsonSchema = {
   required: ["headline", "summary", "highlights", "risks", "recommendations"],
   properties: {
     headline: { type: "string", description: "One sentence for a release manager about the state of quality (not a title)." },
-    summary: { type: "string" },
-    highlights: { type: "array", items: { type: "string" } },
+    summary: { type: "string", description: "Two or three short sentences that explain the headline. Do not repeat it." },
+    highlights: { type: "array", items: { type: "string" }, description: "Up to 3 facts worth knowing, one short sentence each." },
     risks: {
       type: "array",
-      items: { type: "object", additionalProperties: false, required: ["title", "detail", "severity"], properties: { title: { type: "string" }, detail: { type: "string" }, severity: { type: "string", enum: [...LEVEL] } } },
+      items: { type: "object", additionalProperties: false, required: ["title", "detail", "severity"], properties: { title: { type: "string", description: "A few words." }, detail: { type: "string", description: "One or two short sentences." }, severity: { type: "string", enum: [...LEVEL] } } },
     },
     recommendations: {
       type: "array",
-      items: { type: "object", additionalProperties: false, required: ["title", "detail", "impact"], properties: { title: { type: "string" }, detail: { type: "string" }, impact: { type: "string", enum: [...LEVEL] } } },
+      items: { type: "object", additionalProperties: false, required: ["title", "detail", "impact"], properties: { title: { type: "string", description: "The action, in a few words." }, detail: { type: "string", description: "One or two short sentences." }, impact: { type: "string", enum: [...LEVEL] } } },
     },
   },
 } as const;
 
-const BRIEFING_SYSTEM = `You are the QA lead's analyst inside Qualnexa. From aggregated real results of a period (executions, pass rates, projects, failing and unstable tests, failure clusters, frameworks) write a quality briefing.
+const BRIEFING_SYSTEM = `You are the QA lead's analyst inside Qualnexa. From the real results of one project in a period (executions, pass rates, failing and unstable tests, repeated failures) write its quality summary.
 Rules:
 - ${COMMON_RULES}
 - Compare with the previous period when it has data; a rate of null means "no data", not 0%.
-- Prioritize what a team should act on this week.
+- It is about this project only: do not mention others, nor compare it with them.
+- The person already sees the health, the number of runs and the pass rates: do not list them again.
+- Prioritize what a team should act on this week. Put code, files and variables between backticks.
 Answer only with the JSON object requested.`;
 
 export async function writeBriefing(provider: AiProvider, dashboard: DashboardOverview, reports: ReportsOverview, guidance: Guidance) {
@@ -395,5 +401,12 @@ export async function writeBriefing(provider: AiProvider, dashboard: DashboardOv
     jsonSchema: briefingJsonSchema,
   });
 
-  return { result: { ...value, healthScore: score } satisfies BriefingResult, usage, model };
+  return { result: {
+    ...value,
+    healthScore: score,
+    facts: {
+      runs: dashboard.kpis.executions, passRate: dashboard.kpis.passRate, previousPassRate: dashboard.previous.passRate,
+      tests: dashboard.kpis.testsExecuted, testPassRate: dashboard.kpis.testPassRate,
+    },
+  } satisfies BriefingResult, usage, model };
 }

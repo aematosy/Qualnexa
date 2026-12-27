@@ -30,8 +30,8 @@ const periodSchema = z.coerce.number().int().refine(
 
 const startSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("execution"), executionId: z.string().min(1) }),
-  z.object({ kind: z.literal("flaky"), days: periodSchema.default(14), tzOffsetMinutes: z.number().int().min(-840).max(840).default(0) }),
-  z.object({ kind: z.literal("briefing"), days: periodSchema.default(14), tzOffsetMinutes: z.number().int().min(-840).max(840).default(0) }),
+  z.object({ kind: z.literal("flaky"), projectId: z.string().min(1).max(200), days: periodSchema.default(14), tzOffsetMinutes: z.number().int().min(-840).max(840).default(0) }),
+  z.object({ kind: z.literal("briefing"), projectId: z.string().min(1).max(200), days: periodSchema.default(14), tzOffsetMinutes: z.number().int().min(-840).max(840).default(0) }),
 ]);
 
 const latestSchema = z.object({
@@ -80,8 +80,8 @@ export async function aiRoutes(
       const record = body.kind === "execution"
         ? await service.startExecutionTriage(body.executionId)
         : body.kind === "flaky"
-          ? await service.startFlakyAnalysis(body.days, body.tzOffsetMinutes)
-          : await service.startBriefing(body.days, body.tzOffsetMinutes);
+          ? await service.startFlakyAnalysis(body.projectId, body.days, body.tzOffsetMinutes)
+          : await service.startBriefing(body.projectId, body.days, body.tzOffsetMinutes);
 
       return reply.code(202).send(record);
     } catch (error) {

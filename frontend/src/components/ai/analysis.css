@@ -43,7 +43,7 @@
 .dark .qa-facts { background: color-mix(in srgb, var(--fill-tertiary) 40%, transparent); }
 
 @media (min-width: 720px) {
-  .qa-text { text-align: justify; hyphens: auto; hyphenate-limit-chars: 10 4 4; }
+  .qa-text { text-align: justify; text-wrap: pretty; hyphens: auto; hyphenate-limit-chars: 10 4 4; }
   .qa-lead { hyphens: manual; }
   .qa-facts { grid-template-columns: repeat(var(--cells), minmax(0, 1fr)); }
   .qa-facts > div + div { border-left: 1px solid var(--hairline); }

@@ -64,8 +64,8 @@ export const QUALITY_SUMMARY: AnalystSkill = {
   instructions: `- Lead with the answer: is quality better, equal or worse than before, and is something blocking.
 - Compare with the previous period only when it has enough runs. With few runs, say that the numbers are weak.
 - Separate failures of the product from those of tests and environment: only the first are a risk for the user.
-- One project that fails always can hide the others: name it apart.
-- Each recommendation has one action, on one project or test, and what improves with it.`,
+- One test that always fails can hide the rest: name it apart.
+- Each recommendation has one action, on one test or setting, and what improves with it.`,
 };
 
 export const TASK_SKILLS = [ROOT_CAUSE, UNSTABLE_TEST, LAST_GOOD_RUN, RUN_WITHOUT_TESTS, QUALITY_SUMMARY];

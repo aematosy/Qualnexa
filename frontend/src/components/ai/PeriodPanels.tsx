@@ -1,47 +1,22 @@
-import {
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 
-import {
-  Lightbulb,
-  Lock,
-  Shuffle,
-  Sparkles,
-  TriangleAlert,
-  TrendingUp,
-} from "lucide-react";
-
-import type {
-  AiAnalysis,
-  AiStatus,
-  BriefingResult,
-  FlakyResult,
-} from "../../types/ai";
-
-import type {
-  DashboardOverview,
-} from "../../types/analytics";
-
-import {
-  displayTestName,
-} from "../../lib/analytics-format";
-
-import {
-  ConfidenceMeter,
-  formatTokens,
-  LevelPill,
-  postJson,
-  Thinking,
-  usePolling,
-} from "./ai-ui";
+import { LEVEL_COLOR, LEVEL_LABEL, rateColor, vars } from "../../lib/analysis-style";
+import { displayTestName } from "../../lib/analytics-format";
+import { api } from "../../lib/session";
+import { languageOf } from "../../lib/text-language";
+import type { AiAnalysis, AiStatus, BriefingResult, FlakyResult, Level } from "../../types/ai";
+import type { DashboardOverview, ProjectHealth } from "../../types/analytics";
+import { Alert } from "../ui";
+import { postJson, usePolling } from "./ai-ui";
+import { Footer, Meter, Row, Working } from "./AnalysisParts";
+import { WithCode } from "./WithCode";
 
 const PERIODS = [7, 14, 30] as const;
 type Period = (typeof PERIODS)[number];
 
 const CAUSES: Record<FlakyResult["tests"][number]["likelyCause"], string> = {
-  TIMING: "Timing / waits",
+  TIMING: "Waits",
   ORDER_DEPENDENCY: "Test order",
   SHARED_STATE: "Shared state",
   EXTERNAL_SERVICE: "External service",
@@ -50,224 +25,223 @@ const CAUSES: Record<FlakyResult["tests"][number]["likelyCause"], string> = {
   UNKNOWN: "Unknown",
 };
 
+const percentOf = (rate: number | null | undefined) => (rate === null || rate === undefined ? null : Math.round(rate * 100));
+const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
+
+/** The results of the period, by project. */
+function usePeriod(days: Period) {
+  const [state, setState] = useState<{ days: Period; overview?: DashboardOverview; error?: string }>({ days });
+  useEffect(() => {
+    let current = true;
+    api<DashboardOverview>(`/api/analytics/dashboard?days=${days}&tzOffsetMinutes=${new Date().getTimezoneOffset()}`)
+      .then((overview) => current && setState({ days, overview }))
+      .catch((cause: unknown) => current && setState({ days, error: cause instanceof Error ? cause.message : "The projects could not be loaded." }));
+    return () => { current = false; };
+  }, [days]);
+  return state;
+}
+
+/** The latest analysis of one project in a period, and how to ask for another. */
+function useProjectAnalysis<Result>(kind: "flaky" | "briefing", projectId: string, days: Period) {
+  const [analysis, setAnalysis] = useState<AiAnalysis<Result> | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const load = useCallback(() => {
+    void api<AiAnalysis<Result>[]>(`/api/ai/analyses/latest?kind=${kind}&subjects=${encodeURIComponent(`project:${projectId}:days:${days}`)}`)
+      .then(([latest]) => { setAnalysis(latest ?? null); setNow(Date.now()); })
+      .catch(() => setAnalysis((current) => current ?? null));
+  }, [kind, projectId, days]);
+  useEffect(load, [load]);
+  usePolling(load, analysis?.status === "RUNNING");
+
+  async function start() {
+    setError(null);
+    try {
+      setAnalysis(await postJson<AiAnalysis<Result>>("/api/ai/analyses", { kind, projectId, days, tzOffsetMinutes: new Date().getTimezoneOffset() }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The analysis could not start.");
+    }
+  }
+
+  return { analysis, now, error: error ?? (analysis?.status === "FAILED" ? analysis.error ?? "The analysis failed." : null), start };
+}
+
 function PeriodPicker({ value, onChange }: { value: Period; onChange: (period: Period) => void }) {
   return (
     <div className="flex rounded-control border border-[var(--hairline-strong)] bg-[var(--fill-quaternary)] p-0.5" role="radiogroup" aria-label="Period">
       {PERIODS.map((period) => (
         <button key={period} type="button" role="radio" aria-checked={period === value} onClick={() => onChange(period)}
-          className={`rounded-control px-3 py-1 text-[12px] font-semibold transition ${period === value ? "bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-[0_1px_3px_rgba(0,0,0,0.12)]" : "text-[var(--text-tertiary)]"}`}>
-          {period}d
+          className={`rounded-[7px] px-3 py-1 text-[12.5px] font-medium transition-colors ${period === value ? "bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-[var(--shadow-panel)]" : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"}`}>
+          {period} days
         </button>
       ))}
     </div>
   );
 }
 
-/** Latest analysis of a period subject (`days:N`), started on demand and polled while running. */
-function usePeriodAnalysis<Result>(kind: "flaky" | "briefing", days: Period) {
-  const [analysis, setAnalysis] = useState<AiAnalysis<Result> | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** The projects on the left and the chosen one on the right, like the failure analysis. */
+function ByProject({ days, order, note, children }: { days: Period; order: (project: ProjectHealth) => number; note: (project: ProjectHealth) => { text: string; color?: string }; children: (project: ProjectHealth) => React.ReactNode }) {
+  const period = usePeriod(days);
+  const [chosen, setChosen] = useState<string | null>(null);
+  if (period.error) return <Alert>{period.error}</Alert>;
+  const { overview } = period;
+  if (!overview) return <div className="qn-skeleton h-40 rounded-panel" />;
 
-  const load = useCallback(async () => {
-    const response = await fetch(`/api/ai/analyses/latest?kind=${kind}&subjects=days:${days}`);
-    const [latest] = response.ok ? ((await response.json()) as AiAnalysis<Result>[]) : [];
-    setAnalysis(latest ?? null);
-  }, [kind, days]);
-
-  useEffect(() => {
-    setAnalysis(null);
-    setError(null);
-    void load();
-  }, [load]);
-
-  usePolling(() => void load(), analysis?.status === "RUNNING");
-
-  async function start() {
-    setError(null);
-    try {
-      setAnalysis(await postJson<AiAnalysis<Result>>("/api/ai/analyses", { kind, days, tzOffsetMinutes: new Date().getTimezoneOffset() }));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to start the analysis.");
-    }
-  }
-
-  return { analysis, error, start };
-}
-
-function Header({ title, description, status, period, onPeriod, running, hasResult, onStart, label }: { title: string; description: string; status: AiStatus; period: Period; onPeriod: (period: Period) => void; running: boolean; hasResult: boolean; onStart: () => void; label: string }) {
-  return (
-    <div className="panel flex flex-wrap items-center gap-3 rounded-panel border border-[var(--hairline)] p-4">
-      <div className="min-w-0 flex-1">
-        <div className="text-[15px] font-semibold tracking-tight">{title}</div>
-        <div className="mt-0.5 text-[12px] text-[var(--text-tertiary)]">{description}</div>
-      </div>
-      <PeriodPicker value={period} onChange={onPeriod} />
-      <button type="button" disabled={!status.ready || running} onClick={onStart}
-        className="inline-flex items-center gap-1.5 rounded-control bg-[var(--accent-fill)] px-4 py-1.5 text-[12px] font-semibold text-white transition hover:bg-[var(--accent-fill-hover)] disabled:cursor-not-allowed disabled:opacity-40">
-        <Sparkles size={13} />
-        {hasResult ? `Re-${label.toLowerCase()}` : label}
-      </button>
-    </div>
-  );
-}
-
-function ErrorLine({ text }: { text: string }) {
-  return <div className="flex items-center gap-2 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-4 py-3 text-[12.5px] text-[var(--badge-red-text)]"><TriangleAlert size={14} />{text}</div>;
-}
-
-function Meta({ analysis }: { analysis: AiAnalysis<unknown> }) {
-  const when = new Date(analysis.finishedAt ?? analysis.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
-  return <span className="text-[11px] text-[var(--text-quaternary)]">{analysis.model} · {when} · {formatTokens(analysis.usage)}</span>;
-}
-
-export function FlakyPanel({ status }: { status: AiStatus }) {
-  const [days, setDays] = useState<Period>(14);
-  const [unstable, setUnstable] = useState<DashboardOverview["flakyTests"]>([]);
-  const { analysis, error, start } = usePeriodAnalysis<FlakyResult>("flaky", days);
-
-  useEffect(() => {
-    void fetch(`/api/analytics/dashboard?days=${days}&tzOffsetMinutes=${new Date().getTimezoneOffset()}`)
-      .then(async (response) => setUnstable(((await response.json()) as DashboardOverview).flakyTests ?? []))
-      .catch(() => setUnstable([]));
-  }, [days]);
+  // The one that needs attention goes first; without runs, last.
+  const projects = [...overview.projects].sort((left, right) => order(left) - order(right) || right.executions - left.executions || left.projectName.localeCompare(right.projectName));
+  const selected = projects.find((project) => project.projectId === chosen) ?? projects[0];
+  if (!selected) return <p className="qa-card qa-pad qa-text">Add a project and run it to see its quality here.</p>;
 
   return (
-    <div className="space-y-4">
-      <Header title="Unstable tests" description="Tests that passed and failed in the same period: likely cause and how to make them deterministic." status={status} period={days} onPeriod={setDays}
-        running={analysis?.status === "RUNNING"} hasResult={Boolean(analysis)} onStart={() => void start()} label="Analyze" />
-
-      {unstable.length === 0 && !analysis && (
-        <div className="flex items-center gap-3 rounded-panel border border-dashed border-[var(--hairline-strong)] p-6 text-[13px] text-[var(--text-quaternary)]"><Shuffle size={18} />No unstable tests in the last {days} days.</div>
-      )}
-
-      {unstable.length > 0 && !analysis && (
-        <ul className="grid gap-2 md:grid-cols-2">
-          {unstable.map((test) => (
-            <li key={test.key} className="rounded-control border border-[var(--hairline)] bg-[var(--surface)] px-3.5 py-2.5">
-              <div className="truncate text-[12.5px] font-semibold">{displayTestName(test.name)}</div>
-              <div className="text-[11px] text-[var(--text-tertiary)]">{test.projectName} · {test.passes} pass · {test.failures} fail</div>
-            </li>
-          ))}
+    <div className="grid gap-5 lg:grid-cols-[264px_minmax(0,1fr)]">
+      <aside className="panel max-h-[300px] self-start overflow-y-auto rounded-panel p-2 lg:sticky lg:top-4 lg:max-h-[calc(100vh-32px)]">
+        <h3 className="px-2 pb-2 pt-1 text-[13px] font-semibold">Projects</h3>
+        <ul className="space-y-1">
+          {projects.map((project) => {
+            const { text, color } = note(project);
+            const active = project === selected;
+            return (
+              <li key={project.projectId}>
+                <button type="button" aria-pressed={active} onClick={() => setChosen(project.projectId)} className={`w-full rounded-control px-3 py-2.5 text-left transition-colors ${active ? "bg-[var(--accent-soft-surface)] ring-1 ring-[var(--accent-soft-border)]" : "hover:bg-[var(--fill-quaternary)]"}`}>
+                  <span className="block truncate text-[13.5px] font-semibold">{project.projectName}</span>
+                  <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[var(--text-tertiary)]">{color && <span className="qa-level !h-1.5 !w-1.5" style={vars({ "--dot": color })} />}<span className="truncate">{text}</span></span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
-      )}
-
-      {error && <ErrorLine text={error} />}
-      {analysis?.status === "RUNNING" && <Thinking label="The reliability agent is comparing each test's timeline, failure messages and source…" since={analysis.createdAt} />}
-      {analysis?.status === "FAILED" && <ErrorLine text={analysis.error ?? "The analysis failed."} />}
-      {analysis?.status === "COMPLETED" && analysis.result && (
-        <div className="space-y-3">
-          <div className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-            <div className="mb-1.5 flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent-strong)]"><Sparkles size={14} />Summary</span><Meta analysis={analysis} /></div>
-            <p className="text-[13.5px] leading-6">{analysis.result.summary}</p>
-          </div>
-          {analysis.result.tests.map((test, index) => (
-            <article key={`${test.test}-${index}`} className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-              <header className="flex flex-wrap items-center gap-2">
-                <span className="rounded-chip bg-[#fbb315]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#9a6700] dark:text-[#f2cc60]">{CAUSES[test.likelyCause] ?? test.likelyCause}</span>
-                <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{displayTestName(test.test)}</span>
-                {test.quarantine && <span className="inline-flex items-center gap-1 rounded-chip bg-[var(--danger-soft-surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--badge-red-text)]"><Lock size={11} />Quarantine</span>}
-                <ConfidenceMeter value={test.confidence} />
-              </header>
-              <p className="mt-2 text-[12.5px] leading-5 text-[var(--text-secondary)]">{test.explanation}</p>
-              <div className="mt-2 rounded-control border border-[var(--success-soft-border)] bg-[var(--success-soft-surface)]/60 px-3 py-2 text-[12.5px] leading-5"><span className="font-semibold text-[var(--badge-green-text)]">Stabilize: </span>{test.stabilization}</div>
-            </article>
-          ))}
-        </div>
-      )}
+      </aside>
+      <section key={`${selected.projectId}:${days}`} className="min-w-0 space-y-4">{children(selected)}</section>
     </div>
   );
 }
 
-function HealthRing({ score }: { score: number | null }) {
-  const size = 120;
-  const stroke = 12;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const color = score === null ? "var(--text-quinary)" : score >= 85 ? "var(--status-passed)" : score >= 65 ? "var(--status-error)" : "var(--status-failed)";
-
+function ProjectHeader({ project, days, onDays, action, running, disabled, onStart }: { project: ProjectHealth; days: Period; onDays: (days: Period) => void; action: string; running: boolean; disabled: boolean; onStart: () => void }) {
   return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} aria-label={`Health score ${score ?? "unknown"} of 100`}>
-      <svg width={size} height={size}>
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--fill-secondary)" strokeWidth={stroke} />
-        {score !== null && (
-          <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
-            strokeDasharray={`${(score / 100) * circumference} ${circumference}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-        )}
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[21px] font-semibold tabular-nums tracking-tight">{score ?? "—"}</span>
-        <span className="text-[10px] text-[var(--text-quaternary)]">health</span>
+    <div className="flex flex-wrap items-center gap-2.5 pb-1">
+      <div className="min-w-0 flex-1 basis-52">
+        <h2 className="truncate text-[18px] font-semibold tracking-tight">{project.projectName}</h2>
+        <p className="mt-0.5 truncate text-[13px] text-[var(--text-tertiary)]">{[project.frameworks.join(", "), project.executions > 0 ? `${count(project.executions, "run")} in ${days} days` : `No runs in ${days} days`].filter(Boolean).join(" · ")}</p>
       </div>
+      <PeriodPicker value={days} onChange={onDays} />
+      <button type="button" disabled={disabled || running} onClick={onStart} className="qn-btn qn-btn-primary"><Sparkles size={13} />{running ? "Writing" : action}</button>
     </div>
+  );
+}
+
+const Empty = ({ children }: { children: React.ReactNode }) => <p className="qa-card qa-in qa-pad text-[14px] leading-[23px] text-[var(--text-secondary)]">{children}</p>;
+
+/** Risks or recommendations: how much each one matters, what it is and its detail. */
+function Points({ items }: { items: { title: string; detail: string; level: Level; meaning: string }[] }) {
+  return (
+    <ul className="qa-text qa-list">
+      {items.map((item, index) => (
+        <li key={index} className="qa-in" style={vars({ "--i": index + 1 })}>
+          <span><span className="qa-level inline-block" style={vars({ "--dot": LEVEL_COLOR[item.level] })} role="img" aria-label={item.meaning} title={item.meaning} /></span>
+          <span className="min-w-0"><span className="block font-semibold text-[var(--text-primary)]"><WithCode text={item.title} /></span><WithCode text={item.detail} /></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Briefing({ analysis, now, days }: { analysis: AiAnalysis<BriefingResult>; now: number; days: Period }) {
+  const result = analysis.result as BriefingResult;
+  const { facts, healthScore } = result;
+  const passed = percentOf(facts.passRate);
+  const before = percentOf(facts.previousPassRate);
+  const change = passed !== null && before !== null ? passed - before : null;
+  return (
+    <section className="qa-card qa-in" lang={languageOf(result.summary)}>
+      <div className="qa-pad">
+        <h3 className="mb-2 text-[17px] font-semibold leading-[26px] tracking-tight"><WithCode text={result.headline} /></h3>
+        <p className="qa-text"><WithCode text={result.summary} /></p>
+      </div>
+      <dl className="qa-facts" style={vars({ "--cells": 4 })}>
+        <div title="From 0 to 100: tests that passed, runs that passed, technical errors and unstable tests"><dt>Health</dt><dd className="tabular-nums">{healthScore ?? "No data"}{healthScore !== null && <Meter percent={healthScore} color={rateColor(healthScore / 100)} />}</dd></div>
+        <div><dt>Runs that passed</dt><dd className="tabular-nums">{passed === null ? "No data" : `${passed}% of ${facts.runs}`}</dd></div>
+        <div><dt>Tests that passed</dt><dd className="tabular-nums">{facts.testPassRate === null ? "No data" : `${percentOf(facts.testPassRate)}% of ${facts.tests}`}</dd></div>
+        <div><dt>Against the {days} days before</dt><dd className="tabular-nums">{change === null ? "No runs then" : change === 0 ? "The same" : `${Math.abs(change)} points ${change > 0 ? "better" : "worse"}`}</dd></div>
+      </dl>
+      {result.risks.length > 0 && <Row label="Risks"><Points items={result.risks.map((risk) => ({ ...risk, level: risk.severity, meaning: `${LEVEL_LABEL[risk.severity]} risk` }))} /></Row>}
+      {result.recommendations.length > 0 && <Row label="What to do"><ol className="qa-text qa-list">{result.recommendations.map((item, index) => <li key={index}><span>{index + 1}</span><span className="min-w-0"><span className="block font-semibold text-[var(--text-primary)]"><WithCode text={item.title} /></span><WithCode text={item.detail} /></span></li>)}</ol></Row>}
+      {result.highlights.length > 0 && <Row label="Good to know"><ul className="qa-text qa-list">{result.highlights.map((item, index) => <li key={index}><span aria-hidden>•</span><span className="min-w-0"><WithCode text={item} /></span></li>)}</ul></Row>}
+      <Footer analysis={analysis} now={now} />
+    </section>
+  );
+}
+
+function ProjectBriefing({ project, status, days, onDays }: { project: ProjectHealth; status: AiStatus; days: Period; onDays: (days: Period) => void }) {
+  const { analysis, now, error, start } = useProjectAnalysis<BriefingResult>("briefing", project.projectId, days);
+  const empty = project.executions === 0;
+  return (
+    <>
+      <ProjectHeader project={project} days={days} onDays={onDays} action={analysis?.result ? "Write again" : "Write the summary"} running={analysis?.status === "RUNNING"} disabled={!status.ready || empty} onStart={() => void start()} />
+      {error && <Alert>{error}</Alert>}
+      {analysis?.status === "RUNNING" && <Working title="Writing the summary" label="Reading the runs, the failures and the previous period" since={analysis.createdAt} />}
+      {analysis?.status === "COMPLETED" && analysis.result && <Briefing analysis={analysis} now={now} days={days} />}
+      {analysis === null && !error && <Empty>{empty ? `This project has no runs in the last ${days} days. Choose a longer period, or run it.` : `How ${project.projectName} is doing, what puts it at risk and what to do first, from its runs of the last ${days} days.`}</Empty>}
+    </>
   );
 }
 
 export function BriefingPanel({ status }: { status: AiStatus }) {
   const [days, setDays] = useState<Period>(7);
-  const { analysis, error, start } = usePeriodAnalysis<BriefingResult>("briefing", days);
-  const result = analysis?.status === "COMPLETED" ? analysis.result : undefined;
-
   return (
-    <div className="space-y-4">
-      <Header title="Quality briefing" description="An executive summary of the period with risks and recommendations, written from real results." status={status} period={days} onPeriod={setDays}
-        running={analysis?.status === "RUNNING"} hasResult={Boolean(analysis)} onStart={() => void start()} label="Generate" />
+    <ByProject days={days} order={(project) => project.passRate ?? 2} note={(project) => (project.passRate === null ? { text: project.executions > 0 ? "No finished runs" : "No runs" } : { text: `${percentOf(project.passRate)}% of ${count(project.executions, "run")} passed`, color: rateColor(project.passRate) })}>
+      {(project) => <ProjectBriefing project={project} status={status} days={days} onDays={setDays} />}
+    </ByProject>
+  );
+}
 
-      {error && <ErrorLine text={error} />}
-      {analysis?.status === "RUNNING" && <Thinking label="The analyst agent is reviewing pass rates, projects, failure clusters and unstable tests…" since={analysis.createdAt} />}
-      {analysis?.status === "FAILED" && <ErrorLine text={analysis.error ?? "The briefing failed."} />}
-      {!analysis && !error && (
-        <div className="rounded-panel border border-dashed border-[var(--hairline-strong)] p-6 text-[12.5px] text-[var(--text-tertiary)]">Generate a briefing for the last {days} days: health score from real rates, the headline for a release manager, highlights, risks and recommendations.</div>
-      )}
+function FlakyTest({ test, index }: { test: FlakyResult["tests"][number]; index: number }) {
+  const percent = Math.round(test.confidence * 100);
+  return (
+    <article className="qa-card qa-in" style={vars({ "--i": Math.min(index, 5) + 1 })}>
+      <div className="qa-pad">
+        <h3 className="break-words text-[15px] font-semibold leading-[22px]">{displayTestName(test.test)}</h3>
+        {test.catalogTestId && <p className="mt-0.5 break-words font-mono text-[12px] leading-[18px] text-[var(--text-tertiary)]">{test.catalogTestId}</p>}
+      </div>
+      <dl className="qa-facts" style={vars({ "--cells": 3 })}>
+        <div><dt>Cause</dt><dd>{CAUSES[test.likelyCause] ?? test.likelyCause}</dd></div>
+        <div><dt>Certainty</dt><dd className="tabular-nums">{percent}%<Meter percent={percent} color={rateColor(test.confidence)} /></dd></div>
+        <div><dt>Meanwhile</dt><dd>{test.quarantine ? "Set it apart" : "Keep it running"}</dd></div>
+      </dl>
+      <Row label="Why it changes"><p className="qa-text"><WithCode text={test.explanation} /></p></Row>
+      <Row label="How to fix it"><p className="qa-text"><WithCode text={test.stabilization} /></p></Row>
+    </article>
+  );
+}
 
+function ProjectFlaky({ project, status, days, onDays }: { project: ProjectHealth; status: AiStatus; days: Period; onDays: (days: Period) => void }) {
+  const { analysis, now, error, start } = useProjectAnalysis<FlakyResult>("flaky", project.projectId, days);
+  const result = analysis?.status === "COMPLETED" ? analysis.result : undefined;
+  const unstable = project.unstable.tests;
+  return (
+    <>
+      <ProjectHeader project={project} days={days} onDays={onDays} action={result ? "Analyze again" : "Find the cause"} running={analysis?.status === "RUNNING"} disabled={!status.ready || unstable.length === 0} onStart={() => void start()} />
+      {error && <Alert>{error}</Alert>}
+      {analysis?.status === "RUNNING" && <Working title="Finding why they change" label="Comparing the runs, the messages and the code of each test" since={analysis.createdAt} />}
       {result && analysis && (
-        <div className="space-y-4">
-          <div className="panel flex flex-wrap items-center gap-6 rounded-panel border border-[var(--hairline)] p-5">
-            <HealthRing score={result.healthScore} />
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent-strong)]"><Sparkles size={14} />Last {days} days</span>
-                <Meta analysis={analysis} />
-              </div>
-              <h3 className="text-[15px] font-semibold leading-7 tracking-tight">{result.headline}</h3>
-              <p className="mt-1.5 text-[13px] leading-6 text-[var(--text-secondary)]">{result.summary}</p>
-              <p className="mt-2 text-[10.5px] text-[var(--text-quaternary)]">Health score computed by Qualnexa from test and execution pass rates, technical errors and unstable tests.</p>
-            </div>
-          </div>
-
-          {result.highlights.length > 0 && (
-            <div className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold"><TrendingUp size={14} className="text-[var(--accent-strong)]" />Highlights</div>
-              <ul className="space-y-1.5">{result.highlights.map((item, index) => <li key={index} className="flex gap-2 text-[12.5px] text-[var(--text-secondary)]"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-fill)]" />{item}</li>)}</ul>
-            </div>
-          )}
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold"><TriangleAlert size={14} className="text-[var(--status-failed)]" />Risks</div>
-              <ul className="space-y-2.5">
-                {result.risks.map((risk, index) => (
-                  <li key={index}>
-                    <div className="flex items-center gap-2"><LevelPill level={risk.severity} prefix="" /><span className="text-[12.5px] font-semibold">{risk.title}</span></div>
-                    <p className="mt-0.5 text-[12px] leading-5 text-[var(--text-tertiary)]">{risk.detail}</p>
-                  </li>
-                ))}
-                {result.risks.length === 0 && <li className="text-[12px] text-[var(--text-quaternary)]">No notable risks.</li>}
-              </ul>
-            </div>
-            <div className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-              <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold"><Lightbulb size={14} className="text-[var(--status-passed)]" />Recommendations</div>
-              <ul className="space-y-2.5">
-                {result.recommendations.map((recommendation, index) => (
-                  <li key={index}>
-                    <div className="flex items-center gap-2"><LevelPill level={recommendation.impact} prefix="Impact" /><span className="text-[12.5px] font-semibold">{recommendation.title}</span></div>
-                    <p className="mt-0.5 text-[12px] leading-5 text-[var(--text-tertiary)]">{recommendation.detail}</p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+        <div className="space-y-4" lang={languageOf(result.summary)}>
+          <section className="qa-card qa-in"><div className="qa-pad"><h3 className="mb-2 text-[15px] font-semibold tracking-tight">In short</h3><p className="qa-text qa-lead"><WithCode text={result.summary} /></p></div><Footer analysis={analysis} now={now} /></section>
+          {result.tests.map((test, index) => <FlakyTest key={`${test.test}-${index}`} test={test} index={index} />)}
         </div>
       )}
-    </div>
+      {!analysis && (unstable.length === 0
+        ? <Empty>{project.executions === 0 ? `This project has no runs in the last ${days} days.` : `No test of this project passed and failed in the last ${days} days.`}</Empty>
+        : <ul className="qa-card qa-in divide-y divide-[var(--hairline)]">{unstable.map((test) => <li key={test.key} className="flex flex-wrap items-baseline justify-between gap-x-4 px-6 py-3"><span className="min-w-0 break-words text-[14px] font-medium">{displayTestName(test.name)}</span><span className="text-[12.5px] tabular-nums text-[var(--text-tertiary)]">passed {test.passes}, failed {test.failures}</span></li>)}</ul>)}
+    </>
+  );
+}
+
+export function FlakyPanel({ status }: { status: AiStatus }) {
+  const [days, setDays] = useState<Period>(14);
+  return (
+    <ByProject days={days} order={(project) => -project.unstable.total}
+      note={(project) => (project.unstable.total > 0 ? { text: count(project.unstable.total, "unstable test"), color: LEVEL_COLOR.MEDIUM } : { text: project.executions > 0 ? "No unstable tests" : "No runs" })}>
+      {(project) => <ProjectFlaky project={project} status={status} days={days} onDays={setDays} />}
+    </ByProject>
   );
 }

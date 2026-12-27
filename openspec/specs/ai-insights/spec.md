@@ -76,6 +76,18 @@ El análisis SHALL recibir desde el inicio la comparación con la última ejecuc
 - **WHEN** el analista empieza a escribir
 - **THEN** el reporte muestra el resumen a medida que llega
 
+### Requirement: Calidad e inestabilidad por proyecto
+
+El resumen de calidad y el análisis de tests inestables SHALL ser de un solo proyecto y un periodo de 7, 14 o 30 días, y MUST NOT enviar al proveedor datos de otros proyectos. La salud, las tasas y la comparación con el periodo anterior SHALL calcularlas Qualnexa, nunca el modelo. La lista de proyectos SHALL poner primero los que necesitan atención.
+
+#### Scenario: Un proyecto falla y otro pasa
+- **WHEN** `cypress-e2e` tiene 1 ejecución fallida y `karate-v2-demo` 3 correctas, y se pide el resumen de `cypress-e2e`
+- **THEN** el resumen indica 0 % de 1 ejecución y no menciona `karate-v2-demo`
+
+#### Scenario: Sin ejecuciones
+- **WHEN** el proyecto elegido no tiene ejecuciones en el periodo
+- **THEN** no se puede pedir el resumen y se explica el motivo
+
 ### Requirement: Reglas del equipo
 
 Un `ADMIN` SHALL poder escribir reglas de su equipo (hasta 4000 caracteres), que el analista y el chat reciben junto a sus instrucciones, con los secretos ocultos.

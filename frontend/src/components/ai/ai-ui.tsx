@@ -13,7 +13,6 @@ import {
 
 import type {
   AiStatus,
-  Level,
   Verdict,
 } from "../../types/ai";
 
@@ -35,39 +34,6 @@ export const VERDICTS: Record<Verdict, { label: string; tone: string; dot: strin
   INFRASTRUCTURE: { label: "Infrastructure", tone: "text-[var(--text-secondary)] bg-[var(--fill-tertiary)] border-[var(--hairline-strong)]", dot: "var(--text-tertiary)" },
   UNKNOWN: { label: "Unknown", tone: "text-[var(--text-tertiary)] bg-[var(--fill-quaternary)] border-[var(--hairline-strong)]", dot: "var(--text-quinary)" },
 };
-
-export function VerdictBadge({ verdict }: { verdict: Verdict }) {
-  const style = VERDICTS[verdict] ?? VERDICTS.UNKNOWN;
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-chip border px-2.5 py-0.5 text-[11px] font-semibold ${style.tone}`}>
-      <span className="h-1.5 w-1.5 rounded-full" style={{ background: style.dot }} />
-      {style.label}
-    </span>
-  );
-}
-
-export function LevelPill({ level, prefix }: { level: Level; prefix: string }) {
-  const tone = level === "HIGH"
-    ? "text-[var(--badge-red-text)] bg-[var(--danger-soft-surface)]"
-    : level === "MEDIUM"
-      ? "text-[var(--badge-orange-text)] bg-[var(--warning-soft-surface)]"
-      : "text-[var(--badge-green-text)] bg-[var(--success-soft-surface)]";
-  return <span className={`rounded-chip px-2 py-0.5 text-[10.5px] font-semibold ${tone}`}>{prefix ? `${prefix} ` : ""}{level.toLowerCase()}</span>;
-}
-
-export function ConfidenceMeter({ value }: { value: number }) {
-  const percent = Math.round(value * 100);
-  const color = value >= 0.75 ? "var(--status-passed)" : value >= 0.45 ? "var(--status-error)" : "var(--status-failed)";
-  return (
-    <span className="inline-flex items-center gap-2 text-[11px] text-[var(--text-tertiary)]" title="Model confidence">
-      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-[var(--fill-tertiary)]">
-        <span className="block h-full rounded-full" style={{ width: `${percent}%`, background: color }} />
-      </span>
-      <span className="font-semibold tabular-nums text-[var(--text-secondary)]">{percent}%</span>
-      confidence
-    </span>
-  );
-}
 
 export function useAiStatus(): [AiStatus | null, () => void] {
   const [status, setStatus] = useState<AiStatus | null>(null);
@@ -110,28 +76,6 @@ export function PrivacyNote({ status }: { status: AiStatus }) {
         ? "Failures, code and logs are sent to the provider with secrets redacted."
         : "Runs locally: data stays on this machine."}
     </span>
-  );
-}
-
-export function Thinking({ label, since }: { label: string; since?: string }) {
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const seconds = since ? Math.max(0, Math.round((now - Date.parse(since)) / 1000)) : undefined;
-
-  return (
-    <div className="flex items-center gap-3 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)]/60 px-4 py-3 text-[12.5px] text-[var(--text-secondary)]">
-      <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--accent-strong)]">
-        <span className="qn-pulse-ring absolute inset-0 rounded-full bg-[var(--accent-fill)]/30" />
-        <Bot size={16} className="relative" />
-      </span>
-      <span className="flex-1">{label}</span>
-      {seconds !== undefined && <span className="font-mono text-[11.5px] tabular-nums text-[var(--accent-strong)]">{seconds}s</span>}
-    </div>
   );
 }
 

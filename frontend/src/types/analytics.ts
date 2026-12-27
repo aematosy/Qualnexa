@@ -70,6 +70,7 @@ export interface ProjectHealth {
   avgDurationMs: number | null;
   recentStatuses: ExecutionJobStatus[];
   lastExecution?: ExecutionBrief;
+  unstable: { total: number; tests: TestInsight[] };
 }
 
 export interface TestInsight {

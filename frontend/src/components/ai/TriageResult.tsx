@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Bug, Check, ChevronDown, Copy, Database, FileCode, HelpCircle, Server, Shuffle, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
-import { displayTestName, formatRelativeTime } from "../../lib/analytics-format";
+import { displayTestName } from "../../lib/analytics-format";
+import { LEVEL_COLOR, LEVEL_LABEL, vars } from "../../lib/analysis-style";
 import { fixSteps } from "../../lib/fix-steps";
 import { languageOf } from "../../lib/text-language";
 import type { AiAnalysis, Level, TriageResult, Verdict } from "../../types/ai";
-import { formatTokens, VERDICTS } from "./ai-ui";
-import { DOING } from "./tool-names";
+import { Footer, Meter, Row } from "./AnalysisParts";
+import { VERDICTS } from "./ai-ui";
 import { WithCode } from "./WithCode";
 import "./analysis.css";
 
@@ -29,22 +30,8 @@ function CopyButton({ text }: { text: string }) {
   return <button type="button" onClick={copy} className="qn-btn qn-btn-ghost qn-btn-sm">{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}</button>;
 }
 
-const LEVEL_COLOR = { LOW: "var(--status-passed)", MEDIUM: "var(--status-error)", HIGH: "var(--status-failed)" };
-const RISK_LABEL = { LOW: "Low", MEDIUM: "Medium", HIGH: "High" };
-
-const vars = (values: Record<string, string | number>) => values as React.CSSProperties;
-
-function Row({ label, action, children }: { label: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="qa-row">
-      <div className="flex items-start justify-between gap-2 min-[720px]:block"><h4 className="qa-label">{label}</h4>{action}</div>
-      <div className="min-w-0">{children}</div>
-    </section>
-  );
-}
-
 function RiskFact({ level }: { level: Level }) {
-  return <div><dt>Risk to release</dt><dd><span className="qa-level" style={vars({ "--dot": LEVEL_COLOR[level] })} />{RISK_LABEL[level]}</dd></div>;
+  return <div><dt>Risk to release</dt><dd><span className="qa-level" style={vars({ "--dot": LEVEL_COLOR[level] })} />{LEVEL_LABEL[level]}</dd></div>;
 }
 
 /** What to know at a glance, always in the same order. */
@@ -56,7 +43,7 @@ function Facts({ finding, risk }: { finding: Finding; risk?: Level | undefined }
   return (
     <dl className="qa-facts" style={vars({ "--cells": risk ? 4 : 3, "--tone": style.dot })}>
       <div><dt>Cause</dt><dd><Icon size={16} />{style.label}</dd></div>
-      <div><dt>Certainty</dt><dd className="tabular-nums">{percent}%<span className="qa-meter" aria-hidden><span style={vars({ width: `${percent}%`, "--dot": color })} /></span></dd></div>
+      <div><dt>Certainty</dt><dd className="tabular-nums">{percent}%<Meter percent={percent} color={color} /></dd></div>
       <div><dt>Who fixes it</dt><dd>{OWNER_LABEL[finding.owner] ?? finding.owner}</dd></div>
       {risk && <RiskFact level={risk} />}
     </dl>
@@ -105,19 +92,6 @@ function FindingCard({ finding, index }: { finding: Finding; index: number }) {
 function AfterTheFix({ steps }: { steps: string[] }) {
   if (steps.length === 0) return null;
   return <Row label="After the fix"><ul className="qa-text qa-list">{steps.map((step, index) => <li key={index}><span aria-hidden>•</span><span className="min-w-0"><WithCode text={step} /></span></li>)}</ul></Row>;
-}
-
-function Footer({ analysis, now }: { analysis: AiAnalysis; now: number }) {
-  const [details, setDetails] = useState(false);
-  const looked = [...new Set((analysis.steps ?? []).filter((step) => step.tool !== "open_skill").map((step) => DOING[step.tool]?.[1] ?? step.tool))];
-  const seconds = analysis.finishedAt ? Math.round((Date.parse(analysis.finishedAt) - Date.parse(analysis.createdAt)) / 1000) : undefined;
-  return (
-    <footer className="qa-foot">
-      <span>{analysis.skills?.length ? `Skills: ${analysis.skills.map((skill) => skill.title).join(", ")}` : analysis.model}</span>
-      <button type="button" aria-expanded={details} onClick={() => setDetails(!details)} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]">Analyzed {formatRelativeTime(analysis.finishedAt, now)}{seconds !== undefined && ` in ${seconds} s`}<ChevronDown size={13} className={`transition-transform ${details ? "rotate-180" : ""}`} /></button>
-      {details && <p className="qa-in basis-full">{analysis.model} · {formatTokens(analysis.usage)}{looked.length > 0 && ` · Also looked at: ${looked.join(", ")}`}</p>}
-    </footer>
-  );
 }
 
 /** What the analyst concluded about one run. */

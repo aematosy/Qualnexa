@@ -78,6 +78,7 @@ export interface FlakyResult {
 export interface BriefingResult {
   headline: string;
   healthScore: number | null;
+  facts: { runs: number; passRate: number | null; previousPassRate: number | null; tests: number; testPassRate: number | null };
   summary: string;
   highlights: string[];
   risks: { title: string; detail: string; severity: Level }[];
