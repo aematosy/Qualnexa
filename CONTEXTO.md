@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.32.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+### 1.32.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **AI Insights vuelve a donde se estaba** (`lib/remembered.ts`): pestaña, proyecto, periodo, ejecución fallida, conversación y pregunta a medio escribir. Se guarda en `sessionStorage` (solo esa pestaña del navegador) y se borra al cerrar sesión. Un enlace a una ejecución manda hasta que se cambia de pestaña.
 - **Descargar en PDF** los tres análisis (Quality summary, Unstable tests y Failure analysis, también desde el reporte de la ejecución): `lib/report-pdf/`, con pdfmake. Se genera en el navegador, sin navegador ni carga en el servidor; pdfmake y las fuentes solo se descargan al pulsar. Los textos fijos salen en el idioma del análisis y las gráficas, de `/api/analytics/reports`, el job y el historial del test. `text-align` justificado solo si las líneas se llenan. Fuentes Inter y JetBrains Mono (OFL; a la segunda se le quitaron las ligaduras y se le añadió U+200B).
