@@ -50,6 +50,23 @@ pub fn show() {
     }
 }
 
+/// Makes sure that the open one takes the clicks. The Agent can be the active app
+/// and its window not have the focus: macOS then ignores a request for it, and
+/// the person had to go to another window and come back.
+pub fn focus() {
+    let (Some(here), Some(panel)) = (MainThreadMarker::new(), OPEN.with_borrow(Clone::clone)) else { return };
+    if !NSApplication::sharedApplication(here).isActive() {
+        to_front(&panel, here);
+        panel.makeKeyAndOrderFront(None);
+        return;
+    }
+    // Also when it seems to have it: another process of macOS draws what it shows, and has to learn it.
+    if panel.isKeyWindow() {
+        panel.resignKeyWindow();
+    }
+    panel.becomeKeyWindow();
+}
+
 /// Closes the one that is open: nobody waits for it.
 pub fn close() {
     if let Some(panel) = OPEN.with_borrow(Clone::clone) {

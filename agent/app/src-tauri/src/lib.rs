@@ -42,6 +42,9 @@ type Linked<'a> = tauri::State<'a, Arc<Link>>;
 
 /// For the person to see that it is connected before the window closes.
 const SEEN: Duration = Duration::from_millis(2_500);
+/// When the window to choose a folder checks that it has the focus, before someone can use it.
+#[cfg(target_os = "macos")]
+const FOCUS: [Duration; 2] = [Duration::from_millis(300), Duration::from_millis(500)];
 /// The browser where the person uses Qualnexa, by its name.
 #[cfg(target_os = "macos")]
 const BROWSER: &str = "browser";
@@ -127,7 +130,16 @@ fn choose_folder(app: &AppHandle, id: String) {
     };
     const TITLE: &str = "Choose the folder of your tests";
     #[cfg(target_os = "macos")]
-    let _ = app.run_on_main_thread(move || panel::open(TITLE, answer));
+    {
+        let _ = app.run_on_main_thread(move || panel::open(TITLE, answer));
+        let app = app.clone();
+        thread::spawn(move || {
+            for wait in FOCUS {
+                thread::sleep(wait);
+                let _ = app.run_on_main_thread(panel::focus);
+            }
+        });
+    }
     #[cfg(not(target_os = "macos"))]
     app.dialog().file().set_title(TITLE).pick_folder(move |folder| answer(folder.and_then(|folder| folder.into_path().ok())));
 }

@@ -1,6 +1,7 @@
 import {
   copyFile,
   mkdir,
+  readdir,
   rename,
   stat,
 } from "node:fs/promises";
@@ -153,6 +154,37 @@ function patternsForFramework(
   }
 }
 
+/** Folders with no reports: dependencies, compiled code and copies of the sources. */
+const NOT_REPORTS = new Set(["node_modules", "classes", "test-classes", "resources", "generated-sources", "generated-test-sources", "dist", "venv", "vendor", "site-packages", "__pycache__", "src"]);
+const OUTPUT_ROOTS = new Set(["target", "build", "out"]);
+const isPage = (file: string) => /\.html?$/i.test(file);
+
+/** Every page in the project, wherever its tools write them. */
+async function pagesIn(folder: string, depth = 0): Promise<string[]> {
+  if (depth > 6) return [];
+  const pages: string[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    const path = join(folder, entry.name);
+    if (entry.isFile() && isPage(entry.name)) pages.push(path);
+    else if (entry.isDirectory() && !entry.name.startsWith(".") && !NOT_REPORTS.has(entry.name)) pages.push(...await pagesIn(path, depth + 1));
+  }
+  return pages;
+}
+
+/**
+ * The reports that the execution wrote out of the usual folders: many projects
+ * choose their own. A page alone among other output, or a whole folder.
+ */
+async function otherReports(workspaceRoot: string, baseline: FileSnapshot): Promise<string[]> {
+  const written: string[] = [];
+  for (const page of await pagesIn(workspaceRoot)) {
+    if (await changedSince(baseline, page)) written.push(page);
+  }
+  const alone = (folder: string) => folder === workspaceRoot || OUTPUT_ROOTS.has(basename(folder));
+  const sources = [...new Set(written.map((page) => (alone(dirname(page)) ? page : dirname(page))))];
+  return sources.filter((source) => !sources.some((other) => other !== source && source.startsWith(other + sep)));
+}
+
 async function pathExists(
   path: string,
 ): Promise<boolean> {
@@ -173,6 +205,7 @@ export async function snapshotArtifacts(
 ): Promise<FileSnapshot> {
 
   const snapshot: FileSnapshot = new Map();
+  await addToSnapshot(snapshot, await pagesIn(workspaceRoot));
 
   for (const frameworkId of new Set(frameworkIds)) {
     for (const pattern of patternsForFramework(frameworkId, buildToolType)) {
@@ -266,8 +299,7 @@ export async function harvestArtifacts(
   const collectedFiles:
     ExecutionArtifact[] = [];
 
-  for (const { source: sourcePath, destination: pattern } of sources) {
-
+  const collect = async ({ source: sourcePath, destination: pattern }: { source: string; destination: string }) => {
     for (const file of await filesOfExecution(sourcePath, options.baseline)) {
       const destination =
         join(destinationRoot, pattern, relative(sourcePath, file));
@@ -286,6 +318,15 @@ export async function harvestArtifacts(
       } catch {
         // Best-effort harvesting; skip files that cannot be copied.
       }
+    }
+  };
+
+  for (const source of sources) await collect(source);
+
+  // Without knowing what was there before, an old report could pass for this one.
+  if (options.baseline && countHtmlArtifacts(collectedFiles) === 0) {
+    for (const source of await otherReports(workspaceRoot, options.baseline)) {
+      await collect({ source, destination: relative(workspaceRoot, source) });
     }
   }
 

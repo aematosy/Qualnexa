@@ -90,3 +90,29 @@ test("a report keeps its unchanged styles, and coverage its unchanged pages", as
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("a report is found wherever the project writes it, and only the one of this execution", async () => {
+  const base = mkdtempSync(join(tmpdir(), "qualnexa-harvest-"));
+  const write = (file: string, content: string) => {
+    mkdirSync(join(base, file, ".."), { recursive: true });
+    writeFileSync(join(base, file), content);
+  };
+
+  try {
+    write("docs/guide.html", "old");
+    write("target/reports/previous.html", "old");
+    const baseline = await snapshotArtifacts(base, ["junit"], "MAVEN");
+    const collect = async (to: string, before: typeof baseline | undefined) =>
+      (await harvestArtifacts(base, join(base, ".out", to), ["junit"], "MAVEN", { baseline: before })).map((artifact) => artifact.relativePath);
+
+    write("target/classes/page.html", "compiled");
+    write("node_modules/tool/index.html", "dependency");
+    assert.deepEqual(await collect("nothing", baseline), []);
+
+    write("target/reports/extent-report.html", "new");
+    assert.deepEqual(await collect("one", baseline), ["target/reports/extent-report.html"]);
+    assert.deepEqual(await collect("unknown", undefined), []);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

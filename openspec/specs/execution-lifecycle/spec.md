@@ -155,7 +155,12 @@ El sistema SHALL convertir los reportes JUnit XML del framework a un resultado n
 
 ### Requirement: Artifacts de la ejecución
 
-El sistema SHALL recolectar al terminar los artifacts conocidos del framework del proyecto (reportes HTML, capturas, videos, etc.), guardarlos como propios de la Execution y permitir descargarlos (`GET /api/executions/jobs/:id/artifacts/:index/download`). Solo MUST incluir archivos creados o reescritos por esa ejecución y los recursos que sus reportes necesitan.
+El sistema SHALL recolectar al terminar los artifacts conocidos del framework del proyecto (reportes HTML, capturas, videos, etc.), guardarlos como propios de la Execution y permitir descargarlos (`GET /api/executions/jobs/:id/artifacts/:index/download`). Solo MUST incluir archivos creados o reescritos por esa ejecución y los recursos que sus reportes necesitan. Si no hay HTML en las carpetas habituales, SHALL buscar en el proyecto las páginas que escribió la ejecución.
+
+#### Scenario: Reporte en una carpeta propia del proyecto
+
+- **WHEN** un proyecto de REST Assured escribe `target/reports/extent-report.html`
+- **THEN** la ejecución lo ofrece como su reporte HTML
 
 #### Scenario: Descargar un artifact
 

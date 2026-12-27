@@ -244,6 +244,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.30.3 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)
+
+- **La ventana de carpetas a veces no respondía al abrirse** (`panel.rs`): el Agent quedaba activo y su ventana sin foco, y macOS ignora que se vuelva a pedir. Al abrirse se comprueba y se recupera. El estado se reprodujo en una app de prueba; en el uso real lo confirma el usuario.
+- **Reporte HTML en cualquier carpeta** (`artifact-harvester.ts`): si no está en las habituales, se buscan las páginas que escribió esa ejecución (p. ej. `target/reports/extent-report.html` de ExtentReports). Agent y motor 0.5.2.
+
 ### 1.30.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Login con animación propia** (`auth/AuthOrbit.tsx`): los frameworks giran alrededor de Qualnexa y las ejecuciones se cierran en un resultado. La portada conserva la suya. El panel mide siempre el alto de la ventana y el cuadro queda centrado; antes el dibujo hacía la página más alta y lo empujaba hacia abajo.
