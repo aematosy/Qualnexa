@@ -113,11 +113,13 @@ impl Cloud {
     }
 
     /// Asks to be connected. Only the hash of the credential is sent.
-    pub fn ask(&self, device: &Device, engine: Option<&str>, credential: &Credential) -> Result<Pairing, CloudError> {
+    /// `request`: what the page that asked finds it by.
+    pub fn ask(&self, device: &Device, engine: Option<&str>, credential: &Credential, request: Option<&str>) -> Result<Pairing, CloudError> {
         let mut body = json!(device);
         body["engineVersion"] = json!(engine);
         body["prefix"] = json!(credential.prefix());
         body["hash"] = json!(credential.hash());
+        body["request"] = json!(request);
         without_nulls(&mut body);
         let answer = self.post("/pairings", None, &body, WAKE)?;
         let id = answer["id"].as_str().filter(|id| id.len() >= 20 && id.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_".contains(letter)));

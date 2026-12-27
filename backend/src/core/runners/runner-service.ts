@@ -146,6 +146,7 @@ export class RunnerService implements RemoteExecutor {
       // The token it had before stops working at once.
       this.forget(runner.id);
       this.devices.delete(runner.id);
+      this.choices.delete(runner.id);
       return runner;
     });
   }
@@ -171,6 +172,8 @@ export class RunnerService implements RemoteExecutor {
   async goodbye(runner: Runner): Promise<void> {
     await this.interrupt(runner, `Qualnexa Agent was closed on ${runner.name} while this execution was running.`);
     this.contact.delete(runner.id);
+    // Its window to choose a folder went with it.
+    this.choices.delete(runner.id);
     await this.saveLastSeen();
   }
 

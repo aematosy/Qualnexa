@@ -53,6 +53,8 @@ pub struct Agent {
     changed: Box<dyn Fn(&State) + Send + Sync>,
     /// Opens the window to choose a folder; its answer comes to `chosen` with the same text.
     pick: Box<dyn Fn(String) + Send + Sync>,
+    /// Nobody waits any more for that window.
+    unpick: Box<dyn Fn() + Send + Sync>,
     /// Starting and stopping, one after the other.
     turn: Mutex<bool>,
 }
@@ -65,6 +67,7 @@ impl Agent {
         log: PathBuf,
         changed: impl Fn(&State) + Send + Sync + 'static,
         pick: impl Fn(String) + Send + Sync + 'static,
+        unpick: impl Fn() + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             engine_folder,
@@ -75,6 +78,7 @@ impl Agent {
             state: Mutex::new(State { engine: EngineState::Starting, work: Work::default() }),
             changed: Box::new(changed),
             pick: Box::new(pick),
+            unpick: Box::new(unpick),
             turn: Mutex::new(false),
         })
     }
@@ -129,6 +133,7 @@ impl Agent {
     }
 
     fn lost(&self, reason: String) {
+        (self.unpick)();
         self.change(|state| *state = State { engine: EngineState::Failed { message: reason }, work: Work::default() });
     }
 
@@ -164,7 +169,10 @@ impl Agent {
             Some(Access { server, credential }) => {
                 engine.tell("work.start", Some(json!({ "server": server, "token": credential.reveal(), "directory": self.work_folder })))
             }
-            None => engine.tell("work.stop", None),
+            None => {
+                (self.unpick)();
+                engine.tell("work.stop", None)
+            }
         };
     }
 

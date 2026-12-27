@@ -79,8 +79,8 @@ function ComputerRow({ computer, busy, act, onChooseFolder }: { computer: Comput
 }
 
 const STEPS = [
-  { icon: Laptop, title: "Connect", text: "Qualnexa Agent opens on this computer." },
-  { icon: ShieldCheck, title: "Allow", text: "Press Allow on the page that appears." },
+  { icon: Laptop, title: "Connect", text: "Let your browser open Qualnexa Agent." },
+  { icon: ShieldCheck, title: "Allow", text: "Press Allow on this same page." },
   { icon: FolderPlus, title: "Choose the folder", text: "Pick your project and run it from here." },
 ];
 

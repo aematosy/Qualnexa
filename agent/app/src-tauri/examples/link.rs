@@ -43,6 +43,7 @@ fn main() {
                 *asked.lock().unwrap() = Some(id);
                 println!("{}", json!({ "folder": "needed" }));
             },
+            || {},
         )
     });
 
@@ -74,7 +75,8 @@ fn main() {
     }
     for order in std::io::stdin().lines().map_while(Result::ok) {
         match order.trim().split_once(' ').unwrap_or((order.trim(), "")) {
-            ("connect", _) => link.connect(),
+            ("connect", "") => link.connect(),
+            ("connect", request) => link.connect_from(request.into()),
             ("cancel", _) => link.cancel(),
             ("engine-ready", _) => link.engine(ready()),
             ("engine-error", _) => link.engine(EngineHealth { status: EngineStatus::Error, version: None }),

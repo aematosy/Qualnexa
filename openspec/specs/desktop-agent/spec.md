@@ -64,8 +64,8 @@ La app SHALL pedir la conexión y abrir el navegador en la página donde se perm
 
 #### Scenario: Desde la web
 
-- **WHEN** en macOS se pulsa Connect en la web, que abre `qualnexa://connect`
-- **THEN** la app se muestra y pide la conexión, sin leer nada más de esa dirección
+- **WHEN** en macOS se pulsa Connect en la web
+- **THEN** Allow aparece en esa misma pestaña, sin la ventana del Agent ni otro navegador
 
 ### Requirement: Identidad y credencial
 
@@ -94,10 +94,10 @@ Cuando Qualnexa ya no reconoce la credencial, la app MUST borrarla, dejar de env
 - **WHEN** se desconecta en la web y se vuelve a abrir la app
 - **THEN** sigue sin conectar hasta otro Allow
 
-#### Scenario: Ventana cerrada
+#### Scenario: Eligiendo una carpeta
 
-- **WHEN** se desconecta en la web con la ventana del Agent cerrada
-- **THEN** la ventana vuelve a mostrarse con el botón para conectar
+- **WHEN** se desconecta en la web con la ventana de carpetas abierta
+- **THEN** esa ventana se cierra y la siguiente petición abre otra
 
 ### Requirement: Seguir en segundo plano
 

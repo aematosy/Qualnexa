@@ -51,10 +51,10 @@ class Agent {
     return { code: answer.statusCode, body: answer.json() as Record<string, string> };
   }
 
-  async ask(): Promise<string> {
+  async ask(request?: string): Promise<string> {
     const prefix = randomBytes(6).toString("hex");
     this.pending = `qnr_${prefix}_${randomBytes(32).toString("hex")}`;
-    const { code, body } = await this.post("/pairings", { ...this.device, prefix, hash: createHash("sha256").update(this.pending).digest("hex") }, "");
+    const { code, body } = await this.post("/pairings", { ...this.device, prefix, hash: createHash("sha256").update(this.pending).digest("hex"), request }, "");
     assert.equal(code, 201, JSON.stringify(body));
     return body.id ?? "";
   }
@@ -254,4 +254,19 @@ test("asking without an end is stopped", async () => {
     codes.push((await app.inject({ method: "POST", url: "/api/runner/v1/pairings", payload: {} })).statusCode);
   }
   assert.ok(codes.includes(429));
+});
+
+test("the page that asked finds the request of its Agent, and nobody else's", async () => {
+  const agent = new Agent();
+  const request = randomUUID();
+  const find = async (payload: object) => { const answer = await app.inject({ method: "POST", url: "/api/runners/pairings/find", payload }); return { code: answer.statusCode, body: answer.json() }; };
+  assert.deepEqual((await find({ request })).body, {});
+  const id = await agent.ask(request);
+  assert.equal((await find({ request })).body.id, id);
+  assert.deepEqual((await find({ request: randomUUID() })).body, {});
+  assert.equal((await find({ request: "short" })).code, 400);
+  await agent.cancel(id);
+  assert.deepEqual((await find({ request })).body, {}, "one that ended is not shown");
+  account = { email: "member@team.test", role: "MEMBER" };
+  assert.equal((await find({ request })).code, 403);
 });

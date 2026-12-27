@@ -46,7 +46,8 @@ pub struct Shown {
 }
 
 enum Order {
-    Connect,
+    /// With the request of the page that asked, that shows it itself.
+    Connect(Option<String>),
     Cancel,
     Engine(EngineHealth),
     Stop(Sender<()>),
@@ -106,7 +107,12 @@ impl Link {
 
     /// Asks for permission. While it is being asked, opens the browser again.
     pub fn connect(&self) {
-        let _ = self.orders.send(Order::Connect);
+        let _ = self.orders.send(Order::Connect(None));
+    }
+
+    /// The same, from a page of Qualnexa: it finds `request` and asks there, without another browser.
+    pub fn connect_from(&self, request: String) {
+        let _ = self.orders.send(Order::Connect(Some(request)));
     }
 
     pub fn cancel(&self) {
@@ -154,7 +160,7 @@ impl Worker {
             doing = match order {
                 Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => self.go_on(doing),
-                Ok(Order::Connect) => self.connect(doing),
+                Ok(Order::Connect(request)) => self.connect(doing, request.as_deref()),
                 Ok(Order::Cancel) => self.cancel(doing),
                 Ok(Order::Engine(health)) => self.engine_changed(doing, health),
                 Ok(Order::Stop(done)) => {
@@ -170,23 +176,32 @@ impl Worker {
         }
     }
 
-    fn connect(&self, doing: Doing) -> Doing {
+    fn connect(&mut self, doing: Doing, request: Option<&str>) -> Doing {
         match doing {
-            Doing::Beating { .. } => return doing,
-            Doing::Waiting { ref pairing, .. } => {
+            Doing::Beating { .. } if request.is_none() => return doing,
+            // It may have been disconnected on the web a moment ago.
+            Doing::Beating { credential, failures, .. } => match self.beat(credential, failures) {
+                Doing::Nothing => {}
+                still => return still,
+            },
+            Doing::Waiting { ref pairing, .. } if request.is_none() => {
                 self.open_browser(pairing);
                 return doing;
             }
+            // Another page asks now: the earlier request is of nobody.
+            Doing::Waiting { pairing, credential, .. } => self.cloud.cancel(&pairing, &credential),
             Doing::Nothing => {}
         }
         self.show(Connection::Pairing);
         self.note(None);
         let asked = Credential::new().map_err(CloudError::Refused).and_then(|credential| {
-            self.cloud.ask(&self.device, self.engine.version.as_deref(), &credential).map(|pairing| (pairing, credential))
+            self.cloud.ask(&self.device, self.engine.version.as_deref(), &credential, request).map(|pairing| (pairing, credential))
         });
         match asked {
             Ok((pairing, credential)) => {
-                self.open_browser(&pairing);
+                if request.is_none() {
+                    self.open_browser(&pairing);
+                }
                 Doing::Waiting { pairing, credential, until: Instant::now() + PAIRING }
             }
             Err(CloudError::Unreachable(message) | CloudError::Refused(message)) => {

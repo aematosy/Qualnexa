@@ -160,7 +160,7 @@ fn it_is_allowed_once_and_remembered() {
     let (home, vault) = (tempfile::tempdir().unwrap(), Shared::default());
     let server = Server::start(allowing);
     let test = agent(&server, home.path(), vault.clone());
-    assert_eq!(test.link.shown().connection, Connection::Disconnected { message: None });
+    test.until("it does not say that it is not connected", |state| *state == Connection::Disconnected { message: None });
     test.link.engine(EngineHealth { status: EngineStatus::Ready, version: Some("0.3.0".into()) });
     test.link.connect();
     test.online();
@@ -335,4 +335,19 @@ fn the_waits_grow_up_to_a_minute_and_the_address_is_safe() {
         assert!(Cloud::new(bad).is_err(), "{bad}");
     }
     assert_eq!(Cloud::new("https://qualnexa.onrender.com/x?y").unwrap().server(), "https://qualnexa.onrender.com");
+}
+
+#[test]
+fn the_web_asks_right_after_disconnecting_it() {
+    let (home, server) = (tempfile::tempdir().unwrap(), Server::start(allowing));
+    let test = agent(&server, home.path(), MemoryVault::default());
+    test.link.connect();
+    test.online();
+    let page = "3f0c5a52-7d3f-4f0e-9d53-0d6f7a3b1c11";
+    // The Agent does not know yet that it was disconnected.
+    server.now(|asked| if asked.path == "/heartbeat" { (401, r#"{"code":"unknown_computer","message":"No."}"#.to_owned()) } else if asked.path.ends_with("/status") { (200, r#"{"status":"PENDING"}"#.to_owned()) } else { allowing(asked) });
+    test.link.connect_from(page.into());
+    test.until("it did not ask again", |state| *state == Connection::Pairing);
+    wait("the request was not sent", || server.asked("/pairings").iter().any(|one| one.body["request"] == page));
+    assert_eq!(test.opened.lock().unwrap().len(), 1, "the page that asked shows it: no other browser");
 }

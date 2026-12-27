@@ -50,6 +50,7 @@ const HOSTED_ROUTES = new Set([
 
   "GET /api/runners",
   "POST /api/runners/codes",
+  "POST /api/runners/pairings/find",
   "GET /api/runners/pairings/:id",
   "POST /api/runners/pairings/:id/allow",
   "POST /api/runners/pairings/:id/deny",

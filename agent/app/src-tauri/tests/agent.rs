@@ -33,7 +33,7 @@ impl Test {
         let (sender, asked) = channel();
         let agent = Agent::new(engine.into(), home.path(), home.path().join("engine.log"), |_| (), move |id| {
             let _ = sender.send(id);
-        });
+        }, || ());
         Self { agent, asked, home }
     }
 

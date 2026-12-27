@@ -13,7 +13,7 @@ The credential never travels in an address nor in an answer. The `pairingId` onl
 
 | Route | Who | Body | Answer |
 |---|---|---|---|
-| `POST pairings` | no one yet | device, `prefix`, `hash` | `201 {id, expiresAt}` |
+| `POST pairings` | no one yet | device, `prefix`, `hash`, `request` (optional: made by the page that opened the Agent, that finds this request with it) | `201 {id, expiresAt}` |
 | `POST pairings/:id/status` | the credential asked for | | `{status}`: `PENDING`, `AUTHORIZED`, `DENIED`, `EXPIRED` |
 | `POST pairings/:id/cancel` | the credential asked for | | `{ok}` |
 | `POST heartbeat` | an allowed credential | device, `protocol`, `engine`, `at` | `{status, nextMs}` |
@@ -21,7 +21,7 @@ The credential never travels in an address nor in an answer. The `pairingId` onl
 
 The device is `deviceId`, `name`, `platform`, `arch`, `agentVersion` and `engineVersion`. `deviceId` is random, is made the first time and does not change with the name of the computer. No folder, path nor project is sent with it.
 
-For the page: `GET /api/runners/pairings/:id` and `POST …/allow` and `…/deny`, only for administrators; `GET /api/runners?revoked=true` and `DELETE /api/runners/:id`.
+For the page: `POST /api/runners/pairings/find` with that `request`, `GET /api/runners/pairings/:id` and `POST …/allow` and `…/deny`, only for administrators; `GET /api/runners?revoked=true` and `DELETE /api/runners/:id`.
 
 ## Presence
 

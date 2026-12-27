@@ -53,6 +53,8 @@ const foundSchema = z.array(z.object({ id: z.string().regex(/^[\w-]{1,80}$/), na
 
 const folderSchema = z.object({ id: text(80), status: z.enum(["ADDED", "SEVERAL", "CANCELLED", "FAILED"]), projectId: text(80).optional(), message: text(1_000).optional() });
 
+/** Made by a page of Qualnexa for its Agent to be recognised. */
+const requestSchema = z.string().regex(/^[A-Za-z0-9-]{20,64}$/);
 const deviceSchema = z.object({
   deviceId: z.uuid(), name: z.string().trim().min(1).max(80), platform: z.string().regex(/^[a-z0-9]{1,20}$/), arch: z.string().regex(/^[a-z0-9_]{1,20}$/),
   agentVersion: text(40), engineVersion: text(40).optional(),
@@ -100,6 +102,13 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   // An Agent asks to be connected; these three are of the page where someone answers.
   const unknownPairing = { code: "unknown_pairing", message: "This request does not exist or is no longer valid. Press Connect again in Qualnexa Agent." };
   const answered = { PENDING: "", AUTHORIZED: "This request was already allowed.", DENIED: "This request was cancelled.", EXPIRED: "This request expired. Press Try Again in Qualnexa Agent." };
+
+  // Asked every second by the page whose button opened the Agent.
+  app.post("/api/runners/pairings/find", { preHandler: requireAdmin }, async (request, reply) => {
+    const parsed = z.object({ request: requestSchema }).safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    return { id: runners.pairings.find(parsed.data.request) };
+  });
 
   app.get<{ Params: { id: string } }>("/api/runners/pairings/:id", { preHandler: requireAdmin }, async (request, reply) =>
     runners.pairings.view(request.params.id) ?? reply.code(404).send(unknownPairing));
@@ -183,7 +192,7 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   // Without a token yet: only its hash is sent, and it opens nothing until someone allows it.
   app.post("/api/runner/v1/pairings", { bodyLimit: 10_000 }, async (request, reply) => {
     if (!attempts.allow(clientIp(request))) return reply.code(429).header("Retry-After", "60").send({ code: "rate_limited", message: "Too many attempts. Try again in a minute." });
-    const parsed = deviceSchema.extend({ prefix: z.string().regex(/^[0-9a-f]{12}$/), hash: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(request.body);
+    const parsed = deviceSchema.extend({ prefix: z.string().regex(/^[0-9a-f]{12}$/), hash: z.string().regex(/^[0-9a-f]{64}$/), request: requestSchema.optional() }).safeParse(request.body);
     if (!parsed.success) return invalid(reply, parsed.error);
     const created = runners.pairings.create(parsed.data);
     return created ? reply.code(201).header("Cache-Control", "no-store").send(created) : reply.code(503).send({ code: "busy", message: "Qualnexa has too many requests. Try again in a few minutes." });

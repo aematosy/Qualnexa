@@ -244,10 +244,17 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.28.1 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, sin publicar)
+### 1.28.2 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, sin publicar)
+
+- **La ventana de carpetas quedaba detrás de Chrome:** macOS no deja pasar al frente a una app en segundo plano. Ahora tiene nivel de ventana propio. Al desconectar se cierra; antes seguía abierta y bloqueaba las siguientes.
+- **Allow en la misma pestaña.** La web abre `qualnexa://connect?request=…&browser=…` y busca la petición con ese identificador (`POST /api/runners/pairings/find`, solo `ADMIN`). El identificador no es una credencial: permitir sigue pidiendo un administrador. El Agent no muestra su ventana ni abre otro navegador, y recuerda en cuál se usa Qualnexa para sus propios botones.
+- Connect justo tras Disconnect funciona aunque el Agent aún no lo sepa.
+- El Agent se entrega en una carpeta estable: macOS no registra `qualnexa://` de una app en `/private/tmp`.
+
+### 1.28.1 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-26)
 
 - Rediseño pedido por el usuario: entrada con el dibujo animado de la portada (sin el texto "Private space") y Settings → Computers con los proyectos de cada equipo y **Add a project**. Se quitó de la página la conexión con comando o código; el ejecutor por terminal sigue en el backend.
-- **Conectar de nuevo.** Tras Disconnect, el Agent seguía oculto y la web no podía despertarlo. Ahora muestra su ventana, y Connect abre `qualnexa://connect` (solo macOS; en Windows y Linux falta registrar la dirección y la web indica abrir el Agent).
+- **Conectar de nuevo.** Tras Disconnect, el Agent seguía oculto y la web no podía despertarlo. Connect abre `qualnexa://connect` (solo macOS; en Windows y Linux falta registrar la dirección y la web indica abrir el Agent).
 - La página abierta desde hace días se recarga al volver a ella si hay versión nueva (`lib/fresh-page.ts`): el usuario veía una pantalla ya retirada.
 - El Agent muestra "Starting…" mientras el sistema le da la credencial. Las pruebas las hace el usuario, por decisión suya; solo se compiló y se miraron las pantallas.
 

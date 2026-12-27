@@ -10,6 +10,8 @@ export interface PairingRequest extends DeviceDescription {
   /** Of the token that the Agent made and keeps. It opens nothing until someone allows it. */
   prefix: string;
   hash: string;
+  /** Made by the page of Qualnexa that asked the Agent to connect, to find this request. */
+  request?: string | undefined;
 }
 
 /** What an administrator sees before allowing it. */
@@ -41,6 +43,11 @@ export class Pairings {
     const expiresAt = this.now() + PAIRING_TTL_MS;
     this.requests.set(id, { ...request, status: "PENDING", expiresAt });
     return { id, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  /** The one that an Agent began for that page, while it can be allowed. */
+  find(request: string): string | undefined {
+    return [...this.requests].findLast(([, pairing]) => pairing.request === request && this.stateOf(pairing) === "PENDING")?.[0];
   }
 
   view(id: string): PairingView | undefined {

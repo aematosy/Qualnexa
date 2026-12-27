@@ -47,7 +47,7 @@ function ChooseFolder({ computer, asked, onAsked }: { computer: Computer; asked:
         {busy || open || reading ? <Loader2 size={20} className="shrink-0 animate-spin text-[var(--accent-strong)]" /> : <FolderOpen size={20} className="shrink-0 text-[var(--text-tertiary)]" />}
         <span className="min-w-0 flex-1" role="status">
           <span className="block text-[13px] font-medium">{open ? `Choose the folder in the window that opened on ${computer.name}` : reading ? "Reading the project" : `Choose a folder on ${computer.name}`}</span>
-          <span className="block text-[12px] text-[var(--text-tertiary)]">{!computer.choosesFolders ? notReady(computer) : open ? "If you do not see it, look behind this window" : choice?.status === "CANCELLED" ? "No folder was chosen. Try again when you want" : choice?.status === "SEVERAL" ? "It has several projects: add the ones you want below, or choose another folder" : `Opens ${explorer}. One project, or the folder with all of them`}</span>
+          <span className="block text-[12px] text-[var(--text-tertiary)]">{!computer.choosesFolders ? notReady(computer) : open ? "It is in front of this window" : choice?.status === "CANCELLED" ? "No folder was chosen. Try again when you want" : choice?.status === "SEVERAL" ? "It has several projects: add the ones you want below, or choose another folder" : `Opens ${explorer}. One project, or the folder with all of them`}</span>
         </span>
       </button>
     </div>
