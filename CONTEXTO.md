@@ -244,6 +244,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.27.1 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, sin publicar)
+
+- Settings → Computers: un equipo desconectado dice cómo volver a conectarlo desde el Agent. El método anterior queda plegado y con otro nombre: su botón parecía el de volver a conectar y abría el Qualnexa local.
+
 ### 1.27.0 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, publicada en Render el 2026-12-26)
 
 - El Agent se conecta con Allow, sin copiar nada: abre el navegador, un administrador lo permite y queda enlazado. Contrato en `agent/CLOUD.md`.

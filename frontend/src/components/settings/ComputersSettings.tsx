@@ -89,6 +89,7 @@ export function ComputersSettings() {
                   <tr key={computer.id}>
                     <td className="min-w-44">
                       <span className="break-words font-medium">{computer.name}</span>
+                      {computer.status === "REVOKED" && <p className="mt-0.5 text-[12.5px] text-[var(--text-tertiary)]">To connect it again, press <strong className="font-medium">Connect to Qualnexa</strong> in the Qualnexa Agent window of that computer.</p>}
                       {!computer.agentVersion && <Shared computer={computer} busy={busy} act={act} />}
                     </td>
                     <td className="whitespace-nowrap">{systemOf(computer)}</td>
@@ -118,9 +119,13 @@ export function ComputersSettings() {
         )}
       </Panel>
 
-      <Panel title="Run tests on a computer" description="Qualnexa Agent does not run tests from here yet. Meanwhile, this other way does, on macOS, Windows and Linux. Then choose its folders in Projects → Add project.">
-        <ConnectComputer key={computers?.length ?? 0} label="Connect a computer" />
-      </Panel>
+      <details className="panel rounded-panel p-5">
+        <summary className="cursor-pointer text-[13px] font-medium text-[var(--text-secondary)]">Run tests on a computer without Qualnexa Agent</summary>
+        <div className="mt-3 space-y-3">
+          <p className="max-w-xl text-[12.5px] leading-5 text-[var(--text-tertiary)]">The Agent does not run tests from here yet. This other way does, and it is not for connecting the Agent: it needs the latest Qualnexa downloaded and open on that computer. Then choose its folders in Projects → Add project.</p>
+          <ConnectComputer key={computers?.length ?? 0} label="Connect without the Agent" />
+        </div>
+      </details>
     </div>
   );
 }
