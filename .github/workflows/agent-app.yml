@@ -73,7 +73,8 @@ jobs:
       - if: runner.os == 'macOS'
         # Already built: on Intel, Homebrew takes longer than the whole job.
         run: |
-          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/postgres" @embedded-postgres/${{ matrix.platform }}@19.0.0-beta.20
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/postgres" @embedded-postgres/${{ matrix.platform }}@17.12.0-beta.19
+          (cd "$RUNNER_TEMP/postgres/node_modules/@embedded-postgres/${{ matrix.platform }}" && node scripts/hydrate-symlinks.js)
           echo "PGBIN=$RUNNER_TEMP/postgres/node_modules/@embedded-postgres/${{ matrix.platform }}/native/bin" >> "$GITHUB_ENV"
       - name: Connect it to a published Qualnexa
         run: |
