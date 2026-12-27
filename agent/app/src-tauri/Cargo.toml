@@ -1,6 +1,6 @@
 [package]
 name = "qualnexa-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "Runs the tests of this computer for Qualnexa"
 edition = "2024"
 publish = false
@@ -29,7 +29,13 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 whoami = "2.1"
 
+# On Linux it would need a library that many desktops do not have: opening the app again shows its window.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = "0.3"
 objc2-foundation = "0.3"
 
 [dev-dependencies]

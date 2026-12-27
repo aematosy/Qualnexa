@@ -2,11 +2,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use crate::engine::{Engine, EngineError};
-use crate::ipc::{EngineVersion, Project};
-use crate::roots::Roots;
+use crate::device::Credential;
+use crate::engine::Engine;
+use crate::folder;
+use crate::ipc::{EngineVersion, Message};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -16,46 +18,63 @@ pub enum EngineState {
     Failed { message: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
-pub enum Discovery {
-    None,
-    Running,
-    Found { project: Project },
-    Failed { message: String },
+/// What the engine does for Qualnexa, as it tells it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Work {
+    /// Names of the projects that can be run from Qualnexa.
+    #[serde(default)]
+    pub projects: Vec<String>,
+    /// The one that is running.
+    pub running: Option<String>,
+    /// Why it stopped working.
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct State {
     pub engine: EngineState,
-    /// The authorised folder.
-    pub folder: Option<String>,
-    pub discovery: Discovery,
+    pub work: Work,
+}
+
+/// What the engine needs to work for a Qualnexa.
+struct Access {
+    server: String,
+    credential: Credential,
 }
 
 pub struct Agent {
     engine_folder: PathBuf,
+    /// Where the engine keeps the folders that were chosen and what it runs.
+    work_folder: PathBuf,
     log: PathBuf,
     engine: Mutex<Option<Arc<Engine>>>,
-    roots: Mutex<Roots>,
+    access: Mutex<Option<Access>>,
     state: Mutex<State>,
     changed: Box<dyn Fn(&State) + Send + Sync>,
-    /// Starting, stopping and reading a folder, one after the other.
+    /// Opens the window to choose a folder; its answer comes to `chosen` with the same text.
+    pick: Box<dyn Fn(String) + Send + Sync>,
+    /// Starting and stopping, one after the other.
     turn: Mutex<bool>,
 }
 
 impl Agent {
     /// `settings` is the folder of the Agent; `changed` is called with each new state.
-    pub fn new(engine_folder: PathBuf, settings: &Path, log: PathBuf, changed: impl Fn(&State) + Send + Sync + 'static) -> Arc<Self> {
-        let roots = Roots::open(settings.join("folders.json"));
-        let folder = roots.current().map(|root| root.path.display().to_string());
+    pub fn new(
+        engine_folder: PathBuf,
+        settings: &Path,
+        log: PathBuf,
+        changed: impl Fn(&State) + Send + Sync + 'static,
+        pick: impl Fn(String) + Send + Sync + 'static,
+    ) -> Arc<Self> {
         Arc::new(Self {
             engine_folder,
+            work_folder: settings.join("engine"),
             log,
             engine: Mutex::new(None),
-            roots: Mutex::new(roots),
-            state: Mutex::new(State { engine: EngineState::Starting, folder, discovery: Discovery::None }),
+            access: Mutex::new(None),
+            state: Mutex::new(State { engine: EngineState::Starting, work: Work::default() }),
             changed: Box::new(changed),
+            pick: Box::new(pick),
             turn: Mutex::new(false),
         })
     }
@@ -70,7 +89,7 @@ impl Agent {
         (self.changed)(&state);
     }
 
-    /// Starts the engine, or starts it again. Then reads the folder that was authorised before.
+    /// Starts the engine, or starts it again.
     pub fn start(self: &Arc<Self>) {
         let ended = self.turn.lock().expect("no one panics with it");
         if *ended || matches!(self.state().engine, EngineState::Ready { .. }) {
@@ -79,12 +98,21 @@ impl Agent {
         self.engine.lock().expect("no one panics with it").take();
         self.change(|state| state.engine = EngineState::Starting);
 
-        let agent: Weak<Self> = Arc::downgrade(self);
-        let started = Engine::start(&self.engine_folder, &self.log, move |reason| {
-            if let Some(agent) = agent.upgrade() {
-                agent.lost(reason);
-            }
-        });
+        let (listening, dying): (Weak<Self>, Weak<Self>) = (Arc::downgrade(self), Arc::downgrade(self));
+        let started = Engine::start(
+            &self.engine_folder,
+            &self.log,
+            move |message| {
+                if let Some(agent) = listening.upgrade() {
+                    agent.heard(&message);
+                }
+            },
+            move |reason| {
+                if let Some(agent) = dying.upgrade() {
+                    agent.lost(reason);
+                }
+            },
+        );
         match started {
             Ok(engine) => {
                 let engine = Arc::new(engine);
@@ -94,72 +122,62 @@ impl Agent {
                 if engine.is_over() {
                     return self.lost("The engine stopped.".into());
                 }
-                self.read_folder();
+                self.put_to_work();
             }
             Err(error) => self.change(|state| state.engine = EngineState::Failed { message: error.to_string() }),
         }
     }
 
     fn lost(&self, reason: String) {
-        self.change(|state| {
-            state.engine = EngineState::Failed { message: reason };
-            if state.discovery == Discovery::Running {
-                state.discovery = Discovery::None;
-            }
-        });
+        self.change(|state| *state = State { engine: EngineState::Failed { message: reason }, work: Work::default() });
     }
 
-    /// What the person chose in the window of the system; nothing when they closed it.
-    pub fn chosen(&self, folder: Option<PathBuf>) {
-        let Some(folder) = folder else { return };
-        let ended = self.turn.lock().expect("no one panics with it");
-        if *ended {
-            return;
-        }
-        let allowed = self.roots.lock().expect("no one panics with it").allow(&folder);
-        match allowed {
-            Ok(path) => {
-                // Also when there is no engine to read it.
-                self.change(|state| state.folder = Some(path.display().to_string()));
-                self.read_folder();
-            }
-            // The one of before stays authorised, but it is not the one that was chosen now.
-            Err(message) => self.change(|state| {
-                state.folder = None;
-                state.discovery = Discovery::Failed { message: format!("{}: {message}", folder.display()) };
-            }),
-        }
-    }
-
-    /// Asks the engine what there is in the authorised folder.
-    fn read_folder(&self) {
-        let Some(engine) = self.engine.lock().expect("no one panics with it").clone() else { return };
-        let checked = {
-            let roots = self.roots.lock().expect("no one panics with it");
-            let Some(path) = roots.current().map(|root| root.path.clone()) else { return };
-            roots.check(&path)
-        };
-        let shown = checked.as_ref().ok().map(|(_, path)| path.display().to_string());
-        self.change(|state| {
-            state.folder = shown;
-            state.discovery = Discovery::Running;
-        });
-        let found = checked.and_then(|(root, path)| {
-            engine.discover(&root.to_string_lossy(), &path.to_string_lossy()).map_err(|error| {
-                // Whatever it was reading, it is not known how it is.
-                if !matches!(error, EngineError::Refused { .. }) {
-                    engine.stop();
-                    self.lost(error.to_string());
+    /// Something that the engine says without being asked.
+    fn heard(&self, message: &Message) {
+        match message.kind.as_str() {
+            "work.state" => {
+                if let Some(work) = message.payload.clone().and_then(|payload| serde_json::from_value(payload).ok()) {
+                    self.change(|state| state.work = work);
                 }
-                error.to_string()
-            })
-        });
-        self.change(|state| {
-            state.discovery = match found {
-                Ok(project) => Discovery::Found { project },
-                Err(message) => Discovery::Failed { message },
             }
-        });
+            "folder.needed" => {
+                if let Some(id) = message.text("id") {
+                    (self.pick)(id.into());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Qualnexa allows this computer with that credential; with nothing, it no longer does.
+    pub fn allow(&self, server: &str, credential: Option<&Credential>) {
+        *self.access.lock().expect("no one panics with it") = credential.map(|credential| Access { server: server.into(), credential: credential.clone() });
+        self.put_to_work();
+    }
+
+    /// The credential goes by the input of the engine: no file, argument or environment has it.
+    fn put_to_work(&self) {
+        let access = self.access.lock().expect("no one panics with it");
+        let Some(engine) = self.engine.lock().expect("no one panics with it").clone() else { return };
+        // One that ended says it by itself.
+        let _ = match &*access {
+            Some(Access { server, credential }) => {
+                engine.tell("work.start", Some(json!({ "server": server, "token": credential.reveal(), "directory": self.work_folder })))
+            }
+            None => engine.tell("work.stop", None),
+        };
+    }
+
+    /// What the person chose for the request `id`; nothing when they closed the window.
+    pub fn chosen(&self, id: &str, chosen: Option<PathBuf>) {
+        let answer = match chosen.as_deref().map(folder::check) {
+            None => json!({ "id": id }),
+            Some(Ok(path)) => json!({ "id": id, "path": path }),
+            Some(Err(problem)) => json!({ "id": id, "problem": problem }),
+        };
+        if let Some(engine) = self.engine.lock().expect("no one panics with it").clone() {
+            let _ = engine.tell("folder.chosen", Some(answer));
+        }
     }
 
     /// The process of the engine, while there is one.
@@ -167,16 +185,18 @@ impl Agent {
         self.engine.lock().expect("no one panics with it").as_ref().map(|engine| engine.id())
     }
 
-    /// Ends the engine. Nothing can be started afterwards.
+    /// Ends the engine, that cancels what it was running. Nothing can be started afterwards.
     pub fn end(&self) {
-        // First the engine: something may be waiting for its answer. Then the one that was starting, if it was.
+        // First the one that works; then the one that was starting, if it was.
         for _ in 0..250 {
-            if let Some(engine) = self.engine.lock().expect("no one panics with it").take() {
+            let working = self.engine.lock().expect("no one panics with it").take();
+            if let Some(engine) = working {
                 engine.stop();
             }
             if let Ok(mut ended) = self.turn.try_lock() {
                 *ended = true;
-                if let Some(engine) = self.engine.lock().expect("no one panics with it").take() {
+                let started = self.engine.lock().expect("no one panics with it").take();
+                if let Some(engine) = started {
                     engine.stop();
                 }
                 return;

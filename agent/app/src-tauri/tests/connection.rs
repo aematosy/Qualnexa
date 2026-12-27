@@ -118,16 +118,24 @@ impl Vault for Broken {
 struct Test {
     link: Link,
     opened: Arc<Mutex<Vec<String>>>,
+    /// What the engine receives: a credential, or that there is none.
+    allowed: Arc<Mutex<Vec<Option<Credential>>>>,
 }
 
 fn agent(server: &Server, home: &Path, vault: impl Vault + 'static) -> Test {
     let opened: Arc<Mutex<Vec<String>>> = Arc::default();
     let browser = opened.clone();
+    let allowed: Arc<Mutex<Vec<Option<Credential>>>> = Arc::default();
+    let engine = allowed.clone();
+    let address = server.address.clone();
     let link = Link::start(Cloud::new(&server.address).unwrap(), Device::open(&home.join("device.json")).unwrap(), Box::new(vault), |_| {}, move |address| {
         browser.lock().unwrap().push(address.into());
         Ok(())
+    }, move |given, credential| {
+        assert_eq!(given, address);
+        engine.lock().unwrap().push(credential.cloned());
     });
-    Test { link, opened }
+    Test { link, opened, allowed }
 }
 
 impl Test {
@@ -271,6 +279,8 @@ fn one_that_is_disconnected_forgets_its_credential() {
     let revoked = |asked: &Asked| if asked.path == "/heartbeat" { (401, r#"{"code":"unknown_computer","message":"No."}"#.to_owned()) } else { allowing(asked) };
     server.now(revoked);
     test.until("it does not notice", |state| *state == Connection::Revoked);
+    wait("the engine keeps working", || test.allowed.lock().unwrap().len() == 2);
+    assert!(matches!(test.allowed.lock().unwrap()[..], [Some(_), None]), "once each");
     assert!(vault.read(&server.address).unwrap().is_none());
     let beats = server.asked("/heartbeat").len();
     std::thread::sleep(Duration::from_millis(1_500));

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-qualnexa"
+description = "Enables the open_qualnexa command without any pre-configured scope."
+commands.allow = ["open_qualnexa"]
+
+[[permission]]
+identifier = "deny-open-qualnexa"
+description = "Denies the open_qualnexa command without any pre-configured scope."
+commands.deny = ["open_qualnexa"]

@@ -62,6 +62,7 @@ pub struct Link {
     shown: Arc<Mutex<Shown>>,
 }
 
+type Allowed = Box<dyn Fn(&str, Option<&Credential>) + Send>;
 type Opener = Box<dyn Fn(&str) -> Result<(), String> + Send>;
 
 struct Worker {
@@ -72,22 +73,27 @@ struct Worker {
     shown: Arc<Mutex<Shown>>,
     changed: Box<dyn Fn(&Shown) + Send>,
     open: Opener,
+    allowed: Allowed,
+    /// Whether `allowed` has the credential.
+    given: bool,
 }
 
 impl Link {
-    /// `open` opens an address in the browser of the person.
+    /// `open` opens an address in the browser of the person. `allowed` receives the
+    /// credential when Qualnexa accepts it, and nothing when it no longer does.
     pub fn start(
         cloud: Cloud,
         device: Device,
         vault: Box<dyn Vault>,
         changed: impl Fn(&Shown) + Send + 'static,
         open: impl Fn(&str) -> Result<(), String> + Send + 'static,
+        allowed: impl Fn(&str, Option<&Credential>) + Send + 'static,
     ) -> Self {
         let first = Shown { server: cloud.server().into(), name: device.name.clone(), connection: Connection::Disconnected { message: None }, note: None };
         let shown = Arc::new(Mutex::new(first));
         let (orders, received) = channel();
         let engine = EngineHealth { status: EngineStatus::Starting, version: None };
-        let worker = Worker { cloud, device, vault, engine, shown: shown.clone(), changed: Box::new(changed), open: Box::new(open) };
+        let worker = Worker { cloud, device, vault, engine, shown: shown.clone(), changed: Box::new(changed), open: Box::new(open), allowed: Box::new(allowed), given: false };
         thread::spawn(move || worker.run(&received));
         Self { orders, shown }
     }
@@ -214,7 +220,7 @@ impl Worker {
         doing
     }
 
-    fn go_on(&self, doing: Doing) -> Doing {
+    fn go_on(&mut self, doing: Doing) -> Doing {
         match doing {
             Doing::Nothing => Doing::Nothing,
             Doing::Waiting { pairing, credential, until } => match self.cloud.state(&pairing, &credential) {
@@ -243,14 +249,19 @@ impl Worker {
         }
     }
 
-    fn beat(&self, credential: Credential, failures: u32) -> Doing {
+    fn beat(&mut self, credential: Credential, failures: u32) -> Doing {
         let (failures, wait) = match self.cloud.heartbeat(&self.device, &self.engine, &credential) {
             Ok(wait) => {
                 self.show(Connection::Online);
+                if !std::mem::replace(&mut self.given, true) {
+                    (self.allowed)(self.cloud.server(), Some(&credential));
+                }
                 (0, wait)
             }
             Err(CloudError::Unauthorized) => {
                 self.show(Connection::Revoked);
+                self.given = false;
+                (self.allowed)(self.cloud.server(), None);
                 if let Err(error) = self.vault.delete(self.cloud.server()) {
                     self.note(Some(format!("The permission, which no longer works, could not be deleted from the system: {error}")));
                 }

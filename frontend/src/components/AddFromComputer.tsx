@@ -4,12 +4,17 @@ import { FolderOpen, Loader2 } from "lucide-react";
 
 import type { Computer } from "../types/computer";
 import { api } from "../lib/session";
-import { ConnectComputer } from "./settings/ConnectComputer";
 import { FoundProjects } from "./settings/FoundProjects";
 import { Alert, RowsSkeleton } from "./ui";
 
 const REFRESH_MS = 1_500;
 const EXPLORER: Record<string, string> = { darwin: "Finder", win32: "the File Explorer" };
+
+/** Why its file explorer cannot be opened yet. */
+function notReady({ agentVersion, engine }: Computer): string {
+  if (!agentVersion) return "Connecting, or it needs the latest Qualnexa";
+  return engine === "ERROR" ? "Its engine is not running: press Retry in Qualnexa Agent" : "Getting ready. If it stays like this, update Qualnexa Agent on it";
+}
 
 /** Opens the file explorer of a computer. `asked` is the window this dialog opened, not an earlier one. */
 function ChooseFolder({ computer, asked, onAsked }: { computer: Computer; asked: string | undefined; onAsked: (id: string) => void }) {
@@ -41,7 +46,7 @@ function ChooseFolder({ computer, asked, onAsked }: { computer: Computer; asked:
         {busy || open || reading ? <Loader2 size={20} className="shrink-0 animate-spin text-[var(--accent-strong)]" /> : <FolderOpen size={20} className="shrink-0 text-[var(--text-tertiary)]" />}
         <span className="min-w-0 flex-1" role="status">
           <span className="block text-[13px] font-medium">{open ? `Choose the folder in the window that opened on ${computer.name}` : reading ? "Reading the project" : `Choose a folder on ${computer.name}`}</span>
-          <span className="block text-[12px] text-[var(--text-tertiary)]">{!computer.choosesFolders ? "Connecting, or it needs the latest Qualnexa" : open ? "If you do not see it, look behind this window" : choice?.status === "CANCELLED" ? "No folder was chosen. Try again when you want" : choice?.status === "SEVERAL" ? "It has several projects: add the ones you want below, or choose another folder" : `Opens ${explorer}. One project, or the folder with all of them`}</span>
+          <span className="block text-[12px] text-[var(--text-tertiary)]">{!computer.choosesFolders ? notReady(computer) : open ? "If you do not see it, look behind this window" : choice?.status === "CANCELLED" ? "No folder was chosen. Try again when you want" : choice?.status === "SEVERAL" ? "It has several projects: add the ones you want below, or choose another folder" : `Opens ${explorer}. One project, or the folder with all of them`}</span>
         </span>
       </button>
     </div>
@@ -65,8 +70,7 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
     let timer: number | undefined;
     async function load() {
       try {
-        // The ones with Qualnexa Agent do not run projects from here yet.
-        const items = (await api<Computer[]>("/api/runners")).filter((item) => !item.agentVersion);
+        const items = await api<Computer[]>("/api/runners");
         if (stopped) return;
         setComputers(items);
         setError(null);
@@ -100,10 +104,13 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
         </div>
       ))}
       {online.length === 0 && (
-        <div className="space-y-3">
-          <p className="text-[var(--text-tertiary)]">{computers.length === 0 ? "Connect the computer that has your tests, only the first time. Then a button here opens its file explorer to choose the folder." : `${computers.map((computer) => computer.name).join(", ")} ${computers.length === 1 ? "is" : "are"} off or asleep. Turn it on, or connect another one.`}</p>
-          <ConnectComputer label={computers.length === 0 ? "Connect this computer" : "Connect another computer"} />
-        </div>
+        <p role="status" className="flex items-start gap-3 rounded-control border border-dashed border-[var(--hairline-heavy)] px-4 py-5">
+          <Loader2 size={20} className="shrink-0 animate-spin text-[var(--text-tertiary)]" />
+          <span>
+            <span className="block font-medium">{computers.length === 0 ? "Waiting for your computer" : `Waiting for ${computers.map((computer) => computer.name).join(", ")}`}</span>
+            <span className="block text-[12px] text-[var(--text-tertiary)]">Open Qualnexa Agent on the one that has your tests{computers.length === 0 && <> and press <strong className="font-medium">Connect to Qualnexa</strong></>}. It appears here by itself.</span>
+          </span>
+        </p>
       )}
     </div>
   );

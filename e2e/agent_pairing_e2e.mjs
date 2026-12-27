@@ -10,45 +10,18 @@
  * It uses a name of its own in the safe place, and leaves nothing there.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
+import { Agent } from "./agent-link.mjs";
 import { Person, Published, stop, until } from "./published.mjs";
 
-const repository = dirname(dirname(fileURLToPath(import.meta.url)));
-const program = join(repository, "agent/app/src-tauri/target/debug/examples", process.platform === "win32" ? "link.exe" : "link");
-assert.ok(existsSync(program), "Build it first: cargo build --example link");
 const base = mkdtempSync(join(tmpdir(), "qualnexa-pairing-"));
 const VAULT = `com.qualnexa.agent.e2e-${process.pid}`;
-let published, said = "";
+let published;
 const ok = (text) => console.log(`OK  ${text}`);
-
-/** The Agent of one computer. */
-class Agent {
-  constructor(name) { this.home = join(base, name); this.vault = `${VAULT}-${name}`; mkdirSync(this.home); }
-  open() {
-    this.said = [];
-    this.app = spawn(program, [published.url, this.home, this.vault], { stdio: ["pipe", "pipe", "inherit"] });
-    createInterface({ input: this.app.stdout }).on("line", (line) => { said += line; this.said.push(JSON.parse(line)); });
-    return this;
-  }
-  order(text) { this.app.stdin.write(`${text}\n`); }
-  is = (status, seconds) => until(() => `the Agent to be ${status}: ${JSON.stringify(this.said)}`, () => this.said.findLast((one) => one.status)?.status === status, seconds);
-  /** What the browser that it opens shows after /#/pair/. */
-  async connect() {
-    const before = this.said.length;
-    this.order("connect");
-    const { opened } = await until("the browser", () => this.said.slice(before).find((one) => one.opened));
-    assert.ok(opened.startsWith(`${published.url}/#/pair/`));
-    return opened.split("/").at(-1);
-  }
-  async close() { const ended = new Promise((done) => this.app.once("exit", done)); this.order("stop"); assert.equal(await ended, 0); }
-}
 
 const agents = [];
 try {
@@ -61,8 +34,8 @@ try {
   const allow = async (id) => { const { code, body } = await admin.ask("POST", `/api/runners/pairings/${id}/allow`); assert.equal(code, 200, JSON.stringify(body)); return body.id; };
 
   // Another computer whose Agent is killed: later nobody says goodbye.
-  const killed = new Agent("killed").open();
-  const agent = new Agent("mine").open();
+  const killed = new Agent(published, join(base, "killed"), `${VAULT}-killed`).open();
+  const agent = new Agent(published, join(base, "mine"), `${VAULT}-mine`).open();
   agents.push(killed, agent);
   const killedId = await allow(await killed.connect());
   await killed.is("online");
@@ -137,7 +110,7 @@ try {
   await killed.is("online");
   const files = [agent, killed].flatMap(({ home }) => readdirSync(home).map((file) => [file, readFileSync(join(home, file), "utf8")]));
   assert.deepEqual(files.map(([name]) => name), ["device.json", "device.json"]);
-  for (const text of [published.log, said, ...files.map(([, content]) => content)]) assert.ok(!/qnr_[0-9a-f]{12}_/.test(text), "a credential was written");
+  for (const text of [published.log, killed.all, agent.all, ...files.map(([, content]) => content)]) assert.ok(!/qnr_[0-9a-f]{12}_/.test(text), "a credential was written");
   ok("no credential in the files of the Agent nor in what the server and the Agent write");
   for (const one of await computers()) await admin.ask("DELETE", `/api/runners/${one.id}`);
   for (const one of agents) { one.order("engine-ready"); one.order("engine-error"); await one.is("revoked"); }

@@ -110,6 +110,12 @@ function App({ session }: { session: Session }) {
   // Screen a run was opened from; a run opened by its address has none.
   const [cameFrom, setCameFrom] = useState<AppRoute | null>(null);
 
+  /** Projects, with its window to add one. Going there closes the windows first. */
+  function chooseFolder() {
+    window.addEventListener("hashchange", () => setAddProjectOpen(true), { once: true });
+    navigate({ view: "SECTION", section: "PROJECTS" });
+  }
+
   // Going to another screen, also with the browser's back button, leaves its windows behind.
   useEffect(() => {
     const closeWindows = () => {
@@ -295,7 +301,7 @@ function App({ session }: { session: Session }) {
         return <AiInsightsView focusExecutionId={route.executionId} onOpenReport={openRun} />;
 
       case "PAIR":
-        return <PairComputerView key={route.pairingId} pairingId={route.pairingId} canAllow={session.user.role === "ADMIN"} />;
+        return <PairComputerView key={route.pairingId} pairingId={route.pairingId} canAllow={session.user.role === "ADMIN"} onChooseFolder={chooseFolder} />;
 
       case "SETTINGS":
         return <SettingsView session={session} tab={route.tab} onOpenReport={openRun} />;

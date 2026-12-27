@@ -20,7 +20,7 @@ const REFRESH_MS = 5_000;
 type Act = (work: () => Promise<void>) => Promise<void>;
 const urlOf = (computer: Computer) => `/api/runners/${encodeURIComponent(computer.id)}`;
 
-/** What a computer without the Agent shares, and with whom. */
+/** What a computer shares, and with whom. */
 function Shared({ computer, busy, act }: { computer: Computer; busy: boolean; act: Act }) {
   return (
     <div className="text-[12.5px] text-[var(--text-tertiary)]">
@@ -90,7 +90,7 @@ export function ComputersSettings() {
                     <td className="min-w-44">
                       <span className="break-words font-medium">{computer.name}</span>
                       {computer.status === "REVOKED" && <p className="mt-0.5 text-[12.5px] text-[var(--text-tertiary)]">To connect it again, press <strong className="font-medium">Connect to Qualnexa</strong> in the Qualnexa Agent window of that computer.</p>}
-                      {!computer.agentVersion && <Shared computer={computer} busy={busy} act={act} />}
+                      {computer.status !== "REVOKED" && <Shared computer={computer} busy={busy} act={act} />}
                     </td>
                     <td className="whitespace-nowrap">{systemOf(computer)}</td>
                     <td className="whitespace-nowrap">{computer.agentVersion ?? "–"}</td>
@@ -122,7 +122,7 @@ export function ComputersSettings() {
       <details className="panel rounded-panel p-5">
         <summary className="cursor-pointer text-[13px] font-medium text-[var(--text-secondary)]">Run tests on a computer without Qualnexa Agent</summary>
         <div className="mt-3 space-y-3">
-          <p className="max-w-xl text-[12.5px] leading-5 text-[var(--text-tertiary)]">The Agent does not run tests from here yet. This other way does, and it is not for connecting the Agent: it needs the latest Qualnexa downloaded and open on that computer. Then choose its folders in Projects → Add project.</p>
+          <p className="max-w-xl text-[12.5px] leading-5 text-[var(--text-tertiary)]">The way there was before the Agent. It is not for connecting the Agent: it needs the latest Qualnexa downloaded and open on that computer.</p>
           <ConnectComputer key={computers?.length ?? 0} label="Connect without the Agent" />
         </div>
       </details>

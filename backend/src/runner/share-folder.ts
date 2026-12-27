@@ -1,9 +1,8 @@
 import { statSync } from "node:fs";
 import { basename } from "node:path";
 
-import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 import { readConfig, withFolder, withRoot, writeConfig } from "./config.js";
-import { ProjectFinder } from "./find-projects.js";
+import { ProjectFinder, type Inspector } from "./find-projects.js";
 
 /** Opens the window of this system to choose a folder; undefined when the person closes it. */
 export type PickFolder = (signal: AbortSignal, startIn?: string) => Promise<string | undefined>;
@@ -15,7 +14,7 @@ export class NoPickerError extends Error {}
 export type Shared = { type: "ONE"; id: string; name: string; summary: string } | { type: "SEVERAL"; found: { shownPath: string; frameworks: string[] }[] };
 
 /** Shares a folder of this computer. Fails when it has no tests, or cannot be read. */
-export async function shareFolder(path: string, inspection: ProjectInspectionService): Promise<Shared> {
+export async function shareFolder(path: string, inspection: Inspector): Promise<Shared> {
   if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`That folder does not exist: ${path}`);
 
   const name = basename(path) || path;

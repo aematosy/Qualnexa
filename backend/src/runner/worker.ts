@@ -9,13 +9,12 @@ import { readLogEntries } from "../core/execution/execution-log-store.js";
 import type { ExecutionService } from "../core/execution/execution-service.js";
 import type { ExecutionJob } from "../core/execution/model.js";
 import { prepareExecutionPlan } from "../core/execution/prepare-plan.js";
-import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 import type { ProjectManifest } from "../core/project/model.js";
 import { run } from "../infrastructure/persistence/database.js";
 import { MAX_RESULT_BYTES, type FolderAnswer, type RunnerEvents, type RunnerResult, type RunnerTask, type ShareChange, type SharedProject } from "../core/runners/protocol.js";
 import { RefusedError, type RunnerClient } from "./client.js";
 import { configVersion, readConfig, withFolder, writeConfig, type SharedFolder } from "./config.js";
-import { ProjectFinder, type FoundProject } from "./find-projects.js";
+import { ProjectFinder, type FoundProject, type Inspector } from "./find-projects.js";
 import { NoPickerError, shareFolder, type PickFolder } from "./share-folder.js";
 import { beginWork, clearWork, forgetOldWork, keepWork, KEEP_DAYS, undoWork } from "./work.js";
 
@@ -28,15 +27,25 @@ const BATCH_CHARS = 1_000_000;
 /** Room for the report and the envelope of the request. */
 const MAX_FILES_BYTES = MAX_RESULT_BYTES - 1024 * 1024;
 
+/** For whoever shows it on this computer. */
+export interface WorkerState {
+  /** Names of the projects that can be run from Qualnexa. */
+  projects: string[];
+  /** The one that is running. */
+  running?: string | undefined;
+}
+
 export interface WorkerOptions {
   client: RunnerClient;
-  inspection: ProjectInspectionService;
+  inspection: Inspector;
   execution: ExecutionService;
   log: (text: string) => void;
   signal: AbortSignal;
   reportEveryMs?: number | undefined;
   /** Without it this program opens no window. */
   pickFolder?: PickFolder | undefined;
+  /** Called when what it shares, or what it is running, changes. */
+  onState?: ((state: WorkerState) => void) | undefined;
 }
 
 /** A name of environment, never something the command line could read as an option. */
@@ -67,6 +76,7 @@ export class RunnerWorker {
   private readonly finder: ProjectFinder;
   private found: FoundProject[] = [];
   private choosing = false;
+  private state: WorkerState = { projects: [] };
 
   constructor(private readonly options: WorkerOptions) {
     this.finder = new ProjectFinder(options.inspection);
@@ -93,6 +103,11 @@ export class RunnerWorker {
         await this.pause(failures);
       }
     }
+  }
+
+  private tell(change: Partial<WorkerState>): void {
+    this.state = { ...this.state, ...change };
+    this.options.onState?.(this.state);
   }
 
   private async pause(failures: number): Promise<void> {
@@ -168,6 +183,7 @@ export class RunnerWorker {
     if (content !== this.shared) {
       await this.options.client.share(projects, offered);
       this.shared = content;
+      this.tell({ projects: projects.map((project) => project.name) });
       this.options.log(projects.length > 0 ? `Sharing: ${projects.map((project) => `${project.name} (${project.testCatalog.testCount} tests)`).join(", ")}.` : "No project is shared yet.");
       if (offered.length > 0) this.options.log(`Can be added from Qualnexa: ${offered.map((item) => item.path).join(", ")}.`);
     }
@@ -243,13 +259,15 @@ export class RunnerWorker {
     }
 
     log(`Running ${folder.name}${task.environment ? ` (${task.environment})` : ""}.`);
+    this.tell({ running: folder.name });
     const finished = await this.follow(task, job.id);
     const { files, left } = filesOf(finished);
     if (left.length > 0) log(`Too large to send: ${left.join(", ")}.`);
     const { status, startedAt, finishedAt, durationMs, exitCode, command, result } = finished;
     const error = status === "CANCELLED" && this.options.signal.aborted ? "The runner was stopped on its computer." : finished.error;
     const confirmed = await this.report(task.executionId, { status, startedAt, finishedAt, durationMs, exitCode, command, result, error }, files);
-    log(`Finished ${folder?.name}: ${finished.status}.`);
+    this.tell({ running: undefined });
+    log(`Finished ${folder.name}: ${finished.status}.`);
 
     if (confirmed && left.length === 0) {
       clearWork(task.executionId);

@@ -1,5 +1,5 @@
 //! The engine as a process of the Agent: starting it, speaking to it, noticing
-//! that it ended, and ending it. What it does with a project is not known here.
+//! that it ended, and ending it. What it does with the tests is not known here.
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::ipc::{EngineVersion, Message, PROTOCOL, Project};
+use crate::ipc::{EngineVersion, Message, PROTOCOL};
 
 /// The first time, the system may check the whole program before it starts.
 const START: Duration = Duration::from_secs(30);
-const DISCOVERY: Duration = Duration::from_secs(120);
-const STOP: Duration = Duration::from_secs(5);
+/// A little more than the engine takes to cancel what it was running and tell it.
+const STOP: Duration = Duration::from_secs(9);
 const MAX_LINE: u64 = 8 * 1024 * 1024;
 const MAX_LOG: u64 = 5 * 1024 * 1024;
 
@@ -59,8 +59,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Starts the package in `folder` and greets it. `ended` is called once if it ends later without being asked to.
-    pub fn start(folder: &Path, log: &Path, ended: impl FnOnce(String) + Send + 'static) -> Result<Self, EngineError> {
+    /// Starts the package in `folder` and greets it. `said` receives what nobody asked for; `ended` is called once if it ends later without being asked to.
+    pub fn start(folder: &Path, log: &Path, said: impl Fn(Message) + Send + 'static, ended: impl FnOnce(String) + Send + 'static) -> Result<Self, EngineError> {
         let mut child = command(folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -77,7 +77,7 @@ impl Engine {
         {
             let (stopping, greeted, over) = (stopping.clone(), greeted.clone(), over.clone());
             thread::spawn(move || {
-                let reason = listen(output, &sender);
+                let reason = listen(output, &sender, said);
                 let _ = sender.send(Heard::Broken(reason.clone()));
                 over.store(true, Ordering::SeqCst);
                 if greeted.load(Ordering::SeqCst) && !stopping.load(Ordering::SeqCst) {
@@ -107,12 +107,9 @@ impl Engine {
         payload(answer)
     }
 
-    /// `root` is authorised; `path` is it or a folder inside it.
-    pub fn discover(&self, root: &str, path: &str) -> Result<Project, EngineError> {
-        let answer = self.ask("discover", Some(json!({ "root": root, "path": path })), "discovery.completed", DISCOVERY)?;
-        payload::<Value>(answer).and_then(|value| {
-            serde_json::from_value(value["project"].clone()).map_err(|error| not_understood(&error.to_string()))
-        })
+    /// Sends a message that has no answer, or whose answer comes by itself.
+    pub fn tell(&self, kind: &str, content: Option<Value>) -> Result<(), EngineError> {
+        self.send(&Message::new(kind, content))
     }
 
     /// Sends a message and waits for its last answer. One at a time.
@@ -129,7 +126,7 @@ impl Engine {
                     return Err(if code == "PROTOCOL_MISMATCH" { EngineError::Incompatible(text) } else { EngineError::Refused { code, message: text } });
                 }
                 Ok(Heard::Message(answer)) if answer.kind == expected && answer.reply_to.as_deref() == Some(&message.message_id) => return Ok(answer),
-                // The start of a discovery, or the late answer to one that was given up.
+                // The late answer to one that was given up.
                 Ok(Heard::Message(_)) => {}
                 Ok(Heard::Broken(error)) => return Err(error),
                 Err(RecvTimeoutError::Timeout) => return Err(EngineError::Silent("The engine does not answer.".into())),
@@ -158,7 +155,7 @@ impl Engine {
         self.child.lock().expect("no one panics with it").id()
     }
 
-    /// Asks it to end and waits; ends it if it does not. Does not wait for what it was doing.
+    /// Asks it to end and waits; ends it if it does not.
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         let _ = self.send(&Message::new("shutdown", None));
@@ -194,6 +191,9 @@ fn command(folder: &Path) -> Command {
     let node: PathBuf = folder.join("runtime").join(if cfg!(windows) { "node.exe" } else { "node" });
     let mut command = Command::new(node);
     command.arg("--use-system-ca").arg(folder.join("engine").join("engine.mjs")).arg("ipc");
+    for (name, value) in crate::terminal::environment() {
+        command.env(name, value);
+    }
     if let Some(options) = std::env::var_os("NODE_OPTIONS") {
         command.env("QUALNEXA_PROJECT_NODE_OPTIONS", options).env_remove("NODE_OPTIONS");
     }
@@ -215,7 +215,7 @@ fn log_file(path: &Path) -> std::io::Result<File> {
 }
 
 /// Reads messages until there are no more, or one is not of this protocol. Says why it stopped.
-fn listen(output: impl Read, sender: &Sender<Heard>) -> EngineError {
+fn listen(output: impl Read, sender: &Sender<Heard>, said: impl Fn(Message)) -> EngineError {
     let mut output = BufReader::new(output);
     loop {
         let mut line = Vec::new();
@@ -233,7 +233,8 @@ fn listen(output: impl Read, sender: &Sender<Heard>) -> EngineError {
             Some(version) => return EngineError::Incompatible(format!("This engine is not of this Agent: it speaks version {version} of the protocol and the Agent version {PROTOCOL}.")),
             None => return not_understood("it has no version"),
         }
-        match serde_json::from_value(value) {
+        match serde_json::from_value::<Message>(value) {
+            Ok(message) if message.reply_to.is_none() => said(message),
             Ok(message) => {
                 if sender.send(Heard::Message(message)).is_err() {
                     return EngineError::NotRunning("The engine is not being used.".into());

@@ -11,6 +11,7 @@ import { RUNNER_PROTOCOL } from "../core/runners/protocol.js";
 import { serveAgent } from "./ipc.js";
 import { start } from "./start.js";
 import { endWithThisProcess } from "./windows-job.js";
+import { doWork } from "./work-session.js";
 import { messageOf } from "./worker.js";
 
 // The launcher sets aside the options meant for the Node.js of the projects.
@@ -49,8 +50,8 @@ try {
         about: { engineVersion: packaged().version, nodeVersion: process.versions.node, os: process.platform, arch: process.arch },
         inspection: createInspectionService(),
         allowOnly,
+        work: doWork,
       });
-      // What was still being read is not waited for; the last message is.
       write("", () => process.exit());
       break;
     }

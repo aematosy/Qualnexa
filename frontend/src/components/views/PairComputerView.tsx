@@ -19,13 +19,13 @@ interface Pairing {
 
 const COMPUTERS = formatRoute({ view: "SETTINGS", tab: "COMPUTERS" });
 const ENDED = {
-  AUTHORIZED: "This computer is connected. You can close this page and go back to Qualnexa Agent.",
+  AUTHORIZED: "This computer is connected. Qualnexa Agent goes on in the background: choose here the folder of your tests.",
   DENIED: "It was not allowed. You can close this page.",
   EXPIRED: "This request expired. Press Try Again in Qualnexa Agent.",
 };
 
 /** The page that Qualnexa Agent opens: someone of the team allows its computer, or not. */
-export function PairComputerView({ pairingId, canAllow }: { pairingId: string; canAllow: boolean }) {
+export function PairComputerView({ pairingId, canAllow, onChooseFolder }: { pairingId: string; canAllow: boolean; onChooseFolder: () => void }) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +56,7 @@ export function PairComputerView({ pairingId, canAllow }: { pairingId: string; c
       await api(`${url}/${action}`, { method: "POST" });
       setPairing((current) => current && { ...current, status: action === "allow" ? "AUTHORIZED" : "DENIED" });
       setError(null);
+      if (action === "allow") onChooseFolder();
     } catch (cause) {
       // It may have expired, or someone else answered: show how it is now.
       await load();
@@ -82,7 +83,7 @@ export function PairComputerView({ pairingId, canAllow }: { pairingId: string; c
               {pairing.status === "PENDING" ? (
                 <>
                   <p>Allow it only if you just pressed <strong>Connect to Qualnexa</strong> on this computer. If someone sent you this link, do not allow it.</p>
-                  <p className="text-[var(--text-tertiary)]">Your team will see its name, its system and whether it is on. It does not send your folders or your code.</p>
+                  <p className="text-[var(--text-tertiary)]">Your team will see its name, its system and whether it is on. It only reads the folders you choose, and sends the names of their tests and the results of each run. Your code stays on it.</p>
                   <div className="flex gap-2">
                     <Button tone="primary" disabled={busy} onClick={() => void answer("allow")}>{busy && <Loader2 size={14} className="animate-spin" />}Allow</Button>
                     <Button disabled={busy} onClick={() => void answer("deny")}>Don’t allow</Button>
@@ -91,7 +92,10 @@ export function PairComputerView({ pairingId, canAllow }: { pairingId: string; c
               ) : (
                 <>
                   <p role="status">{ENDED[pairing.status]}</p>
-                  <a href={COMPUTERS} className="qn-btn qn-btn-secondary">See the computers</a>
+                  <div className="flex gap-2">
+                    {pairing.status === "AUTHORIZED" && <Button tone="primary" onClick={onChooseFolder}>Choose a folder</Button>}
+                    <a href={COMPUTERS} className="qn-btn qn-btn-secondary">See the computers</a>
+                  </div>
                 </>
               )}
             </div>

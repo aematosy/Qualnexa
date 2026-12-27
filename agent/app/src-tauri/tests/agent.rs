@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use qualnexa_agent::agent::{Agent, Discovery, EngineState, State};
+use qualnexa_agent::agent::{Agent, EngineState, State, Work};
+use qualnexa_agent::device::Credential;
 use qualnexa_agent::ipc::PROTOCOL;
 use tempfile::TempDir;
 
@@ -21,34 +22,25 @@ fn packaged() -> PathBuf {
 
 struct Test {
     agent: Arc<Agent>,
-    states: Receiver<State>,
+    /// The requests to open the window to choose a folder.
+    asked: Receiver<String>,
     home: TempDir,
 }
 
 impl Test {
     fn new(engine: &Path) -> Self {
-        Self::with_home(engine, tempfile::tempdir().unwrap())
-    }
-
-    fn with_home(engine: &Path, home: TempDir) -> Self {
-        let (sender, states) = channel();
-        let agent = Agent::new(engine.into(), home.path(), home.path().join("engine.log"), move |state| {
-            let _ = sender.send(state.clone());
+        let home = tempfile::tempdir().unwrap();
+        let (sender, asked) = channel();
+        let agent = Agent::new(engine.into(), home.path(), home.path().join("engine.log"), |_| (), move |id| {
+            let _ = sender.send(id);
         });
-        Self { agent, states, home }
+        Self { agent, asked, home }
     }
 
     fn failure(&self) -> String {
         match self.agent.state().engine {
             EngineState::Failed { message } => message,
             other => panic!("it did not fail: {other:?}"),
-        }
-    }
-
-    fn problem(&self) -> String {
-        match self.agent.state().discovery {
-            Discovery::Failed { message } => message,
-            other => panic!("the discovery did not fail: {other:?}"),
         }
     }
 
@@ -69,16 +61,16 @@ fn stand_in(script: &str) -> TempDir {
     folder
 }
 
-/// Answers with `version` of the protocol, and does `on_discover` when it is asked for one.
-fn speaking(version: u32, on_discover: &str) -> TempDir {
+/// Answers with `version` of the protocol, and does `on_work` when it is sent to work.
+fn speaking(version: u32, on_work: &str) -> TempDir {
     stand_in(&format!(
         r#"import {{ createInterface }} from "node:readline";
 const say = (type, replyTo, payload) => process.stdout.write(JSON.stringify({{ protocolVersion: {version}, messageId: "x", type, timestamp: new Date().toISOString(), replyTo, payload }}) + "\n");
 for await (const line of createInterface({{ input: process.stdin }})) {{
-  const {{ type, messageId }} = JSON.parse(line);
+  const {{ type, messageId, payload }} = JSON.parse(line);
   if (type === "hello") say("ready", messageId, {{ engineVersion: "7" }});
   if (type === "version") say("version", messageId, {{ engineVersion: "7", nodeVersion: "1", os: "x", arch: "y" }});
-  if (type === "discover") {{ {on_discover} }}
+  if (type === "work.start") {{ {on_work} }}
   if (type === "shutdown") process.exit();
 }}"#
     ))
@@ -110,29 +102,15 @@ fn end_process(id: u32) {
     assert!(status.unwrap().success());
 }
 
-fn link(to: &Path, at: &Path) {
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(to, at).unwrap();
-    // A junction: a link needs a permission that Windows does not give to everyone.
-    #[cfg(windows)]
-    assert!(Command::new("cmd").args(["/C", "mklink", "/J"]).arg(at).arg(to).output().unwrap().status.success());
-}
-
-/// A Playwright project with two tests, in a folder of its own.
-fn project() -> (TempDir, PathBuf) {
-    let base = tempfile::tempdir().unwrap();
-    let path = dunce::canonicalize(base.path()).unwrap().join("shop");
-    fs::create_dir_all(path.join("tests")).unwrap();
-    fs::write(path.join("package.json"), r#"{"devDependencies":{"@playwright/test":"1.50.0"}}"#).unwrap();
-    fs::write(path.join("playwright.config.ts"), "export default {};\n").unwrap();
-    fs::write(path.join("tests/pay.spec.ts"), "import { test } from '@playwright/test';\ntest('pays', async () => {});\ntest('refunds', async () => {});\n").unwrap();
-    (base, path)
-}
+const SERVER: &str = "http://127.0.0.1:9";
 
 #[test]
-fn the_engine_starts_says_its_version_reads_a_folder_and_ends() {
+fn the_engine_starts_says_its_version_works_and_ends() {
     let test = Test::new(&packaged());
-    assert_eq!(test.agent.state(), State { engine: EngineState::Starting, folder: None, discovery: Discovery::None });
+    assert_eq!(test.agent.state(), State { engine: EngineState::Starting, work: Work::default() });
+    // Allowed before there is an engine: it works as soon as there is one.
+    let credential = Credential::new().unwrap();
+    test.agent.allow(SERVER, Some(&credential));
     test.agent.start();
     let EngineState::Ready { version } = test.agent.state().engine else { panic!("{:?}", test.agent.state()) };
     let about: serde_json::Value = serde_json::from_slice(&fs::read(packaged().join("version.json")).unwrap()).unwrap();
@@ -140,33 +118,50 @@ fn the_engine_starts_says_its_version_reads_a_folder_and_ends() {
     let id = test.agent.engine_id().unwrap();
     assert!(is_alive(id));
 
-    // Closing the window of the system changes nothing.
-    let before = test.agent.state();
-    test.agent.chosen(None);
-    assert_eq!(test.agent.state(), before);
-
-    // A real project of this repository.
-    let demo = Path::new(HERE).join("../../../examples/playwright-demo");
-    test.agent.chosen(Some(demo.clone()));
-    let State { folder, discovery: Discovery::Found { project }, .. } = test.agent.state() else { panic!("{:?}", test.agent.state()) };
-    let real = dunce::canonicalize(demo).unwrap().display().to_string();
-    assert_eq!((folder.as_ref(), &project.path), (Some(&real), &real), "without the .. it was written with");
-    assert_eq!(project.frameworks[0].id, "playwright");
-    assert!(project.tests.total > 0);
-    let shown: Vec<_> = test.states.try_iter().map(|state| state.discovery).collect();
-    assert!(shown.contains(&Discovery::Running));
-
-    // A cancelled second choice keeps what there was.
-    let before = test.agent.state();
-    test.agent.chosen(None);
-    assert_eq!(test.agent.state(), before);
-
+    let log = || fs::read_to_string(test.home.path().join("engine.log")).unwrap_or_default();
+    wait("it does not work", || log().contains("cannot be reached"));
+    assert!(test.home.path().join("engine/data").is_dir(), "its files are apart");
     test.agent.end();
     assert!(!is_alive(id));
     test.agent.start();
     assert_eq!(test.agent.engine_id(), None, "nothing starts after the end");
-    let log = fs::read_to_string(test.home.path().join("engine.log")).unwrap();
-    assert!(log.contains("connected") && !log.contains("protocolVersion"), "the log is apart: {log}");
+    assert!(!log().contains(credential.reveal()) && !log().contains("protocolVersion"), "{}", log());
+}
+
+#[test]
+fn the_engine_receives_the_permission_and_loses_it() {
+    let engine = speaking(PROTOCOL, r#"say("work.state", undefined, { status: "WORKING", projects: [payload.server, payload.token], running: null });"#);
+    fs::write(engine.path().join("engine/engine.mjs"), fs::read_to_string(engine.path().join("engine/engine.mjs")).unwrap().replace(r#"if (type === "shutdown")"#, r#"if (type === "work.stop") say("work.state", undefined, { status: "STOPPED", projects: [], message: "bye" }); if (type === "shutdown")"#)).unwrap();
+    let test = Test::new(engine.path());
+    test.agent.start();
+    let credential = Credential::new().unwrap();
+    test.agent.allow(SERVER, Some(&credential));
+    wait("it did not receive it", || test.agent.state().work.projects == [SERVER, credential.reveal()]);
+    test.agent.allow(SERVER, None);
+    wait("it did not lose it", || test.agent.state().work.message.as_deref() == Some("bye"));
+    test.agent.end();
+}
+
+#[test]
+fn a_folder_is_chosen_for_who_asked_for_it() {
+    let engine = speaking(PROTOCOL, r#"say("folder.needed", undefined, { id: "q-1" });"#);
+    let script = engine.path().join("engine/engine.mjs");
+    let told = r#"if (type === "folder.chosen") say("work.state", undefined, { status: "WORKING", projects: [JSON.stringify(payload)] }); if (type === "shutdown")"#;
+    fs::write(&script, fs::read_to_string(&script).unwrap().replace(r#"if (type === "shutdown")"#, told)).unwrap();
+    let test = Test::new(engine.path());
+    test.agent.start();
+    test.agent.allow(SERVER, Some(&Credential::new().unwrap()));
+    let id = test.asked.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(id, "q-1");
+    let answer = || test.agent.state().work.projects.first().and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok()).unwrap_or_default();
+    let folder = dunce::canonicalize(test.home.path()).unwrap();
+    test.agent.chosen(&id, Some(folder.clone()));
+    wait("the folder did not arrive", || answer()["path"] == folder.to_str().unwrap());
+    test.agent.chosen(&id, None);
+    wait("the closed window did not arrive", || answer().get("path").is_none() && answer().get("problem").is_none());
+    test.agent.chosen(&id, Some(folder.join("nowhere")));
+    wait("the problem did not arrive", || answer()["problem"].as_str().is_some_and(|text| text.contains("does not exist")));
+    test.agent.end();
 }
 
 #[test]
@@ -197,8 +192,6 @@ fn an_engine_that_cannot_start_or_be_understood_says_so() {
 fn an_engine_that_dies_is_noticed_and_retry_starts_another() {
     let test = Test::new(&packaged());
     test.agent.start();
-    let (_base, path) = project();
-    test.agent.chosen(Some(path.clone()));
     let first = test.agent.engine_id().unwrap();
     end_process(first);
     wait("the window was not told", || !test.is_ready());
@@ -208,7 +201,6 @@ fn an_engine_that_dies_is_noticed_and_retry_starts_another() {
     assert!(test.is_ready());
     let second = test.agent.engine_id().unwrap();
     assert_ne!(first, second);
-    assert!(matches!(test.agent.state().discovery, Discovery::Found { .. }), "it reads the folder again");
     // Asked twice, there is still one.
     test.agent.start();
     assert_eq!(test.agent.engine_id(), Some(second));
@@ -217,95 +209,12 @@ fn an_engine_that_dies_is_noticed_and_retry_starts_another() {
 }
 
 #[test]
-fn an_engine_that_dies_while_it_reads_does_not_leave_the_window_waiting() {
-    let engine = speaking(PROTOCOL, "process.exit(1);");
+fn an_engine_that_dies_working_says_nothing_of_its_work() {
+    let engine = speaking(PROTOCOL, r#"say("work.state", undefined, { status: "WORKING", projects: ["shop"], running: "shop" }); setTimeout(() => process.exit(1), 300);"#);
     let test = Test::new(engine.path());
+    test.agent.allow(SERVER, Some(&Credential::new().unwrap()));
     test.agent.start();
-    let (_base, path) = project();
-    test.agent.chosen(Some(path));
-    assert!(test.failure().contains("stopped"));
-    assert!(test.problem().contains("stopped"));
-}
-
-#[test]
-fn closing_while_a_folder_is_read_does_not_wait_for_it() {
-    let engine = speaking(PROTOCOL, "");
-    let test = Test::new(engine.path());
-    test.agent.start();
-    let id = test.agent.engine_id().unwrap();
-    let (_base, path) = project();
-    let agent = test.agent.clone();
-    let reading = std::thread::spawn(move || agent.chosen(Some(path)));
-    wait("it does not read", || test.agent.state().discovery == Discovery::Running);
-    let start = Instant::now();
-    test.agent.end();
-    reading.join().unwrap();
-    assert!(start.elapsed() < Duration::from_secs(5));
-    assert!(!is_alive(id));
-}
-
-#[test]
-fn only_a_real_folder_of_a_project_is_authorised() {
-    let test = Test::new(&packaged());
-    test.agent.start();
-    let (base, path) = project();
-    let base = dunce::canonicalize(base.path()).unwrap();
-    let refused = |folder: PathBuf| {
-        test.agent.chosen(Some(folder));
-        test.problem()
-    };
-    assert!(refused(base.join("nowhere")).contains("does not exist"));
-    assert!(refused(path.join("package.json")).contains("not a folder"));
-    assert!(refused(base.ancestors().last().unwrap().into()).contains("whole disk"));
-    assert!(refused(std::env::home_dir().unwrap()).contains("all your files"));
-    let empty = base.join("empty");
-    fs::create_dir(&empty).unwrap();
-    assert!(refused(empty).contains("No known test framework"));
-
-    // Through a link, the one that is authorised is the real one.
-    link(&path, &base.join("alias"));
-    test.agent.chosen(Some(base.join("alias")));
-    assert_eq!(test.agent.state().folder, Some(path.display().to_string()));
-    assert!(matches!(test.agent.state().discovery, Discovery::Found { .. }));
-
-    // Something inside that leads out is not followed.
-    let outside = base.join("outside");
-    fs::create_dir(&outside).unwrap();
-    link(&outside, &path.join("tests").join("more"));
-    assert!(refused(path).contains("leads outside"));
-    assert!(test.is_ready(), "the engine goes on");
-    test.agent.end();
-}
-
-#[test]
-fn the_folder_is_remembered_while_it_is_still_the_same() {
-    use qualnexa_agent::roots::Roots;
-    let home = tempfile::tempdir().unwrap();
-    let file = home.path().join("settings/folders.json");
-    let (base, path) = project();
-    let base = dunce::canonicalize(base.path()).unwrap();
-    let mut roots = Roots::open(file.clone());
-    assert!(roots.current().is_none());
-    roots.allow(&path).unwrap();
-
-    assert_eq!(roots.check(&path.join("tests")).unwrap(), (path.clone(), path.join("tests")));
-    assert!(roots.check(&path.join("..")).is_err());
-    assert!(roots.check(Path::new("tests")).is_err());
-    fs::create_dir(base.join("shop-2")).unwrap();
-    assert!(roots.check(&base.join("shop-2")).is_err(), "a name that starts the same is another folder");
-    link(&base.join("shop-2"), &path.join("out"));
-    assert!(roots.check(&path.join("out")).is_err());
-
-    assert_eq!(Roots::open(file.clone()).current().unwrap().path, path);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-    }
-    // Changed for a link to another place, no one authorised that.
-    fs::rename(&path, base.join("moved")).unwrap();
-    link(&base.join("shop-2"), &path);
-    assert!(Roots::open(file.clone()).current().is_none());
-    fs::write(&file, "not JSON").unwrap();
-    assert!(Roots::open(file).current().is_none());
+    wait("it does not run", || test.agent.state().work.running.is_some());
+    wait("it did not end", || !test.is_ready());
+    assert_eq!(test.agent.state().work, Work::default());
 }

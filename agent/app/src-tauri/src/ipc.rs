@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The one of `backend/src/runner/ipc-protocol.ts`.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,47 +39,6 @@ impl Message {
     pub fn text(&self, name: &str) -> Option<&str> {
         self.payload.as_ref()?.get(name)?.as_str()
     }
-}
-
-/// What was found in a folder, as the engine tells it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Project {
-    pub name: String,
-    pub path: String,
-    pub frameworks: Vec<Framework>,
-    pub runtimes: Vec<Tool>,
-    #[serde(rename = "buildTools")]
-    pub build_tools: Vec<Tool>,
-    pub tests: Tests,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Framework {
-    pub id: String,
-    pub name: String,
-    pub version: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Tool {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub version: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Tests {
-    pub total: u64,
-    pub groups: Vec<Group>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Group {
-    pub framework: String,
-    pub container: String,
-    pub containers: u64,
-    pub test: String,
-    pub tests: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

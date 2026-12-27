@@ -3,15 +3,14 @@ import { readdir, realpath, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 
 import { ignoredDirectories } from "../core/inspection/file-finder.js";
-import type { IpcErrorCode } from "./ipc-protocol.js";
 
 export class FolderError extends Error {
-  constructor(readonly code: IpcErrorCode, message: string) {
+  constructor(readonly code: "FOLDER_NOT_FOUND" | "FOLDER_NOT_ALLOWED" | "NOT_A_FOLDER", message: string) {
     super(message);
   }
 }
 
-const isInside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+export const isInside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 
 /** The path as the system names it: without links, `..` or another spelling. */
 function realOf(path: string): string {

@@ -14,36 +14,17 @@ function arrive(element) {
   element.animate([{ opacity: 0, transform: "translateY(6px)" }, {}], { duration: 320, easing: "ease-out" });
 }
 
-let shownFacts;
-function showFacts(facts) {
-  const now = JSON.stringify(facts);
-  if (now === shownFacts) return;
-  shownFacts = now;
-  byId("facts").replaceChildren(...facts.map(([name, value]) => {
-    const row = document.createElement("div");
-    for (const [tag, text] of [["dt", name], ["dd", value]]) {
-      const cell = document.createElement(tag);
-      cell.textContent = text;
-      row.append(cell);
-    }
-    return row;
-  }));
-}
-
 function show(state) {
   const view = viewOf(state);
   if (document.body.dataset.cloud !== state.cloud.status) arrive(byId("title").parentElement);
   document.body.dataset.cloud = state.cloud.status;
   document.body.dataset.engine = state.agent.engine.status;
-  document.body.classList.toggle("looking", view.looking);
-  for (const id of ["title", "detail", "computer", "engine", "version", "project", "folder", "problem"]) write(id, view[id]);
-  showFacts(view.facts);
+  for (const id of ["title", "detail", "computer", "engine", "version", "work", "projects", "problem"]) write(id, view[id]);
   byId("problem").hidden = !view.problem;
   if (view.connect) write("connect", view.connect);
   byId("connect").hidden = !view.connect;
   byId("cancel").hidden = !view.canCancel;
-  write("select", view.selectLabel);
-  byId("select").disabled = !view.canSelect;
+  byId("open").hidden = !view.canOpen;
   byId("retry").hidden = !view.canRetry;
 }
 
@@ -61,7 +42,7 @@ function failed(error) {
   byId("problem").textContent = String(error);
   byId("problem").hidden = false;
 }
-for (const [id, command] of [["select", "select_folder"], ["retry", "retry_engine"], ["connect", "connect"], ["cancel", "cancel_connect"]]) {
+for (const [id, command] of [["retry", "retry_engine"], ["connect", "connect"], ["cancel", "cancel_connect"], ["open", "open_qualnexa"], ["quit", "quit"]]) {
   byId(id).addEventListener("click", () => core.invoke(command).catch(failed));
 }
 

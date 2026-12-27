@@ -1,52 +1,47 @@
-//! The Agent of Qualnexa: a window around the engine. It starts the engine, lets
-//! the person choose a folder, shows what the engine finds, and tells Qualnexa
-//! that this computer is here once someone allowed it.
+//! The Agent of Qualnexa: a window to connect this computer, and the engine.
+//! Once someone allowed it, the window closes and the Agent goes on in the
+//! background: everything else is done in Qualnexa. The engine works for it, and
+//! the Agent opens the window of the system when a folder has to be chosen.
 pub mod agent;
 pub mod cloud;
 pub mod connection;
 pub mod device;
 pub mod engine;
 mod files;
+mod folder;
 pub mod ipc;
-pub mod roots;
+mod terminal;
+#[cfg(not(target_os = "linux"))]
+mod tray;
 pub mod vault;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use agent::{Agent, EngineState, State};
 use cloud::{Cloud, EngineHealth, EngineStatus};
-use connection::Link;
+use connection::{Connection, Link};
 use device::Device;
 use vault::{MemoryVault, SystemVault, Vault};
 
 type Shared<'a> = tauri::State<'a, Arc<Agent>>;
 type Linked<'a> = tauri::State<'a, Arc<Link>>;
 
+/// For the person to see that it is connected before the window closes.
+const SEEN: Duration = Duration::from_millis(2_500);
+
 #[tauri::command]
 fn get_state(agent: Shared, link: Linked) -> Value {
     // The page was loaded, and it can speak to the app.
     eprintln!("Window ready.");
     json!({ "agent": agent.state(), "cloud": link.shown() })
-}
-
-/// Opens the window of the system. The page gives no path and receives none that was not authorised.
-#[tauri::command]
-fn select_folder(app: AppHandle, agent: Shared) {
-    let agent = agent.inner().clone();
-    let window = app.get_webview_window("main");
-    let mut dialog = app.dialog().file().set_title("Choose the folder of your tests");
-    if let Some(window) = &window {
-        dialog = dialog.set_parent(window);
-    }
-    dialog.pick_folder(move |folder| {
-        thread::spawn(move || agent.chosen(folder.and_then(|folder| folder.into_path().ok())));
-    });
 }
 
 #[tauri::command]
@@ -64,6 +59,61 @@ fn connect(link: Linked) {
 #[tauri::command]
 fn cancel_connect(link: Linked) {
     link.cancel();
+}
+
+#[tauri::command]
+fn open_qualnexa(app: AppHandle, link: Linked) -> Result<(), String> {
+    app.opener().open_url(format!("{}/#/projects", link.shown().server), None::<&str>).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+pub(crate) fn show_window(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn hide_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    // Without a window it is not one more app of the Dock: only its icon in the menu bar.
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+/// Whether Qualnexa allows this computer: then, the Agent goes on without its window.
+fn is_allowed(app: &AppHandle) -> bool {
+    matches!(app.state::<Arc<Link>>().shown().connection, Connection::Online | Connection::Offline { .. } | Connection::Error { .. })
+}
+
+/// Someone asked in Qualnexa to choose a folder. It opens over the browser, in
+/// front of the person: neither Qualnexa nor the page gives or receives a path.
+fn choose_folder(app: &AppHandle, id: String) {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(|| {
+        if let Some(here) = objc2::MainThreadMarker::new() {
+            #[allow(deprecated)] // The new way does not come to the front from the background.
+            objc2_app_kit::NSApplication::sharedApplication(here).activateIgnoringOtherApps(true);
+        }
+    });
+    let agent = app.state::<Arc<Agent>>().inner().clone();
+    app.dialog().file().set_title("Choose the folder of your tests").pick_folder(move |folder| {
+        OPEN.store(false, Ordering::SeqCst);
+        thread::spawn(move || agent.chosen(&id, folder.and_then(|folder| folder.into_path().ok())));
+    });
 }
 
 fn health_of(state: &State) -> EngineHealth {
@@ -88,18 +138,23 @@ fn stay_awake() {
 
 pub fn run() {
     tauri::Builder::default()
-        // Two Agents would be the same computer twice.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }))
+        // Two Agents would be the same computer twice. Opening it again shows its window.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![get_state, select_folder, retry_engine, connect, cancel_connect])
+        .invoke_handler(tauri::generate_handler![get_state, retry_engine, connect, cancel_connect, open_qualnexa, quit])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && is_allowed(window.app_handle())
+            {
+                api.prevent_close();
+                hide_window(window.app_handle());
+            }
+        })
         .setup(|app| {
             stay_awake();
+            #[cfg(not(target_os = "linux"))]
+            tray::add(app.handle())?;
             let paths = app.path();
             let settings = paths.app_config_dir()?;
             let engine = paths.resource_dir()?.join("qualnexa-engine");
@@ -110,34 +165,62 @@ pub fn run() {
                 Ok("memory") => Box::new(MemoryVault::default()),
                 _ => Box::new(SystemVault::new(&app.config().identifier)),
             };
-            let (window, browser) = (app.handle().clone(), app.handle().clone());
+
+            let (window, chooser) = (app.handle().clone(), app.handle().clone());
+            let linked: Arc<Mutex<Option<Arc<Link>>>> = Arc::default();
+            let health = linked.clone();
+            let agent = Agent::new(
+                engine,
+                &settings,
+                paths.app_log_dir()?.join("engine.log"),
+                move |state| {
+                    if let Some(link) = &*health.lock().expect("no one panics with it") {
+                        link.engine(health_of(state));
+                    }
+                    let _ = window.emit("agent", state);
+                },
+                move |id| choose_folder(&chooser, id),
+            );
+            app.manage(agent.clone());
+
+            let (window, browser, worker) = (app.handle().clone(), app.handle().clone(), agent.clone());
+            let asking = AtomicBool::new(false);
             let link = Arc::new(Link::start(
                 Cloud::new(&server)?,
                 Device::open(&settings.join("device.json"))?,
                 vault,
                 move |shown| {
                     let _ = window.emit("cloud", shown);
+                    let just_allowed = asking.swap(shown.connection == Connection::Pairing, Ordering::SeqCst) && shown.connection == Connection::Online;
+                    if just_allowed {
+                        let app = window.clone();
+                        thread::spawn(move || {
+                            thread::sleep(SEEN);
+                            if is_allowed(&app) {
+                                hide_window(&app);
+                            }
+                        });
+                    }
                 },
                 move |address| browser.opener().open_url(address, None::<&str>).map_err(|error| error.to_string()),
+                move |server, credential| worker.allow(server, credential),
             ));
             app.manage(link.clone());
-
-            let handle = app.handle().clone();
-            let agent = Agent::new(engine, &settings, paths.app_log_dir()?.join("engine.log"), move |state| {
-                link.engine(health_of(state));
-                let _ = handle.emit("agent", state);
-            });
-            app.manage(agent.clone());
+            *linked.lock().expect("no one panics with it") = Some(link);
             // The window does not wait for it.
             thread::spawn(move || agent.start());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("the window could not be created")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                app.state::<Arc<Link>>().stop();
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show_window(app),
+            RunEvent::Exit => {
+                // First the engine, that tells how its run ended; then this computer leaves.
                 app.state::<Arc<Agent>>().end();
+                app.state::<Arc<Link>>().stop();
             }
+            _ => {}
         });
 }

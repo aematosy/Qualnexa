@@ -5,6 +5,9 @@ import { basename, join, relative, sep } from "node:path";
 import { MAX_FOUND } from "../core/runners/protocol.js";
 import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 
+/** Reads what tests there are in a folder. */
+export type Inspector = Pick<ProjectInspectionService, "inspect">;
+
 const MAX_DEPTH = 4;
 const MAX_FOLDERS = 5_000;
 /** Folders that tools write, never someone's project. */
@@ -28,7 +31,7 @@ export class ProjectFinder {
   /** What each folder was the last time, and when its build files changed. */
   private readonly known = new Map<string, { version: string; frameworks: string[] }>();
 
-  constructor(private readonly inspection: ProjectInspectionService) {}
+  constructor(private readonly inspection: Inspector) {}
 
   async find(roots: string[]): Promise<FoundProject[]> {
     const found = new Map<string, FoundProject>();

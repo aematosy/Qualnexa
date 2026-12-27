@@ -72,16 +72,6 @@ h2 { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 [data-engine="ready"] .state i { background: var(--good); }
 [data-engine="failed"] .state i { background: var(--warn); }
 [data-engine="starting"] .state i { animation: blink 1s ease-in-out infinite alternate; }
-.looking #folder { animation: blink .8s ease-in-out infinite alternate; }
-
-dl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 12px 0 14px; border-top: 1px solid var(--line); }
-dl:empty { display: none; }
-dl > div { min-width: 0; animation: rise .35s var(--ease) backwards; }
-dl > div:nth-child(2) { animation-delay: .05s; }
-dl > div:nth-child(3) { animation-delay: .1s; }
-dl > div:nth-child(4) { animation-delay: .15s; }
-dt { color: var(--muted); font-size: 12px; }
-dd { font-weight: 500; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes travel { to { transform: translateX(150px); } }

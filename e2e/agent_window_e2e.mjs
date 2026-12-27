@@ -33,7 +33,7 @@ async function drive(method, path, body) {
   return value;
 }
 
-let published, driver, windows, session;
+let published, driver, windows, session, agentEnv;
 const openApp = async () => { session = (await drive("POST", "/session", { capabilities: { alwaysMatch: { "tauri:options": { application } } } })).sessionId; };
 const text = () => drive("POST", `/session/${session}/execute/sync`, { script: "return document.body.innerText", args: [] });
 const shows = (what, seconds) => { let last = ""; return until(() => `the window to show ${what}: ${last}`, async () => { last = await text(); return what.test(last); }, seconds); };
@@ -42,10 +42,17 @@ async function press(id) {
   await drive("POST", `/session/${session}/element/${element[ELEMENT]}/click`, {});
 }
 const app = () => { try { return execFileSync("pgrep", ["-f", `^${application}`], { encoding: "utf8" }).trim(); } catch { return ""; } };
-/** Its close button: it has to end by itself, before the driver ends it. */
-const closeApp = async () => {
-  execFileSync("wmctrl", ["-c", "Qualnexa Agent"]);
-  await until("the app to end", () => !app(), 10);
+const visible = () => { try { return execFileSync("wmctrl", ["-l"], { encoding: "utf8" }).includes("Qualnexa Agent"); } catch { return false; } };
+/** Opening it again only shows the window of the one that is open. */
+const openAgain = async () => {
+  spawn(application, [], { stdio: "ignore", env: agentEnv });
+  await until("the window to show", visible, 10);
+};
+/** Quit, or its close button while it is not connected: it has to end by itself, before the driver ends it. */
+const closeApp = async (how) => {
+  if (how === "quit") await press("quit").catch(() => undefined); // It may end before it answers.
+  else execFileSync("wmctrl", ["-c", "Qualnexa Agent"]);
+  await until("the app to end", () => !app(), 15);
   await drive("DELETE", `/session/${session}`).catch(() => undefined);
   session = undefined;
 };
@@ -58,7 +65,8 @@ try {
   const computer = async () => (await admin.ask("GET", "/api/runners?revoked=true")).body[0];
   const is = (status, engineStatus, seconds) => { let last; return until(() => `the web to show ${status} ${engineStatus}: ${JSON.stringify(last)}`, async () => { last = await computer(); return last?.status === status && last.engine === engineStatus; }, seconds); };
 
-  driver = spawn("tauri-driver", [], { stdio: "inherit", env: { ...process.env, PATH: `${join(base, "bin")}:${process.env.PATH}`, QUALNEXA_URL: published.url, XDG_CONFIG_HOME: join(base, "config"), XDG_DATA_HOME: join(base, "share") } });
+  agentEnv = { ...process.env, PATH: `${join(base, "bin")}:${process.env.PATH}`, QUALNEXA_URL: published.url, XDG_CONFIG_HOME: join(base, "config"), XDG_DATA_HOME: join(base, "share") };
+  driver = spawn("tauri-driver", [], { stdio: "inherit", env: agentEnv });
   await until("tauri-driver", () => fetch(`${DRIVER}/status`).then(() => true, () => false));
 
   windows = spawn("openbox", [], { stdio: "ignore" });
@@ -75,6 +83,17 @@ try {
   assert.ok(engineVersion);
   ok(`Connect, browser, Allow: connected, and the web shows it online with engine ${engineVersion} ready`);
 
+  await until("the window to close by itself", () => !visible(), 10);
+  await is("ONLINE", "READY");
+  await until("it to choose folders", async () => (await computer()).choosesFolders);
+  await openAgain();
+  execFileSync("wmctrl", ["-c", "Qualnexa Agent"]);
+  await until("the window to close", () => !visible(), 10);
+  assert.ok(app());
+  await is("ONLINE", "READY");
+  await openAgain();
+  ok("after Allow the window closes by itself, and it goes on in the background; opening it again shows it");
+
   const before = engine();
   process.kill(before, "SIGKILL");
   await is("ONLINE", "ERROR", 10);
@@ -84,7 +103,7 @@ try {
   assert.notEqual(engine(), before);
   ok("the engine was killed: Error on the web with the computer online; Retry: ready");
 
-  await closeApp();
+  await closeApp("quit");
   await is("OFFLINE", undefined, 10);
   await until("the engine to end", () => engine() === 0, 10);
   await openApp();
@@ -92,7 +111,7 @@ try {
   await is("ONLINE", "READY");
   assert.equal((await computer()).id, id);
   assert.equal(readFileSync(opened, "utf8").trim(), address, "the browser was not opened again");
-  ok("closed: offline; opened: online, without Allow");
+  ok("Quit: offline; opened: online, without Allow");
 
   assert.equal((await admin.ask("DELETE", `/api/runners/${id}`)).code, 200);
   await shows(/Disconnected from Qualnexa[\s\S]*Connect to Qualnexa/);

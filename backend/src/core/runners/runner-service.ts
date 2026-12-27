@@ -154,6 +154,7 @@ export class RunnerService implements RemoteExecutor {
   async heartbeat(runner: Runner, beat: Heartbeat): Promise<boolean> {
     if (runner.deviceId !== beat.deviceId) return false;
     this.devices.set(runner.id, beat);
+    if (beat.engine === "ERROR") await this.interrupt(runner, `The engine of ${runner.name} stopped while this execution was running.`);
     const changed = (["name", "platform", "arch", "agentVersion"] as const).some((key) => runner[key] !== beat[key])
       || (beat.engineVersion !== undefined && runner.engineVersion !== beat.engineVersion);
     // Most of them say nothing new, and the database can go on sleeping.
@@ -168,6 +169,7 @@ export class RunnerService implements RemoteExecutor {
 
   /** It is being closed: there is no need to wait to know it. */
   async goodbye(runner: Runner): Promise<void> {
+    await this.interrupt(runner, `Qualnexa Agent was closed on ${runner.name} while this execution was running.`);
     this.contact.delete(runner.id);
     await this.saveLastSeen();
   }
@@ -258,7 +260,10 @@ export class RunnerService implements RemoteExecutor {
 
   /** Opens, on the computer, its window to choose a folder. Says why when it cannot. */
   chooseFolder(id: string): { id: string } | { problem: string } {
+    const engine = this.devices.get(id)?.engine;
     if (!this.isOnline(id)) return { problem: "That computer is off or asleep. Turn it on and try again." };
+    if (engine === "ERROR") return { problem: "The engine of that computer is not running. Open Qualnexa Agent on it and press Retry." };
+    if (engine && !this.protocols.has(id)) return { problem: "That computer is getting ready. Try again in a few seconds, or update its Qualnexa Agent." };
     if ((this.protocols.get(id) ?? 0) < CHOOSES_FOLDERS) return { problem: "Update Qualnexa on that computer and connect it again to choose folders from here." };
     if (this.activeOf(id).some((job) => job.status === "RUNNING")) return { problem: "That computer is running tests. Choose the folder when it finishes." };
 
@@ -335,6 +340,8 @@ export class RunnerService implements RemoteExecutor {
     if (!runner) {
       plan.readiness.push({ id: "computer", label: "Computer", status: "BLOCKED", message: "Its computer is no longer connected." });
       plan.status = "BLOCKED";
+    } else if (this.isOnline(runner.id) && this.devices.get(runner.id)?.engine === "ERROR") {
+      plan.readiness.push({ id: "computer", label: "Computer", status: "WARNING", message: `The engine of ${runner.name} is not running: press Retry in its Qualnexa Agent. The run waits until then.` });
     } else if (this.isOnline(runner.id)) {
       plan.readiness.push({ id: "computer", label: "Computer", status: "PASS", message: `${runner.name} is connected.` });
     } else {
@@ -413,6 +420,11 @@ export class RunnerService implements RemoteExecutor {
     await closeExecution(job, status, error, this.now());
   }
 
+  /** What was running there no longer is. What is waiting keeps waiting. */
+  private async interrupt(runner: Runner, error: string): Promise<void> {
+    for (const job of this.activeOf(runner.id)) if (job.status === "RUNNING") await this.close(job, "ERROR", error);
+  }
+
   /** Gives up the runs of computers that went silent. What is still waiting keeps waiting. */
   async finishLost(): Promise<void> {
     await this.saveLastSeen();
@@ -433,9 +445,7 @@ export class RunnerService implements RemoteExecutor {
     this.protocols.set(runner.id, protocol);
     const understandsChanges = protocol >= UNDERSTANDS_CHANGES;
     // It does one thing at a time and reports it before asking again.
-    for (const job of this.activeOf(runner.id)) {
-      if (job.status === "RUNNING") await this.close(job, "ERROR", `${runner.name} stopped while this execution was running.`);
-    }
+    await this.interrupt(runner, `${runner.name} stopped while this execution was running.`);
 
     const first = await this.firstOf(runner, understandsChanges);
     if (closed?.aborted) {
