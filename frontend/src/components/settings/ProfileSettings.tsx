@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 
 import type {
+  AuthProviders,
   CurrentUser,
+  IdentityProvider,
 } from "../../types/auth";
 
 import {
@@ -40,6 +42,18 @@ function Message({ ok, text }: { ok: boolean; text: string }) {
   return <div className={`mt-3 rounded-control px-3 py-2 text-[12px] ${ok ? "bg-[var(--success-soft-surface)] text-[var(--badge-green-text)]" : "bg-[var(--danger-soft-surface)] text-[var(--badge-red-text)]"}`}>{text}</div>;
 }
 
+const PROVIDERS = [
+  { id: "google", name: "Google", Mark: GoogleMark },
+  { id: "github", name: "GitHub", Mark: GitHubMark },
+] as const;
+
+const CONNECT_ERRORS: Record<string, string> = {
+  oauth_taken: "That account already belongs to another person in Qualnexa.",
+  oauth_other: "Another account of that provider is connected. Disconnect it first.",
+  oauth_cancelled: "It was not connected: you cancelled it.",
+  oauth_state: "The connection expired or was interrupted. Try again.",
+};
+
 /** Settings → Profile: own name, password, sign-in methods and sessions. */
 export function ProfileSettings({ user, onUserChange, onSignOut }: { user: CurrentUser; onUserChange: (user: CurrentUser) => void; onSignOut: () => void }) {
   const [name, setName] = useState(user.name);
@@ -48,17 +62,45 @@ export function ProfileSettings({ user, onUserChange, onSignOut }: { user: Curre
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ area: string; ok: boolean; text: string } | null>(null);
+  // Back from a provider that could not be connected.
+  const [message, setMessage] = useState<{ area: string; ok: boolean; text: string } | null>(() => {
+    const code = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("error");
+    return code ? { area: "providers", ok: false, text: CONNECT_ERRORS[code] ?? "The provider could not be connected. Try again." } : null;
+  });
+  const [available, setAvailable] = useState<AuthProviders | null>(null);
 
   useEffect(() => {
     void api<{ sessions: number }>("/api/auth/me").then((me) => setSessions(me.sessions)).catch(() => setSessions(null));
+    void api<AuthProviders>("/api/auth/providers").then(setAvailable).catch(() => undefined);
+    // Said once: a reload does not repeat it.
+    if (window.location.hash.includes("?error=")) window.history.replaceState(null, "", window.location.hash.split("?")[0]);
   }, []);
 
-  async function run(area: string, work: () => Promise<string>) {
-    setBusy(area);
+  const shown = PROVIDERS.filter(({ id }) => user.providers.includes(id) || available?.[id]);
+  const onlyMethod = !user.hasPassword && user.providers.length === 1;
+
+  function connect(id: IdentityProvider) {
+    void run(id, async () => {
+      const { url } = await api<{ url: string }>(`/api/auth/me/providers/${id}`, { method: "POST" });
+      window.location.assign(url);
+      return "";
+    }, "providers");
+  }
+
+  function disconnect(id: IdentityProvider, label: string) {
+    void run(id, async () => {
+      const { user: updated } = await api<{ user: CurrentUser }>(`/api/auth/me/providers/${id}`, { method: "DELETE" });
+      onUserChange(updated);
+      return `${label} disconnected.`;
+    }, "providers");
+  }
+
+  async function run(work: string, action: () => Promise<string>, area = work) {
+    setBusy(work);
     setMessage(null);
     try {
-      setMessage({ area, ok: true, text: await work() });
+      const text = await action();
+      setMessage(text ? { area, ok: true, text } : null);
     } catch (cause) {
       setMessage({ area, ok: false, text: cause instanceof Error ? cause.message : "Something went wrong." });
     } finally {
@@ -111,12 +153,28 @@ export function ProfileSettings({ user, onUserChange, onSignOut }: { user: Curre
         {message?.area === "name" && <Message ok={message.ok} text={message.text} />}
       </Panel>
 
-      <Panel icon={<KeyRound size={17} />} title="Sign-in methods" description={user.hasPassword ? "Change your password. Your other sessions are signed out." : "You sign in with a provider. Set a password to also sign in with email."}>
-        <div className="mb-4 flex flex-wrap gap-2">
-          <span className={`inline-flex items-center gap-2 rounded-control border px-3 py-1.5 text-[12px] font-medium ${user.hasPassword ? "border-[var(--hairline-strong)]" : "border-dashed border-[var(--hairline-strong)] text-[var(--text-quaternary)]"}`}><KeyRound size={13} />Password{user.hasPassword ? "" : " · not set"}</span>
-          {user.providers.includes("google") && <span className="inline-flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-medium"><GoogleMark size={13} />Google</span>}
-          {user.providers.includes("github") && <span className="inline-flex items-center gap-2 rounded-control border border-[var(--hairline-strong)] px-3 py-1.5 text-[12px] font-medium"><GitHubMark size={13} />GitHub</span>}
-        </div>
+      <Panel icon={<KeyRound size={17} />} title="Sign-in methods" description={user.hasPassword ? "Every way to enter this account. Changing the password signs out your other sessions." : "Every way to enter this account. With a password you can also sign in with your email."}>
+        {shown.length > 0 && (
+          <div className="mb-5 divide-y divide-[var(--hairline)] rounded-control border border-[var(--hairline)]">
+            {shown.map(({ id, name: label, Mark }) => {
+              const connected = user.providers.includes(id);
+              return (
+                <div key={id} className="flex items-center gap-3 px-3.5 py-2.5">
+                  <Mark size={16} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{label}</div>
+                    <div className="text-[11.5px] text-[var(--text-tertiary)]">{connected ? `You can sign in with ${label}` : "Not connected"}</div>
+                  </div>
+                  {connected
+                    ? <Button disabled={busy === id || onlyMethod} title={onlyMethod ? "It is your only way to sign in" : undefined} onClick={() => disconnect(id, label)}>{busy === id && <Loader2 size={13} className="animate-spin" />}Disconnect</Button>
+                    : <Button disabled={busy === id} onClick={() => connect(id)}>{busy === id && <Loader2 size={13} className="animate-spin" />}Connect</Button>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {message?.area === "providers" && <div className="-mt-2 mb-5"><Message ok={message.ok} text={message.text} /></div>}
+        <div className="mb-2 text-[12.5px] font-semibold">{user.hasPassword ? "Change your password" : "Set a password"}</div>
         <form onSubmit={changePassword} className="grid gap-3 md:grid-cols-3">
           {user.hasPassword && <input className={input} type="password" autoComplete="current-password" placeholder="Current password" value={current} onChange={(event) => setCurrent(event.target.value)} required />}
           <input className={input} type="password" autoComplete="new-password" placeholder="New password (10+ characters)" minLength={10} value={next} onChange={(event) => setNext(event.target.value)} required />

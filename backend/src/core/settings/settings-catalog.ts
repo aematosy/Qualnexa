@@ -2,7 +2,7 @@ import {
   PROVIDER_IDS,
 } from "../ai/provider-catalog.js";
 
-export type SettingSection = "ai" | "email" | "auth" | "access" | "storage" | "github";
+export type SettingSection = "ai" | "email" | "auth" | "access" | "storage" | "github" | "limits";
 /** What each space decides for itself; the rest is of the whole installation, and only its owner changes it. */
 const SPACE_SECTIONS: ReadonlySet<SettingSection> = new Set(["ai", "github"]);
 
@@ -67,6 +67,13 @@ export const SETTINGS: SettingDefinition[] = [
   { key: "QUALNEXA_SESSION_DAYS", section: "access", type: "int", label: "Session length (days)", min: 1, max: 90 },
   { key: "QUALNEXA_GITHUB_TOKEN", section: "github", type: "secret", label: "GitHub key", help: "Fine-grained personal access token with Actions (read and write) and Contents (read)." },
   { key: "QUALNEXA_FILES_RETENTION_DAYS", section: "storage", type: "int", label: "Keep reports and evidence (days)", placeholder: "Forever", min: 1, max: 3650, help: "Older files are deleted for good; the run and its results stay." },
+  { key: "QUALNEXA_LIMIT_PROJECTS", section: "limits", type: "int", label: "Projects", defaultValue: "5", min: 1, max: 1000 },
+  { key: "QUALNEXA_LIMIT_COMPUTERS", section: "limits", type: "int", label: "Computers", defaultValue: "2", min: 1, max: 100 },
+  { key: "QUALNEXA_LIMIT_RUNS_MONTH", section: "limits", type: "int", label: "Runs a month", defaultValue: "200", min: 1, max: 100000, help: "Also the ones that arrive from CI." },
+  { key: "QUALNEXA_LIMIT_RUNS_AT_ONCE", section: "limits", type: "int", label: "Runs at the same time", defaultValue: "1", min: 1, max: 20 },
+  { key: "QUALNEXA_LIMIT_STORAGE_MB", section: "limits", type: "int", label: "Reports and evidence (MB)", defaultValue: "500", min: 1, max: 1000000, help: "When it is full, new runs keep their results without files." },
+  { key: "QUALNEXA_LIMIT_KEEP_DAYS", section: "limits", type: "int", label: "Keep files and logs (days)", defaultValue: "14", min: 1, max: 3650, help: "Older ones are deleted for good; the run and its results stay." },
+  { key: "QUALNEXA_LIMIT_LOG_MB", section: "limits", type: "int", label: "Log of each run (MB)", defaultValue: "10", min: 1, max: 100 },
   { key: "QUALNEXA_LOGS_RETENTION_DAYS", section: "storage", type: "int", label: "Keep logs (days)", placeholder: "Forever", min: 1, max: 3650, help: "Older logs are deleted for good; the run and its results stay." },
 ];
 

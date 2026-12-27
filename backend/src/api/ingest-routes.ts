@@ -1,3 +1,4 @@
+import { LimitReachedError } from "../core/workspaces/limits.js";
 import {
   DatabaseUnavailableError,
 } from "../infrastructure/persistence/database.js";
@@ -197,6 +198,7 @@ export async function ingestRoutes(
       if (error instanceof IngestionError) {
         return await fail(400, error.message);
       }
+      if (error instanceof LimitReachedError) return await fail(error.statusCode, error.message);
       await service.discard(executionId);
       throw error;
     }
@@ -211,7 +213,7 @@ export async function ingestRoutes(
     try {
       return reply.code(201).send(await registerCiProject(workspaceOf(request), parsed.data.name));
     } catch (error) {
-      if (error instanceof DatabaseUnavailableError) throw error;
+      if (error instanceof DatabaseUnavailableError || error instanceof LimitReachedError) throw error;
       return reply.code(400).send({ message: error instanceof Error ? error.message : "Invalid project name." });
     }
   });

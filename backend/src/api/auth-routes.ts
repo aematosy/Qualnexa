@@ -201,7 +201,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   app.get("/api/auth/invitations/:token", async (request, reply) => {
     try {
       const view = await accounts.invitation((request.params as { token: string }).token);
-      return { email: view.email, role: view.role, invitedBy: view.invitedBy, expiresAt: view.expiresAt };
+      return { email: view.email, role: view.role, shares: view.shares, invitedBy: view.invitedBy, expiresAt: view.expiresAt };
     } catch (error) {
       return sendKnownError(reply, error);
     }

@@ -69,7 +69,7 @@ interface ConfigSnapshot {
   frontendUrl: string;
 }
 
-export type ConfigSection = "ai" | "email" | "signin" | "storage" | "github";
+export type ConfigSection = "ai" | "email" | "signin" | "storage" | "github" | "limits";
 
 type TestResult = { ok: boolean; text: string } | null;
 
@@ -279,6 +279,23 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
     );
   }
 
+  if (section === "limits") {
+    const keys = snapshot.settings.filter((item) => item.section === "limits").map((item) => item.key);
+    return (
+      <div className="space-y-4">
+        {errorBanner}
+        <Panel
+          title="Limits of the other spaces"
+          description="How much each person with their own projects can use of this Qualnexa. Your space has no limits."
+          actions={<SaveBar keys={keys} draft={draft} saving={saving} saved={saved} onSave={() => void save(keys)} onDiscard={() => discard(keys)} />}
+        >
+          <div className="grid gap-4 md:grid-cols-2">{keys.map((key) => control(key))}</div>
+          <p className="mt-4 text-[12px] leading-5 text-[var(--text-tertiary)]">With a lower limit nothing is removed: what a space already has stays, and it cannot add more. Only files and logs older than the days that you choose are deleted.</p>
+        </Panel>
+      </div>
+    );
+  }
+
   if (section === "storage") {
     const keys = ["QUALNEXA_FILES_RETENTION_DAYS", "QUALNEXA_LOGS_RETENTION_DAYS"];
     const { storage } = snapshot;
@@ -330,7 +347,7 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
       <Panel
         icon={<ShieldCheck size={17} />}
         title="Sign-in methods"
-        description="Email and password are always available. Add Google or GitHub so people sign in with their existing accounts (only verified emails are accepted)."
+        description="Add Google or GitHub so people create their account and sign in with one they already have. No email is sent. Who has a password keeps using it."
         actions={<SaveBar keys={oauthKeys} draft={draft} saving={saving} saved={saved} onSave={() => void save(oauthKeys).then(() => void reload())} onDiscard={() => discard(oauthKeys)} />}
       >
         <div className="grid gap-4 lg:grid-cols-2">

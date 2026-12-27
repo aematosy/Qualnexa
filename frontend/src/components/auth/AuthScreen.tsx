@@ -55,6 +55,9 @@ const ERRORS: Record<string, string> = {
   oauth_email: "Your account at the provider has no verified email address.",
   oauth_failed: "The provider could not complete the sign-in. Try again in a moment.",
   oauth_unavailable: "This sign-in method is not configured.",
+  oauth_link: "There is already an account with this email. Sign in as you usually do, and connect the provider in Settings → Profile and security.",
+  invalid_invitation: "This invitation is not valid anymore. Ask for a new one.",
+  rate_limited: "Too many attempts. Try again in 15 minutes.",
   not_invited: "You need an invitation to create an account here.",
   disabled: "This account is disabled. Ask an administrator.",
 };
@@ -221,18 +224,24 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
     }
   }
 
+  const onlyWithEmail = !(providers?.openSignup && (providers.google || providers.github));
+
   const heading = useMemo(() => {
     if (page.kind === "verify") return { title: "Activating your account", text: "One moment…" };
     if (page.kind === "invite") return invitation?.shares
       ? { title: "Join your team on Qualnexa", text: `${invitation.invitedBy ?? "An administrator"} shares their projects with ${invitation.email}, as ${invitation.role.toLowerCase()}.` }
       : { title: "Create your account", text: invitation ? `${invitation.invitedBy ?? "An administrator"} invited ${invitation.email}. You start with your own projects, and only you see them.` : "Checking your invitation…" };
     if (page.kind === "reset") return { title: "Choose a new password", text: "Other sessions of your account will be signed out." };
-    if (mode === "signup") return { title: providers?.firstAccount ? "Create the administrator account" : "Create your account", text: providers?.firstAccount ? "This is a new Qualnexa: the first account looks after it." : "You start with your own projects, and only you see them. You'll confirm your email before signing in." };
+    if (mode === "signup") return { title: providers?.firstAccount ? "Create the administrator account" : "Create your account", text: providers?.firstAccount ? "This is a new Qualnexa: the first account looks after it." : `You start with your own projects, and only you see them.${onlyWithEmail ? " You'll confirm your email before signing in." : ""}` };
     if (mode === "forgot") return { title: "Reset your password", text: "We'll email you a link to choose a new one." };
     return { title: "Sign in to Qualnexa", text: "Welcome back. Your projects are waiting." };
-  }, [page.kind, invitation, mode, providers?.firstAccount]);
+  }, [page.kind, invitation, mode, providers?.firstAccount, onlyWithEmail]);
 
-  const showProviders = page.kind === "form" && mode !== "forgot" && (providers?.google || providers?.github);
+  const hasProviders = Boolean(providers?.google || providers?.github);
+  const showProviders = hasProviders && (page.kind === "invite" ? invitation !== null : page.kind === "form" && mode !== "forgot");
+  // New people come in with an account they already have: no password to invent and no email to wait for.
+  const onlyProviders = hasProviders && page.kind === "form" && mode === "signup" && Boolean(providers?.openSignup) && !providers?.firstAccount;
+  const withInvitation = page.kind === "invite" ? `?invitation=${encodeURIComponent(page.token)}` : "";
   const needsName = page.kind === "invite" || (page.kind === "form" && mode === "signup");
   const needsEmail = page.kind === "form";
   const needsPassword = page.kind === "invite" || page.kind === "reset" || (page.kind === "form" && mode !== "forgot");
@@ -264,19 +273,19 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
                 <>
                   <div className="grid gap-2">
                     {providers?.google && (
-                      <a href="/api/auth/oauth/google/start" className="flex h-10 items-center justify-center gap-2.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GoogleMark />Continue with Google</a>
+                      <a href={`/api/auth/oauth/google/start${withInvitation}`} className="flex h-11 items-center justify-center gap-2.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GoogleMark />Continue with Google</a>
                     )}
                     {providers?.github && (
-                      <a href="/api/auth/oauth/github/start" className="flex h-10 items-center justify-center gap-2.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GitHubMark />Continue with GitHub</a>
+                      <a href={`/api/auth/oauth/github/start${withInvitation}`} className="flex h-11 items-center justify-center gap-2.5 rounded-control border border-[var(--hairline-strong)] bg-[var(--surface)] text-[13px] font-semibold transition hover:bg-[var(--fill-quinary)]"><GitHubMark />Continue with GitHub</a>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] text-[var(--text-quaternary)]"><span className="h-px flex-1 bg-[var(--hairline)]" />or with email<span className="h-px flex-1 bg-[var(--hairline)]" /></div>
+                  {!onlyProviders && <div className="flex items-center gap-3 text-[11px] text-[var(--text-quaternary)]"><span className="h-px flex-1 bg-[var(--hairline)]" />or with {page.kind === "invite" ? "a password" : "email"}<span className="h-px flex-1 bg-[var(--hairline)]" /></div>}
                 </>
               )}
 
-              {needsName && <Field label="Name" icon={<User size={14} />} value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" autoComplete="name" required maxLength={100} />}
-              {needsEmail && <Field label="Work email" icon={<Mail size={14} />} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" required />}
-              {needsPassword && (
+              {needsName && !onlyProviders && <Field label="Name" icon={<User size={14} />} value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" autoComplete="name" required maxLength={100} />}
+              {needsEmail && !onlyProviders && <Field label="Work email" icon={<Mail size={14} />} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" required />}
+              {needsPassword && !onlyProviders && (
                 <div>
                   <Field label={newPassword ? "Password" : "Password"} icon={<KeyRound size={14} />} type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={newPassword ? "At least 10 characters" : "••••••••••"} autoComplete={newPassword ? "new-password" : "current-password"} required minLength={newPassword ? 10 : undefined} />
                   {newPassword && password && <PasswordMeter value={password} />}
@@ -288,12 +297,12 @@ export function AuthScreen({ page, onSignedIn }: { page: AuthPage; onSignedIn: (
 
               {error && <Notice tone="error">{error}{unverified && <> <button type="button" onClick={() => void resend()} className="font-semibold underline">Resend activation email</button>{devMailbox && <> · <a href="#/auth/mailbox" className="font-semibold underline">open the dev mailbox</a></>}</>}</Notice>}
               {notice && <Notice tone="success">{notice}</Notice>}
-              {devMailbox && (notice || mode === "signup") && <Notice tone="info">Development mode: emails are kept in the <a className="font-semibold underline" href="#/auth/mailbox">local dev mailbox</a>. An administrator can connect Resend in Settings → Email.</Notice>}
+              {devMailbox && !onlyProviders && (notice || mode === "signup") && <Notice tone="info">Development mode: emails are kept in the <a className="font-semibold underline" href="#/auth/mailbox">local dev mailbox</a>. An administrator can connect Resend in Settings → Email.</Notice>}
 
-              <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="qn-btn qn-btn-primary h-11 w-full justify-center text-[14px]">
+              {!onlyProviders && <button type="submit" disabled={busy || (page.kind === "invite" && !invitation)} className="qn-btn qn-btn-primary h-11 w-full justify-center text-[14px]">
                 {busy ? <Loader2 size={15} className="animate-spin" /> : page.kind === "invite" || mode === "signup" ? <UserPlus size={15} /> : page.kind === "reset" ? <KeyRound size={15} /> : mode === "forgot" ? <Mail size={15} /> : <LogIn size={15} />}
                 {page.kind === "invite" ? (invitation?.shares ? "Join the team" : "Create account") : page.kind === "reset" ? "Save new password" : mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
-              </button>
+              </button>}
 
               {page.kind === "form" && (
                 <div className="pt-1 text-center text-[12.5px] text-[var(--text-tertiary)]">

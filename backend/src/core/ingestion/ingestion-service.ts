@@ -1,3 +1,5 @@
+import { keepWhatFits } from "../storage/keep-what-fits.js";
+import { inTurn, requireRoomForRun } from "../workspaces/limits.js";
 import type {
   WorkspaceId,
 } from "../workspaces/workspace.js";
@@ -319,7 +321,13 @@ export class IngestionService {
     const run = metadata.ciProvider === "github" ? gitHubRunOf(metadata) : undefined;
     const waiting = run === undefined ? undefined : listActiveExecutionJobsOfAnySpace()
       .find((job) => job.projectId === projectId && job.github?.runId === run && !this.completing.has(job.id));
-    if (!waiting) return this.store(projectId, executionId, metadata);
+    if (!waiting) {
+      const workspace = await workspaceOfProject(projectId);
+      return inTurn(workspace, async () => {
+        await requireRoomForRun(workspace, { atOnce: false });
+        return this.store(projectId, executionId, metadata);
+      });
+    }
 
     this.completing.add(waiting.id);
     try {
@@ -429,7 +437,7 @@ export class IngestionService {
       durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(beganAt)),
       result,
       error,
-      artifacts,
+      artifacts: await keepWhatFits(await workspaceOfProject(project.id), executionId, artifacts),
       ci: {
         provider: metadata.ciProvider,
         branch: metadata.branch,

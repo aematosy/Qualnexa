@@ -17,7 +17,8 @@ import type { ExecutionJob } from "../execution/model.js";
 import { updateSettings } from "../settings/settings-store.js";
 import { configureRemoteStore, openArtifact } from "./execution-files.js";
 import { retentionDays, storageProblem, storeFinishedExecution, sweepStorage } from "./storage-keeper.js";
-import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
+import { registerCiProject } from "../project/ci-project.js";
+import { INITIAL_WORKSPACE, newWorkspace } from "../workspaces/workspace.js";
 
 const OWNER = { workspace: INITIAL_WORKSPACE, owner: true };
 
@@ -202,6 +203,21 @@ for (const remote of [false, true]) {
     else assert.equal(existsSync(artifactsDirectoryFor("d31")), false);
   });
 }
+
+test("the spaces with limits lose their old files and logs; the initial one keeps them", async () => {
+  await registerCiProject(newWorkspace(), "theirs").then(({ id }) => run("UPDATE projects SET id = 'theirs' WHERE id = ?", id));
+  const at = new Date(Date.now() - 15 * 24 * HOUR);
+  await storeFinishedExecution(await finished("mine", { "a.html": "mine" }, { at }));
+  const theirs = await finished("theirs", { "a.html": "theirs" }, { at });
+  await run("UPDATE executions SET workspace_id = (SELECT workspace_id FROM projects WHERE id = 'theirs') WHERE id = 'theirs'");
+  await storeFinishedExecution(theirs);
+
+  assert.equal(await sweepStorage(), undefined);
+  assert.equal(await textOf("mine", "a.html"), "mine");
+  assert.equal(await textOf("theirs", "a.html"), undefined);
+  assert.equal((await readLogEntries("theirs", 0, 10)).expired, true);
+  assert.equal((await readLogEntries("mine", 0, 10)).entries.length, 5);
+});
 
 test("a run published late is kept from the day it was published", async () => {
   const job = await finished("late", { "a.html": "ok" });

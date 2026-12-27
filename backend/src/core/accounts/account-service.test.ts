@@ -196,13 +196,13 @@ test("an installation from before gets its owner once: the one in its configurat
   assert.deepEqual(await owners(), [first.id]);
 });
 
-test("provider sign-in links to the account with the same email and needs a verified email", async () => {
+test("a provider needs a verified email, and takes over a sign-up that was never activated", async () => {
   const accounts = await service();
   const { account } = await accounts.register({ name: "Ada", email: "ada@example.com", password: PASSWORD });
 
   await assert.rejects(() => accounts.signInWithProvider({ provider: "github", subject: "42", email: "ada@example.com", emailVerified: false }), (error: unknown) => error instanceof AccountError && error.code === "oauth_email");
 
-  // The unverified password sign-up is taken over by the verified owner: its password is dropped.
+  // Nobody had proved that email yet: its password is dropped.
   const linked = await accounts.signInWithProvider({ provider: "github", subject: "42", email: "ada@example.com", emailVerified: true });
   assert.equal(linked.id, account.id);
   assert.equal(linked.verified, true);
@@ -211,6 +211,46 @@ test("provider sign-in links to the account with the same email and needs a veri
 
   // Next time the identity is found by its subject, even if the email changed at the provider.
   assert.equal((await accounts.signInWithProvider({ provider: "github", subject: "42", email: "ada@new-mail.dev", emailVerified: true })).id, account.id);
+});
+
+const refused = (code: string) => (error: unknown) => error instanceof AccountError && error.code === code;
+const profile = (provider: "google" | "github", subject: string, email: string) => ({ provider, subject, email, emailVerified: true });
+
+test("an account in use is not joined by its email: its owner connects the provider, and never loses the last way to enter", async () => {
+  const accounts = await service({ QUALNEXA_OPEN_SIGNUP: "true" });
+  const ada = await accounts.signInWithProvider(profile("google", "g1", "ada@example.com"));
+  await assert.rejects(accounts.signInWithProvider(profile("github", "h1", "ada@example.com")), refused("oauth_link"));
+  await assert.rejects(accounts.disconnectProvider(ada.id, "google"), refused("last_method"));
+
+  // The email of the other provider can be another one.
+  assert.deepEqual((await accounts.connectProvider(ada.id, profile("github", "h1", "ada@home.dev"))).providers, ["github", "google"]);
+  assert.equal((await accounts.signInWithProvider(profile("github", "h1", "ada@home.dev"))).id, ada.id);
+  await assert.rejects(accounts.connectProvider(ada.id, profile("github", "h2", "ada@work.dev")), refused("oauth_other"));
+
+  const bob = await accounts.signInWithProvider(profile("google", "g2", "bob@example.com"));
+  await assert.rejects(accounts.connectProvider(bob.id, profile("github", "h1", "ada@home.dev")), refused("oauth_taken"));
+  assert.deepEqual((await accounts.disconnectProvider(ada.id, "google")).providers, ["github"]);
+});
+
+test("with open sign-up each new person gets one account and one space, also when the answer arrives twice", async () => {
+  const accounts = await service({ QUALNEXA_OPEN_SIGNUP: "true", GITHUB_CLIENT_ID: "i", GITHUB_CLIENT_SECRET: "s" });
+  const owner = await accounts.signInWithProvider(profile("github", "1", "owner@example.com"));
+  const [one, two] = await Promise.all([1, 2].map(() => accounts.signInWithProvider(profile("github", "2", "new@else.dev"))));
+  assert.equal(one?.id, two?.id);
+  assert.equal(one?.role, "ADMIN");
+  assert.equal(one?.owner, false);
+  assert.notEqual(one?.workspace, owner.workspace);
+  await assert.rejects(accounts.register({ name: "Eve", email: "eve@else.dev", password: PASSWORD }), refused("use_provider"));
+});
+
+test("an invitation is accepted with the provider, although its email is another one, and once", async () => {
+  const accounts = await service();
+  const owner = await accounts.signInWithProvider(profile("google", "1", "owner@example.com"));
+  const { link } = await accounts.invite(owner, "bea@work.dev", "MEMBER", true);
+  const token = decodeURIComponent(link.split("token=")[1] ?? "");
+  const bea = await accounts.signInWithProvider(profile("github", "2", "bea@home.dev"), token);
+  assert.deepEqual([bea.workspace, bea.role, bea.email], [owner.workspace, "MEMBER", "bea@home.dev"]);
+  await assert.rejects(accounts.signInWithProvider(profile("github", "3", "eve@else.dev"), token), refused("invalid_invitation"));
 });
 
 test("the last active administrator cannot be demoted or disabled; disabling closes sessions", async () => {

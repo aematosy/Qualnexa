@@ -244,6 +244,14 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.34.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+
+- **Entrada con Google y GitHub** (spec `team-accounts`): botones principales en login, registro e invitación. La identidad es el identificador del proveedor: una cuenta en uso ya no se une sola por email, se conecta en Settings → Profile. Con registro abierto y un proveedor configurado, no se crean cuentas con contraseña.
+- **Límites por espacio** (spec `space-limits`, `core/workspaces/limits.ts`): 5 proyectos, 2 equipos, 200 ejecuciones al mes, 1 a la vez, 500 MB, 14 días, 10 MB de log. Se cuentan sobre los datos reales y se comprueban en el servidor; el espacio inicial no tiene. El dueño los cambia en Settings → Limits y cada espacio ve su uso en Settings → Usage.
+- **Migración 8:** `executions.files_bytes`; las anteriores se rellenan solas la primera vez que se pide.
+- **Corregido:** la invitación para compartir decía que se empezaba con proyectos propios.
+- El registro sigue cerrado. Falta la parte 3: eventos de seguridad, prueba con credenciales reales de Google y GitHub, y abrirlo. Probado con proveedores simulados.
+
 ### 1.33.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **Cada cuenta tiene su espacio** (spec `private-spaces`): proyectos, ejecuciones, IA, avisos, equipos, tokens y ajustes de uno no existen para los demás (404). `WorkspaceId` es un parámetro obligatorio de los stores (`core/workspaces/workspace.ts`); lo que no lo pide se llama `…OfAnySpace` y es solo para trabajo sin sesión.

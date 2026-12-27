@@ -17,6 +17,7 @@ import {
   inTransaction,
   issueToken,
   linkIdentity,
+  unlinkIdentities,
   listInvitations,
   markTokenUsed,
   normaliseEmail,
@@ -142,7 +143,7 @@ export class AccountService {
    * installation; a pending invitation → the space it says; allowed domain or
    * open sign-up → a space of its own.
    */
-  private async decide(email: string, config: AccountConfig): Promise<{ place: Place; invitation?: OneTimeToken | undefined }> {
+  private async decide(email: string, config: AccountConfig): Promise<{ place: Place; invitation?: OneTimeToken | undefined; byOpenSignup?: boolean }> {
     const invitation = await pendingInvitationFor(email);
     if (invitation) return { place: placeOf(invitation), invitation };
 
@@ -151,7 +152,8 @@ export class AccountService {
       throw new AccountError(403, "not_invited", "This instance is reserved for its configured administrators.");
     }
 
-    if (config.openSignup || config.allowedDomains.includes(domainOf(email))) return { place: { workspace: newWorkspace(), role: "ADMIN" } };
+    if (config.allowedDomains.includes(domainOf(email))) return { place: { workspace: newWorkspace(), role: "ADMIN" } };
+    if (config.openSignup) return { place: { workspace: newWorkspace(), role: "ADMIN" }, byOpenSignup: true };
     throw new AccountError(403, "not_invited", "You need an invitation to create an account here.");
   }
 
@@ -180,6 +182,7 @@ export class AccountService {
       }
 
       const decision = await this.decide(email, config);
+      if (decision.byOpenSignup && (config.google || config.github)) throw new AccountError(403, "use_provider", "Create your account with Google or GitHub.");
       const created = await createAccount({ email, name, ...decision.place, passwordHash, verified: false });
       if (decision.invitation) await markTokenUsed(decision.invitation.id);
       return created;
@@ -278,11 +281,13 @@ export class AccountService {
 
   /**
    * Sign-in with Google or GitHub. Only a verified email is accepted. An
-   * identity seen before signs in its account; otherwise an account with the
-   * same email is linked (and activated, dropping an unverified password),
-   * or a new one is created if the sign-up rules allow it.
+   * identity seen before signs in its account; otherwise a new one is created
+   * if the sign-up rules, or the invitation whose link was opened, allow it.
+   * An account in use with the same email is never joined by itself: its owner
+   * connects the provider from inside. One that was never activated has no
+   * owner yet, so it goes to who proves the email, without its password.
    */
-  async signInWithProvider(profile: OAuthProfile): Promise<Account> {
+  async signInWithProvider(profile: OAuthProfile, invitationToken?: string): Promise<Account> {
     if (!profile.emailVerified || !EMAIL.test(profile.email)) {
       throw new AccountError(403, "oauth_email", "Your account at the provider has no verified email.");
     }
@@ -291,15 +296,19 @@ export class AccountService {
     const config = await this.config();
 
     const account = await inTransaction(async () => {
-      const known = await findAccountByIdentity(profile.provider, profile.subject) ?? await findAccountByEmail(email);
+      const known = await findAccountByIdentity(profile.provider, profile.subject);
+      if (known) return known;
 
-      if (known) {
-        await linkIdentity(known.id, profile.provider, profile.subject, email);
-        if (!known.verified) return updateProfile(known.id, { passwordHash: null, verified: true });
-        return await getAccount(known.id) as Account;
+      const sameEmail = await findAccountByEmail(email);
+      if (sameEmail?.verified) throw new AccountError(409, "oauth_link", "There is already an account with this email. Sign in to it and connect the provider in Settings → Profile.");
+      if (sameEmail) {
+        await linkIdentity(sameEmail.id, profile.provider, profile.subject, email);
+        return updateProfile(sameEmail.id, { passwordHash: null, verified: true });
       }
 
-      const decision = await this.decide(email, config);
+      const invited = invitationToken ? await consumeToken("INVITE", invitationToken) : undefined;
+      if (invitationToken && !invited) throw new AccountError(404, "invalid_invitation", "This invitation is not valid anymore. Ask for a new one.");
+      const decision = invited ? { place: placeOf(invited), invitation: undefined } : await this.decide(email, config);
       const created = await createAccount({ email, name: profile.name?.trim() || email.split("@")[0] || email, ...decision.place, verified: true });
       await linkIdentity(created.id, profile.provider, profile.subject, email);
       if (decision.invitation) await markTokenUsed(decision.invitation.id);
@@ -309,6 +318,30 @@ export class AccountService {
     if (account.status !== "ACTIVE") throw new AccountError(403, "disabled", "This account is disabled. Ask an administrator.");
     await recordLogin(account.id);
     return account;
+  }
+
+  /** Someone signed in adds another way to enter the same account. Its email at the provider can be another one. */
+  async connectProvider(userId: string, profile: OAuthProfile): Promise<Account> {
+    return inTransaction(async () => {
+      const account = await getAccount(userId);
+      if (!account) throw new AccountError(404, "not_found", "Account not found.");
+      const known = await findAccountByIdentity(profile.provider, profile.subject);
+      if (known && known.id !== userId) throw new AccountError(409, "oauth_taken", "That account of the provider already belongs to someone else here.");
+      if (!known && account.providers.includes(profile.provider)) throw new AccountError(409, "oauth_other", "Another account of that provider is connected. Disconnect it first.");
+      if (!known) await linkIdentity(userId, profile.provider, profile.subject, profile.email);
+      return await getAccount(userId) as Account;
+    });
+  }
+
+  /** Never the last way to enter. */
+  async disconnectProvider(userId: string, provider: IdentityProvider): Promise<Account> {
+    return inTransaction(async () => {
+      const account = await getAccount(userId);
+      if (!account?.providers.includes(provider)) throw new AccountError(404, "not_found", "That provider is not connected.");
+      if (!account.hasPassword && account.providers.length === 1) throw new AccountError(409, "last_method", "It is your only way to sign in. Set a password or connect another provider first.");
+      await unlinkIdentities(userId, provider);
+      return await getAccount(userId) as Account;
+    });
   }
 
   // ------------------------------------------------------------ invitations (ADMIN)

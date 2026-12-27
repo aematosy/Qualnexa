@@ -23,6 +23,10 @@ import {
 } from "../workspaces/workspace.js";
 
 import {
+  filesSize,
+} from "../workspaces/limits.js";
+
+import {
   withDerivedStatus,
 } from "./execution-status.js";
 
@@ -108,8 +112,8 @@ async function writeExecution(
   // It is of the space of its project, and stays there.
   await run(
     `INSERT INTO executions
-       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id, summary, workspace_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT workspace_id FROM projects WHERE id = ?), ?))
+       (id, project_id, status, trigger, created_at, started_at, finished_at, data, branch, commit_sha, environment, external_id, summary, files_bytes, workspace_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT workspace_id FROM projects WHERE id = ?), ?))
      ON CONFLICT (id) DO UPDATE SET
        status = excluded.status,
        trigger = excluded.trigger,
@@ -120,7 +124,8 @@ async function writeExecution(
        commit_sha = excluded.commit_sha,
        environment = excluded.environment,
        external_id = excluded.external_id,
-       summary = excluded.summary
+       summary = excluded.summary,
+       files_bytes = excluded.files_bytes
      WHERE executions.status IN ('QUEUED', 'RUNNING')
        OR excluded.status NOT IN ('QUEUED', 'RUNNING')`,
     job.id,
@@ -136,6 +141,7 @@ async function writeExecution(
     job.environment ?? null,
     job.ci?.externalId ?? null,
     withoutTests(job),
+    filesSize(job.artifacts),
     job.projectId,
     INITIAL_WORKSPACE,
   );

@@ -1,4 +1,9 @@
 import {
+  inTurn,
+  requireRoomForRun,
+} from "../core/workspaces/limits.js";
+
+import {
   workspaceOf,
 } from "./auth-guard.js";
 
@@ -83,6 +88,7 @@ import {
 import {
   InvalidCursorError,
   isActiveStatus,
+  listActiveExecutionJobs,
   listExecutions,
 } from "../core/execution/execution-store.js";
 
@@ -505,8 +511,16 @@ export async function executionRoutes(
       }
 
       if (remote) {
+        const workspace = workspaceOf(request);
+
         const { job, created } =
-          await remote.start(project, plan);
+          await inTurn(workspace, async () => {
+            // The same plan again (a double click) gets the execution that it already has.
+            if (!(await listActiveExecutionJobs(workspace)).some((active) => active.planId === plan.id)) {
+              await requireRoomForRun(workspace, { atOnce: true });
+            }
+            return remote.start(project, plan);
+          });
 
         return reply
           .code(created ? 202 : 200)

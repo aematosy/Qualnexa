@@ -4,6 +4,7 @@ import {
 
 import type {
   FastifyInstance,
+  FastifyReply,
 } from "fastify";
 
 import type {
@@ -23,8 +24,18 @@ import type {
 } from "../core/accounts/account-service.js";
 
 import {
+  publicAccount,
+  sendKnownError,
   startSession,
 } from "./auth-guard.js";
+
+import {
+  RateLimiter,
+} from "./auth-routes.js";
+
+import {
+  clientIp,
+} from "./hosted-guard.js";
 
 const STATE_COOKIE = "qnx_oauth_state";
 const STATE_PATH = "/api/auth/oauth";
@@ -95,6 +106,23 @@ function sameState(expected: string | undefined, actual: string | undefined): bo
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
+/** What the visit to the provider is for. It travels in a cookie of this browser, never in the address of the provider. */
+interface Visit {
+  state: string;
+  invitation?: string | undefined;
+  /** The account that asked to connect the provider. */
+  connect?: string | undefined;
+}
+
+function visitOf(cookie: string | undefined): Visit | undefined {
+  const [state, purpose, value] = (cookie ?? "").split("~");
+  if (!state) return undefined;
+  return { state, ...(purpose === "invitation" ? { invitation: value } : purpose === "connect" ? { connect: value } : {}) };
+}
+
+const cookieOf = ({ state, invitation, connect }: Visit): string =>
+  invitation ? `${state}~invitation~${invitation}` : connect ? `${state}~connect~${connect}` : state;
+
 /**
  * Sign-in with Google and GitHub, started by the backend: `start` creates a
  * random `state` kept in a short-lived httpOnly cookie and `callback`
@@ -102,16 +130,17 @@ function sameState(expected: string | undefined, actual: string | undefined): bo
  */
 export async function oauthRoutes(app: FastifyInstance, accounts: AccountService, fetchImpl: typeof fetch = fetch): Promise<void> {
   const providerOf = (raw: string): IdentityProvider | undefined => (raw === "google" || raw === "github" ? raw : undefined);
+  const visits = new RateLimiter(40);
+  const unavailable = { code: "oauth_unavailable", message: "This sign-in method is not configured." };
+  const tooMany = { code: "rate_limited", message: "Too many attempts. Try again in 15 minutes." };
 
-  app.get("/api/auth/oauth/:provider/start", async (request, reply) => {
-    const provider = providerOf((request.params as { provider: string }).provider);
-    const config = await accounts.config();
+  /** The address of the provider, or undefined when it is not configured. */
+  function leave(reply: FastifyReply, provider: IdentityProvider | undefined, config: AccountConfig, purpose: Omit<Visit, "state"> = {}): string | undefined {
     const client = provider ? PROVIDERS[provider].client(config) : undefined;
-
-    if (!provider || !client) return reply.code(404).send({ code: "oauth_unavailable", message: "This sign-in method is not configured." });
+    if (!provider || !client) return undefined;
 
     const state = newToken();
-    reply.setCookie(STATE_COOKIE, state, { path: STATE_PATH, httpOnly: true, sameSite: "lax", secure: config.production, maxAge: 600 });
+    reply.setCookie(STATE_COOKIE, cookieOf({ state, ...purpose }), { path: STATE_PATH, httpOnly: true, sameSite: "lax", secure: config.production, maxAge: 600 });
 
     const url = new URL(PROVIDERS[provider].authorizeUrl);
     url.search = new URLSearchParams({
@@ -122,29 +151,62 @@ export async function oauthRoutes(app: FastifyInstance, accounts: AccountService
       state,
       ...(provider === "google" ? { prompt: "select_account" } : {}),
     }).toString();
+    return url.toString();
+  }
 
-    return reply.redirect(url.toString());
+  app.get("/api/auth/oauth/:provider/start", async (request, reply) => {
+    const config = await accounts.config();
+    if (!visits.allow(clientIp(request))) return reply.redirect(`${config.frontendUrl}/#/login?error=rate_limited`);
+    const { invitation } = request.query as { invitation?: unknown };
+    const url = leave(reply, providerOf((request.params as { provider: string }).provider), config,
+      typeof invitation === "string" && /^[\w-]{20,100}$/.test(invitation) ? { invitation } : {});
+    return url ? reply.redirect(url) : reply.code(404).send(unavailable);
+  });
+
+  // Not a link: only a page of Qualnexa can ask to connect a provider to the open session.
+  app.post("/api/auth/me/providers/:provider", async (request, reply) => {
+    if (!request.account) return reply.code(401).send({ code: "unauthenticated", message: "Not signed in." });
+    if (!visits.allow(clientIp(request))) return reply.code(429).send(tooMany);
+    const url = leave(reply, providerOf((request.params as { provider: string }).provider), await accounts.config(), { connect: request.account.id });
+    return url ? { url } : reply.code(404).send(unavailable);
+  });
+
+  app.delete("/api/auth/me/providers/:provider", async (request, reply) => {
+    if (!request.account) return reply.code(401).send({ code: "unauthenticated", message: "Not signed in." });
+    const provider = providerOf((request.params as { provider: string }).provider);
+    if (!provider) return reply.code(404).send(unavailable);
+    try {
+      return { user: publicAccount(await accounts.disconnectProvider(request.account.id, provider)) };
+    } catch (error) {
+      return sendKnownError(reply, error);
+    }
   });
 
   app.get("/api/auth/oauth/:provider/callback", async (request, reply) => {
     const provider = providerOf((request.params as { provider: string }).provider);
     const query = request.query as { code?: string; state?: string; error?: string };
     const config = await accounts.config();
-    const fail = (code: string) => reply.redirect(`${config.frontendUrl}/#/login?error=${encodeURIComponent(code)}`);
 
-    const expected = request.cookies[STATE_COOKIE];
+    const visit = visitOf(request.cookies[STATE_COOKIE]);
     reply.clearCookie(STATE_COOKIE, { path: STATE_PATH });
+    const fail = (code: string) => reply.redirect(`${config.frontendUrl}/#/${visit?.connect ? "settings/profile" : "login"}?error=${encodeURIComponent(code)}`);
 
     if (!provider) return reply.code(404).send({ message: "Not found." });
-    if (!sameState(expected, query.state)) return fail("oauth_state");
+    if (!sameState(visit?.state, query.state)) return fail("oauth_state");
     if (query.error || !query.code) return fail("oauth_cancelled");
+    // The session changed meanwhile: it is not for this account.
+    if (visit?.connect && visit.connect !== request.account?.id) return fail("oauth_state");
 
     const client = PROVIDERS[provider].client(config);
     if (!client) return fail("oauth_unavailable");
 
     try {
       const profile = await PROVIDERS[provider].profile(query.code, client, fetchImpl);
-      const account = await accounts.signInWithProvider(profile);
+      if (visit?.connect) {
+        await accounts.connectProvider(visit.connect, profile);
+        return reply.redirect(`${config.frontendUrl}/#/settings/profile`);
+      }
+      const account = await accounts.signInWithProvider(profile, visit?.invitation);
       await startSession(reply, request, account, config);
       return reply.redirect(`${config.frontendUrl}/#/`);
     } catch (error) {

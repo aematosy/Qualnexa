@@ -19,7 +19,7 @@ export const SECTIONS = {
 export type Section = keyof typeof SECTIONS;
 
 export const SETTINGS_TABS = [
-  "PROFILE", "TEAM", "COMPUTERS", "GITHUB", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "STORAGE",
+  "PROFILE", "TEAM", "USAGE", "COMPUTERS", "GITHUB", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "LIMITS", "STORAGE",
   "GENERAL", "EXECUTION", "RUNTIMES", "PROJECT_ACCESS", "APPEARANCE", "ABOUT",
 ] as const;
 

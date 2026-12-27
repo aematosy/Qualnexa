@@ -75,6 +75,10 @@ import {
 } from "./api/auth-routes.js";
 
 import {
+  usageRoutes,
+} from "./api/usage-routes.js";
+
+import {
   teamRoutes,
 } from "./api/team-routes.js";
 
@@ -405,6 +409,8 @@ await teamRoutes(
   app,
   accountService,
 );
+
+await usageRoutes(app);
 
 app.get(
   "/api/platform/status",

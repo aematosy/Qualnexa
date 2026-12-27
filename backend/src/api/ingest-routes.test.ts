@@ -46,7 +46,9 @@ import {
   ingestRoutes,
   MAX_INGEST_PER_MINUTE,
 } from "./ingest-routes.js";
+import { updateSettings } from "../core/settings/settings-store.js";
 import { INITIAL_WORKSPACE } from "../core/workspaces/workspace.js";
+import { run } from "../infrastructure/persistence/database.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
 let dataDir: string;
@@ -178,6 +180,22 @@ test("only administrators create or revoke ingest tokens", async () => {
   const list = await app.inject({ method: "GET", url: "/api/projects/p1/ingest-tokens", headers: { "x-test-role": "MEMBER" } });
   assert.equal(list.statusCode, 200);
   assert.equal((list.json() as Array<{ revokedAt?: string }>)[0]?.revokedAt, undefined);
+  await app.close();
+});
+
+test("a space that has used its runs of the month keeps none more; publishing the same again still answers", async () => {
+  const { app, token } = await setup();
+  await run("UPDATE projects SET workspace_id = 'other'");
+  await updateSettings({ workspace: INITIAL_WORKSPACE, owner: true }, { QUALNEXA_LIMIT_RUNS_MONTH: 1 }, "owner");
+  const publish = async (externalId: string) => {
+    const body = multipartBody({ ciProvider: "gitlab", externalId }, [{ name: "TEST-s.xml", content: JUNIT }]);
+    return app.inject({ method: "POST", url: "/api/ingest/v1/executions", headers: { authorization: `Bearer ${token}`, "content-type": body.contentType }, payload: body.payload });
+  };
+  assert.equal((await publish("1")).statusCode, 201);
+  const refused = await publish("2");
+  assert.equal(refused.statusCode, 409);
+  assert.match(refused.json().message, /this month/);
+  assert.equal((await publish("1")).statusCode, 200);
   await app.close();
 });
 

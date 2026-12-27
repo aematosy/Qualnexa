@@ -10,6 +10,10 @@ import {
 } from "../../infrastructure/persistence/database.js";
 
 import {
+  requireRoomForProject,
+} from "../workspaces/limits.js";
+
+import {
   INITIAL_WORKSPACE,
   type WorkspaceId,
 } from "../workspaces/workspace.js";
@@ -24,7 +28,7 @@ function parseManifest(
  * Saves a project of a space. A project is identified by its source location:
  * saving one that the space already has keeps the existing id (so its
  * executions and preferences stay attached) and replaces the manifest.
- * Returns the project as stored.
+ * Returns the project as stored. Fails when the space has no room for one more.
  */
 export function saveProject(
   workspace: WorkspaceId,
@@ -32,11 +36,16 @@ export function saveProject(
 ): Promise<ProjectManifest> {
   return transaction(async () => {
     const existing =
-      await one<{ id: string }>(
-        "SELECT id FROM projects WHERE workspace_id = ? AND location = ?",
+      await one<{ id: string; manifest: string }>(
+        "SELECT id, manifest FROM projects WHERE workspace_id = ? AND location = ?",
         workspace,
         manifest.source.location,
       );
+
+    // New, or shared again: it takes a place.
+    if (manifest.available !== false && (!existing || parseManifest(existing).available === false)) {
+      await requireRoomForProject(workspace);
+    }
 
     const stored: ProjectManifest = {
       ...manifest,

@@ -27,6 +27,8 @@ export const HOSTED_ROUTES = new Set([
   "POST /api/auth/invitations/:token/accept",
   "GET /api/auth/oauth/:provider/start",
   "GET /api/auth/oauth/:provider/callback",
+  "POST /api/auth/me/providers/:provider",
+  "DELETE /api/auth/me/providers/:provider",
 
   "GET /api/team",
   "POST /api/team/invitations",
@@ -130,6 +132,8 @@ export const HOSTED_ROUTES = new Set([
   "PATCH /api/notifications/rules/:id",
   "DELETE /api/notifications/rules/:id",
   "GET /api/notifications/deliveries",
+
+  "GET /api/usage",
 
   "GET /api/settings/summary",
   "GET /api/settings/config",

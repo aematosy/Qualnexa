@@ -1,3 +1,5 @@
+import { keepWhatFits } from "../storage/keep-what-fits.js";
+import { inTurn, LimitReachedError, limitsOf, requireRoomForComputer } from "../workspaces/limits.js";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 
@@ -131,6 +133,7 @@ export class RunnerService implements RemoteExecutor {
     if (!code || code.expiresAt <= this.now()) return undefined;
 
     const earlier = input.earlierToken ? await findRunnerByToken(input.earlierToken) : undefined;
+    if (earlier?.workspace !== code.workspace) await requireRoomForComputer(code.workspace);
     if (earlier && earlier.workspace !== code.workspace) await this.disconnect(earlier.workspace, earlier.id);
     const { runner, token } = await registerRunner(code.workspace, { ...input, createdBy: code.createdBy });
     this.forget(runner.id);
@@ -155,9 +158,10 @@ export class RunnerService implements RemoteExecutor {
 
   /** Someone allowed the request of an Agent: from now on its token opens the door. */
   async allowPairing(workspace: WorkspaceId, id: string, allowedBy: string): Promise<Runner | PairingState | undefined> {
-    return this.pairings.allow(id, async (request: PairingRequest) => {
+    return this.pairings.allow(id, (request: PairingRequest) => inTurn(workspace, async () => {
       // A computer is in one space: the one it leaves keeps its history.
       const earlier = await connectedDevice(request.deviceId);
+      if (earlier?.workspace !== workspace) await requireRoomForComputer(workspace, request.deviceId);
       if (earlier && earlier.workspace !== workspace) await this.disconnect(earlier.workspace, earlier.id);
       const runner = await registerDevice(workspace, request, allowedBy);
       // The token it had before stops working at once.
@@ -165,7 +169,7 @@ export class RunnerService implements RemoteExecutor {
       this.devices.delete(runner.id);
       this.choices.delete(runner.id);
       return runner;
-    });
+    }));
   }
 
   /** An Agent says that it is there. False when it says that it is another computer. */
@@ -389,7 +393,12 @@ export class RunnerService implements RemoteExecutor {
       const location = `${locationPrefix(runner.id)}${project.id}`;
       locations.add(location);
       // The id of the computer is only part of the location: here each project gets its own.
-      await saveProject(runner.workspace, { ...project, id: randomUUID(), source: { type: "RUNNER", location, provider: runner.name } });
+      try {
+        await saveProject(runner.workspace, { ...project, id: randomUUID(), source: { type: "RUNNER", location, provider: runner.name } });
+      } catch (error) {
+        // Whoever adds one is told before; the others of this computer go on.
+        if (!(error instanceof LimitReachedError)) throw error;
+      }
     }
 
     for (const project of stored) {
@@ -589,7 +598,7 @@ export class RunnerService implements RemoteExecutor {
     if (!job || job.runner?.id !== runner.id || !isActiveStatus(job.status)) return { stop: true };
 
     const have = this.received.get(executionId) ?? events.from;
-    appendLogEntries(executionId, events.entries.slice(Math.max(0, have - events.from)));
+    appendLogEntries(executionId, events.entries.slice(Math.max(0, have - events.from)), undefined, (await limitsOf(runner.workspace))?.logSize);
     this.received.set(executionId, Math.max(have, events.from + events.entries.length));
 
     if (events.started && job.status === "QUEUED") {
@@ -618,6 +627,7 @@ export class RunnerService implements RemoteExecutor {
       return undefined;
     }
 
+    const kept = await keepWhatFits(runner.workspace, executionId, artifacts);
     const finished = await saveExecutionJob({
       ...job,
       status: report.status,
@@ -628,7 +638,7 @@ export class RunnerService implements RemoteExecutor {
       error: report.error,
       command: report.command ?? job.command,
       result: report.result && withoutLongLogs(report.result),
-      artifacts,
+      artifacts: kept,
     });
     this.stopping.delete(executionId);
     this.received.delete(executionId);

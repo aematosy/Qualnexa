@@ -261,6 +261,10 @@ export async function linkIdentity(userId: string, provider: IdentityProvider, s
   `, provider, subject, userId, normaliseEmail(email), now.toISOString());
 }
 
+export async function unlinkIdentities(userId: string, provider: IdentityProvider): Promise<void> {
+  await run("DELETE FROM user_identities WHERE user_id = ? AND provider = ?", userId, provider);
+}
+
 // ---------------------------------------------------------------- sessions
 
 export async function createSession(userId: string, days: number, userAgent?: string, now = new Date()): Promise<string> {

@@ -14,6 +14,7 @@ import type { RunnerService } from "../core/runners/runner-service.js";
 import type { Runner } from "../core/runners/runner-store.js";
 import { withKarateDetails } from "../results/karate-report.js";
 import { inspectReportArchive, type PublishedReport } from "../results/report-archive.js";
+import { requireRoomForComputer, requireRoomForProject } from "../core/workspaces/limits.js";
 import { requireAdmin, workspaceOf } from "./auth-guard.js";
 import { RateLimiter } from "./auth-routes.js";
 import { clientIp } from "./hosted-guard.js";
@@ -156,8 +157,10 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     return status ? { status } : reply.code(404).send(unknownPairing);
   });
 
-  app.post("/api/runners/codes", { preHandler: requireAdmin }, async (request, reply) =>
-    reply.code(201).header("Cache-Control", "no-store").send(runners.createCode(workspaceOf(request), request.account?.email ?? "")));
+  app.post("/api/runners/codes", { preHandler: requireAdmin }, async (request, reply) => {
+    await requireRoomForComputer(workspaceOf(request));
+    return reply.code(201).header("Cache-Control", "no-store").send(runners.createCode(workspaceOf(request), request.account?.email ?? ""));
+  });
 
   app.patch<{ Params: { id: string } }>("/api/runners/:id", adminOfIt, async (request, reply) => {
     const parsed = z.object({ membersCanRun: z.boolean() }).safeParse(request.body);
@@ -173,10 +176,12 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
   app.post<{ Params: { id: string } }>("/api/runners/:id/projects", adminOfIt, async (request, reply) => {
     const parsed = z.object({ foundId: text(80) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: "Choose a project." });
+    await requireRoomForProject(workspaceOf(request));
     return runners.share(request.params.id, parsed.data.foundId) ? reply.code(202).send({ ok: true }) : reply.code(409).send(cannotAsk);
   });
 
   app.post<{ Params: { id: string } }>("/api/runners/:id/folder", adminOfIt, async (request, reply) => {
+    await requireRoomForProject(workspaceOf(request));
     const asked = runners.chooseFolder(request.params.id);
     return "problem" in asked ? reply.code(409).send({ message: asked.problem }) : reply.code(202).send(asked);
   });

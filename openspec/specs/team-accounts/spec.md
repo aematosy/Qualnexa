@@ -79,7 +79,7 @@ El sistema SHALL permitir registrarse con nombre, email y contraseña (mínimo 1
 
 ### Requirement: Acceso con Google y GitHub
 
-El sistema SHALL permitir iniciar sesión con Google y con GitHub cuando estén configurados, iniciando el flujo en el backend con un valor `state` aleatorio que MUST comprobarse en el callback; un callback sin `state` o con uno distinto MUST rechazarse sin crear sesión. Solo se SHALL aceptar el email que el proveedor declare verificado. Si ya existe una cuenta con ese email, el sistema SHALL vincular la identidad a ella; si esa cuenta no estaba activada, SHALL activarla y descartar su contraseña.
+El sistema SHALL permitir iniciar sesión con Google y con GitHub cuando estén configurados, con un `state` aleatorio que MUST comprobarse en el callback; si falta o es distinto, MUST rechazarse sin crear sesión. Solo se SHALL aceptar un email verificado. La cuenta se SHALL reconocer por el identificador del proveedor. Una cuenta en uso con el mismo email MUST NOT unirse sola; una sin activar SHALL activarse y perder su contraseña.
 
 #### Scenario: Callback con state manipulado
 
@@ -88,8 +88,13 @@ El sistema SHALL permitir iniciar sesión con Google y con GitHub cuando estén 
 
 #### Scenario: Vincular con cuenta existente
 
-- **WHEN** un usuario con cuenta de email `ana@empresa.com` entra con Google con ese mismo email verificado
-- **THEN** entra en su cuenta existente, con su rol, y en adelante puede usar ambos métodos
+- **WHEN** alguien entra con Google por primera vez y su email ya tiene una cuenta activa
+- **THEN** no se une ni se crea otra, y se le pide entrar como siempre y conectar Google en su perfil
+
+#### Scenario: Respuesta repetida
+
+- **WHEN** la respuesta del proveedor llega dos veces a la vez
+- **THEN** se crea una sola cuenta con un solo espacio
 
 #### Scenario: Proveedor sin configurar
 
@@ -98,7 +103,7 @@ El sistema SHALL permitir iniciar sesión con Google y con GitHub cuando estén 
 
 ### Requirement: Política de registro
 
-El sistema SHALL permitir crear una cuenta nueva (por cualquier método) solo si se cumple una de estas condiciones: no existe ningún usuario (y, si `QUALNEXA_ADMIN_EMAILS` está definido, el email figura en esa lista); el email tiene una invitación pendiente; su dominio está en `QUALNEXA_ALLOWED_DOMAINS`; o `QUALNEXA_OPEN_SIGNUP` es `true`. En otro caso MUST responder 403 indicando que se necesita una invitación.
+El sistema SHALL permitir crear una cuenta nueva solo si se cumple una de estas condiciones: no existe ningún usuario (y, si `QUALNEXA_ADMIN_EMAILS` está definido, el email figura en esa lista); el email tiene una invitación pendiente; su dominio está en `QUALNEXA_ALLOWED_DOMAINS`; o `QUALNEXA_OPEN_SIGNUP` es `true`. En otro caso MUST responder 403. Si solo lo permite el registro abierto y hay Google o GitHub, MUST NOT aceptar contraseña.
 
 #### Scenario: Primer usuario
 
@@ -114,6 +119,11 @@ El sistema SHALL permitir crear una cuenta nueva (por cualquier método) solo si
 
 - **WHEN** `QUALNEXA_ALLOWED_DOMAINS=empresa.com` y `luis@empresa.com` entra con Google por primera vez
 - **THEN** se crea su cuenta con un espacio propio, sin ver el de nadie más
+
+#### Scenario: Registro abierto
+
+- **WHEN** el registro está abierto, GitHub está configurado y llega una persona nueva
+- **THEN** la pantalla ofrece solo los proveedores, y un registro con contraseña recibe 403
 
 ### Requirement: Roles
 
@@ -136,12 +146,17 @@ Cada usuario SHALL tener rol `ADMIN` o `MEMBER` en su espacio. Solo un `ADMIN` S
 
 ### Requirement: Invitaciones
 
-Un `ADMIN` SHALL poder invitar a un email con un espacio propio (por defecto) o a compartir el suyo con un rol; el sistema SHALL enviar un correo con un enlace de un solo uso que caduca a los 7 días, y SHALL permitir listar, reenviar y cancelar invitaciones pendientes. Al aceptarla, con contraseña o con Google/GitHub usando ese email, la cuenta se SHALL crear ya verificada, según lo elegido.
+Un `ADMIN` SHALL poder invitar a un email con un espacio propio (por defecto) o a compartir el suyo con un rol; el sistema SHALL enviar un correo con un enlace de un solo uso que caduca a los 7 días, y SHALL permitir listar, reenviar y cancelar invitaciones pendientes. Al aceptarla, con contraseña o con Google/GitHub desde su enlace, aunque el email sea otro, la cuenta se SHALL crear ya verificada, según lo elegido.
 
 #### Scenario: Aceptar con contraseña
 
 - **WHEN** el invitado abre el enlace, pone su nombre y una contraseña
 - **THEN** su cuenta se crea verificada, se inicia su sesión y la invitación deja de estar pendiente
+
+#### Scenario: Aceptar con un proveedor
+
+- **WHEN** el invitado abre el enlace y continúa con GitHub, cuyo email es distinto al invitado
+- **THEN** se crea su cuenta según lo elegido y el enlace no sirve otra vez
 
 #### Scenario: Invitación cancelada o caducada
 
@@ -169,7 +184,7 @@ El sistema SHALL permitir pedir un enlace de restablecimiento para una cuenta co
 
 ### Requirement: Perfil propio
 
-Cada usuario SHALL poder cambiar su nombre, cambiar su contraseña (indicando la actual si ya tenía una), ver sus métodos de acceso vinculados y cerrar todas sus demás sesiones.
+Cada usuario SHALL poder cambiar su nombre, cambiar su contraseña (indicando la actual si ya tenía una), conectar y desconectar Google y GitHub, y cerrar todas sus demás sesiones. MUST NOT poder quitar su única forma de entrar ni conectar una identidad de otra cuenta.
 
 #### Scenario: Cambiar la contraseña
 
@@ -180,6 +195,16 @@ Cada usuario SHALL poder cambiar su nombre, cambiar su contraseña (indicando la
 
 - **WHEN** la contraseña actual indicada no es correcta
 - **THEN** la respuesta es 400 y la contraseña no cambia
+
+#### Scenario: Conectar un proveedor
+
+- **WHEN** un usuario con sesión conecta GitHub desde su perfil
+- **THEN** en adelante entra a la misma cuenta con GitHub
+
+#### Scenario: Única forma de entrar
+
+- **WHEN** un usuario sin contraseña intenta desconectar su único proveedor
+- **THEN** la respuesta es 409 y sigue conectado
 
 ### Requirement: Enlace de invitación
 

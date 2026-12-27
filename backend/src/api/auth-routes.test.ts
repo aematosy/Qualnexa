@@ -212,6 +212,35 @@ test("Google sign-in of an email without access or unverified is refused", async
   await app.close();
 });
 
+test("a provider is connected to the open session only from Qualnexa, and to no other account", async () => {
+  const { app } = await setup({}, { sub: "g-1", email: "ada@home.dev", email_verified: true });
+  const session = await signUp(app, "ada@example.com");
+  const cookies = { [SESSION_COOKIE]: session };
+  const url = "/api/auth/me/providers/google";
+
+  assert.equal((await app.inject({ method: "POST", url })).statusCode, 401);
+  assert.equal((await app.inject({ method: "POST", url, cookies, headers: { origin: "https://evil.test" } })).statusCode, 403);
+
+  const begin = async () => {
+    const asked = await app.inject({ method: "POST", url, cookies });
+    const cookie = asked.cookies.find((item) => item.name === "qnx_oauth_state")?.value ?? "";
+    return { back: `/api/auth/oauth/google/callback?code=c&state=${new URL(asked.json().url).searchParams.get("state")}`, cookie };
+  };
+
+  const first = await begin();
+  const without = await app.inject({ method: "GET", url: first.back, cookies: { qnx_oauth_state: first.cookie } });
+  assert.equal(without.headers.location, `${FRONTEND}/#/settings/profile?error=oauth_state`);
+
+  const second = await begin();
+  const done = await app.inject({ method: "GET", url: second.back, cookies: { ...cookies, qnx_oauth_state: second.cookie } });
+  assert.equal(done.headers.location, `${FRONTEND}/#/settings/profile`);
+  const me = async () => (await app.inject({ method: "GET", url: "/api/auth/me", cookies })).json().user.providers;
+  assert.deepEqual(await me(), ["google"]);
+  assert.equal((await app.inject({ method: "DELETE", url, cookies })).statusCode, 200);
+  assert.deepEqual(await me(), []);
+  await app.close();
+});
+
 test("login attempts are rate limited per email", async () => {
   const { app } = await setup();
   const codes: number[] = [];

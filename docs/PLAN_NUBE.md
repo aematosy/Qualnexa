@@ -47,6 +47,11 @@ Cada fase es un change de OpenSpec, se aprueba por separado y deja la app funcio
 - Una persona puede pertenecer a varios espacios, con un rol en cada uno. La administración de la instancia (correo, acceso con Google) queda aparte.
 - **Terminada cuando:** pruebas automáticas piden cada ruta de la API con la cuenta de otro equipo y nunca reciben datos ajenos.
 
+### Fase 3b. Registro abierto (entrada y límites hechos en la 1.34.0; falta abrirlo)
+
+- Hecho: cuentas con Google o GitHub sin correo de activación, y límites de uso por espacio (`space-limits`).
+- Falta: registro de eventos de seguridad, credenciales reales de los proveedores, prueba con dos cuentas reales y activar el registro abierto, que decide el dueño.
+
 ### Fase 4. Publicación (`hosted-mode`): código hecho en 1.16.0, falta publicarla
 
 - Modo nube: se desactivan en el servidor la ejecución local, el explorador de carpetas, la subida de proyectos y la edición de archivos. La interfaz explica cómo conectar el CI en su lugar.

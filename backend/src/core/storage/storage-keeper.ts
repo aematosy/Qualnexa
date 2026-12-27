@@ -7,6 +7,8 @@ import { archiveLog, expireLog } from "../execution/execution-log-archive.js";
 import { getExecutionJobOfAnySpace, getLiveExecutionJob, isActiveStatus } from "../execution/execution-store.js";
 import type { ExecutionJob } from "../execution/model.js";
 import { installationEnv } from "../settings/settings-store.js";
+import { keepDaysOfLimitedSpaces } from "../workspaces/limits.js";
+import { INITIAL_WORKSPACE } from "../workspaces/workspace.js";
 import { executionsWithLocalArtifacts, hasRemoteStore, removeArtifacts, uploadArtifacts, uploadLocalLogs } from "./execution-files.js";
 
 export const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -64,13 +66,16 @@ export function retentionDays(value: string | undefined): number | undefined {
   return days >= 1 ? days : undefined;
 }
 
-async function expired(column: string, days: number, now: Date): Promise<string[]> {
+/** `everyone` or only the spaces that have limits. */
+type Whose = "everyone" | "limited";
+
+async function expired(column: string, days: number, now: Date, whose: Whose): Promise<string[]> {
   // A result published late counts from its publication.
   return (await all<{ id: string }>(
     `SELECT id FROM executions
-     WHERE status NOT IN ('QUEUED', 'RUNNING') AND ${column} AND GREATEST(created_at, finished_at) < ?
+     WHERE status NOT IN ('QUEUED', 'RUNNING') AND ${column} AND GREATEST(created_at, finished_at) < ? AND (? = 'everyone' OR workspace_id <> ?)
      ORDER BY created_at LIMIT ${BATCH}`,
-    new Date(now.getTime() - days * DAY_MS).toISOString(),
+    new Date(now.getTime() - days * DAY_MS).toISOString(), whose, INITIAL_WORKSPACE,
   )).map((row) => row.id);
 }
 
@@ -84,23 +89,26 @@ async function expireFiles(executionId: string, now: Date): Promise<void> {
     if (!row) return;
     const job = JSON.parse(row.data) as ExecutionJob;
     const data = job.artifacts.length > 0 ? { ...job, artifacts: [], filesExpiredAt: now.toISOString() } : job;
-    await run("UPDATE executions SET data = ?, summary = NULL, files_expired_at = ? WHERE id = ?", JSON.stringify(data), now.toISOString(), executionId);
+    await run("UPDATE executions SET data = ?, summary = NULL, files_bytes = 0, files_expired_at = ? WHERE id = ?", JSON.stringify(data), now.toISOString(), executionId);
   });
 }
 
 async function applyRetention(now: Date): Promise<void> {
   const env = await installationEnv();
-  const files = retentionDays(env.QUALNEXA_FILES_RETENTION_DAYS);
-  const logs = retentionDays(env.QUALNEXA_LOGS_RETENTION_DAYS);
+  await expire(retentionDays(env.QUALNEXA_FILES_RETENTION_DAYS), retentionDays(env.QUALNEXA_LOGS_RETENTION_DAYS), now, "everyone");
+  const days = await keepDaysOfLimitedSpaces();
+  await expire(days, days, now, "limited");
+}
 
+async function expire(files: number | undefined, logs: number | undefined, now: Date, whose: Whose): Promise<void> {
   if (files) {
-    for (let ids = await expired("files_expired_at IS NULL", files, now); ids.length > 0; ids = await expired("files_expired_at IS NULL", files, now)) {
+    for (let ids = await expired("files_expired_at IS NULL", files, now, whose); ids.length > 0; ids = await expired("files_expired_at IS NULL", files, now, whose)) {
       for (const id of ids) await expireFiles(id, now);
     }
   }
   if (logs) {
     const column = "log_location IS DISTINCT FROM 'EXPIRED'";
-    for (let ids = await expired(column, logs, now); ids.length > 0; ids = await expired(column, logs, now)) {
+    for (let ids = await expired(column, logs, now, whose); ids.length > 0; ids = await expired(column, logs, now, whose)) {
       for (const id of ids) await expireLog(id);
     }
   }

@@ -50,7 +50,7 @@ export function redactUrl(url: string): string {
     .replace(/^(\/api\/runners?\/(?:v1\/)?pairings\/)[^/?]+/, "$1[redacted]")
     .replace(/^(\/api\/oauth\/authorize)\?.*$/, "$1?[redacted]")
     .replace(/^(\/api\/reports\/[^/?]+\/)[^/?]+/, "$1[redacted]")
-    .replace(/^(\/api\/auth\/oauth\/[^/?]+\/callback)\?.*$/, "$1?[redacted]");
+    .replace(/^(\/api\/auth\/oauth\/[^/?]+\/(?:start|callback))\?.*$/, "$1?[redacted]");
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);

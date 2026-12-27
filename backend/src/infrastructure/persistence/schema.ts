@@ -259,4 +259,8 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE auth_tokens ADD COLUMN shares INTEGER NOT NULL DEFAULT 0;
   UPDATE auth_tokens SET workspace_id = 'initial', shares = 1 WHERE kind = 'INVITE';
   `,
+  // How much the files of an execution take, for the limits of each space. Earlier ones get it when it is first asked.
+  `
+  ALTER TABLE executions ADD COLUMN files_bytes BIGINT;
+  `,
 ];

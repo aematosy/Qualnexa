@@ -35,6 +35,7 @@ export interface NewLogLine {
 interface LogState {
   nextSeq: number;
   outputEntries: number;
+  outputSize: number;
   truncated: boolean;
   /** Not confirmed by the database yet, in order. */
   pending: ExecutionLogEntry[];
@@ -58,6 +59,7 @@ function stateFor(
     state = {
       nextSeq: 1,
       outputEntries: 0,
+      outputSize: 0,
       truncated: false,
       pending: [],
       lastFlushAt: 0,
@@ -85,10 +87,11 @@ export async function resumeLogs(
   }
 
   const stored =
-    await one<{ last_seq: number; output_entries: number }>(
+    await one<{ last_seq: number; output_entries: number; output_size: number }>(
       `SELECT
          COALESCE(MAX(seq), 0)::int AS last_seq,
-         COUNT(*) FILTER (WHERE stream <> 'system')::int AS output_entries
+         COUNT(*) FILTER (WHERE stream <> 'system')::int AS output_entries,
+         COALESCE(SUM(LENGTH(text)) FILTER (WHERE stream <> 'system'), 0)::float8 AS output_size
        FROM execution_logs WHERE execution_id = ?`,
       executionId,
     );
@@ -98,6 +101,7 @@ export async function resumeLogs(
 
   state.nextSeq = (stored?.last_seq ?? 0) + 1;
   state.outputEntries = stored?.output_entries ?? 0;
+  state.outputSize = stored?.output_size ?? 0;
   state.truncated = state.outputEntries >= MAX_LOG_ENTRIES;
 }
 
@@ -181,12 +185,14 @@ function schedule(
  * Appends lines to an execution's log. They are readable at once and
  * reach the database at most every LOG_FLUSH_INTERVAL_MS (a trailing write
  * covers output followed by silence). Process output beyond
- * MAX_LOG_ENTRIES is dropped after a single `system` notice.
+ * MAX_LOG_ENTRIES, or `maxSize` characters, is dropped after a single
+ * `system` notice.
  */
 export function appendLogEntries(
   executionId: string,
   lines: NewLogLine[],
   now: number = Date.now(),
+  maxSize = Number.POSITIVE_INFINITY,
 ): void {
 
   if (lines.length === 0) {
@@ -222,7 +228,14 @@ export function appendLogEntries(
         continue;
       }
 
+      if (state.outputSize + line.text.length > maxSize) {
+        state.truncated = true;
+        add("system", "Log truncated: it reached the size that your space keeps of each run; further output is discarded.");
+        continue;
+      }
+
       state.outputEntries += 1;
+      state.outputSize += line.text.length;
     }
 
     add(line.stream, line.text);

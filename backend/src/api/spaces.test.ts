@@ -42,6 +42,7 @@ import { settingsConfigRoutes } from "./settings-config-routes.js";
 import { settingsRoutes } from "./settings-routes.js";
 import { teamRoutes } from "./team-routes.js";
 import { testSourceRoutes } from "./test-source-routes.js";
+import { usageRoutes } from "./usage-routes.js";
 
 /** In everything that is Ana's: if it appears in an answer to Bob, it leaked. */
 const MARK = "ANA-ONLY";
@@ -125,6 +126,8 @@ const checks = (id: Seed): Record<string, Check> => ({
   "DELETE /api/notifications/rules/:id": { url: `/api/notifications/rules/${id.rule}`, expect: NOT_FOUND },
   "GET /api/notifications/deliveries": { expect: 200 },
 
+  "GET /api/usage": { expect: 200 },
+
   "GET /api/settings/summary": { expect: 200 },
   "GET /api/settings/config": { expect: 200 },
   "PUT /api/settings/config": { body: { changes: { QUALNEXA_OPEN_SIGNUP: true } }, expect: 403 },
@@ -198,6 +201,7 @@ before(async () => {
   await authRoutes(app, accounts);
   await oauthRoutes(app, accounts);
   await teamRoutes(app, accounts);
+  await usageRoutes(app);
   await projectRoutes(app, createInspectionService());
   await executionRoutes(app, executions, runners, github);
   await runnerRoutes(app, runners);
