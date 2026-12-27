@@ -1,4 +1,8 @@
 import {
+  note,
+} from "./security-routes.js";
+
+import {
   DatabaseUnavailableError,
 } from "../infrastructure/persistence/database.js";
 
@@ -103,6 +107,7 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
     try {
       await updateSettings(scopeOf(request), changes as Record<string, unknown>, request.account?.email ?? "unknown");
       request.log.info({ keys: Object.keys(changes), by: request.account?.id }, "settings updated");
+      await note(request, "SETTINGS_CHANGED", Object.keys(changes).join(", "));
       return await snapshot(request);
     } catch (error) {
       return sendKnownError(reply, error);

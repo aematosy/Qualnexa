@@ -1,4 +1,8 @@
 import {
+  note,
+} from "./security-routes.js";
+
+import {
   timingSafeEqual,
 } from "node:crypto";
 
@@ -176,7 +180,9 @@ export async function oauthRoutes(app: FastifyInstance, accounts: AccountService
     const provider = providerOf((request.params as { provider: string }).provider);
     if (!provider) return reply.code(404).send(unavailable);
     try {
-      return { user: publicAccount(await accounts.disconnectProvider(request.account.id, provider)) };
+      const updated = await accounts.disconnectProvider(request.account.id, provider);
+      await note(request, "PROVIDER_DISCONNECTED", provider);
+      return { user: publicAccount(updated) };
     } catch (error) {
       return sendKnownError(reply, error);
     }
@@ -204,12 +210,14 @@ export async function oauthRoutes(app: FastifyInstance, accounts: AccountService
       const profile = await PROVIDERS[provider].profile(query.code, client, fetchImpl);
       if (visit?.connect) {
         await accounts.connectProvider(visit.connect, profile);
+        await note(request, "PROVIDER_CONNECTED", provider);
         return reply.redirect(`${config.frontendUrl}/#/settings/profile`);
       }
       const account = await accounts.signInWithProvider(profile, visit?.invitation);
-      await startSession(reply, request, account, config);
+      await startSession(reply, request, account, config, provider);
       return reply.redirect(`${config.frontendUrl}/#/`);
     } catch (error) {
+      if (!visit?.connect) await note(request, "SIGN_IN_FAILED", `${provider}, ${error instanceof AccountError ? error.code : "oauth_failed"}`, null);
       if (error instanceof AccountError) return fail(error.code);
       request.log.error({ err: error, provider }, "OAuth sign-in failed");
       return fail("oauth_failed");

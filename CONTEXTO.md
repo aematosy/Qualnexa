@@ -250,7 +250,9 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - **Límites por espacio** (spec `space-limits`, `core/workspaces/limits.ts`): 5 proyectos, 2 equipos, 200 ejecuciones al mes, 1 a la vez, 500 MB, 14 días, 10 MB de log. Se cuentan sobre los datos reales y se comprueban en el servidor; el espacio inicial no tiene. El dueño los cambia en Settings → Limits y cada espacio ve su uso en Settings → Usage.
 - **Migración 8:** `executions.files_bytes`; las anteriores se rellenan solas la primera vez que se pide.
 - **Corregido:** la invitación para compartir decía que se empezaba con proyectos propios.
-- El registro sigue cerrado. Falta la parte 3: eventos de seguridad, prueba con credenciales reales de Google y GitHub, y abrirlo. Probado con proveedores simulados.
+- **Actividad** (spec `security-activity`, migración 9): Settings → Activity muestra accesos, altas, cambios y límites durante 90 días. El dueño ve también las altas, los rechazos y los límites de otros espacios. No se guardan secretos ni emails escritos por desconocidos.
+- Settings → Sign-in explica los pasos para las credenciales de Google y GitHub.
+- El registro sigue cerrado. Falta probar con credenciales reales y dos cuentas reales, y que el dueño lo abra. Probado con proveedores simulados.
 
 ### 1.33.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 

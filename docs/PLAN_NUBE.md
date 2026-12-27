@@ -49,8 +49,8 @@ Cada fase es un change de OpenSpec, se aprueba por separado y deja la app funcio
 
 ### Fase 3b. Registro abierto (entrada y límites hechos en la 1.34.0; falta abrirlo)
 
-- Hecho: cuentas con Google o GitHub sin correo de activación, y límites de uso por espacio (`space-limits`).
-- Falta: registro de eventos de seguridad, credenciales reales de los proveedores, prueba con dos cuentas reales y activar el registro abierto, que decide el dueño.
+- Hecho: cuentas con Google o GitHub sin correo de activación, y límites de uso por espacio (`space-limits`) y registro de actividad (`security-activity`).
+- Falta: credenciales reales de los proveedores, prueba con dos cuentas reales y activar el registro abierto, que decide el dueño.
 
 ### Fase 4. Publicación (`hosted-mode`): código hecho en 1.16.0, falta publicarla
 

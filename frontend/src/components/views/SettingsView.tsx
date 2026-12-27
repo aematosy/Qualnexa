@@ -10,6 +10,7 @@ import { ComputersSettings } from "../settings/ComputersSettings";
 import { ConfigSettings } from "../settings/ConfigSettings";
 import { NotificationsSettings } from "../settings/NotificationsSettings";
 import { ProfileSettings } from "../settings/ProfileSettings";
+import { ActivitySettings } from "../settings/ActivitySettings";
 import { TeamSettings } from "../settings/TeamSettings";
 import { UsageSettings } from "../settings/UsageSettings";
 import { Alert, PageHeader, RefreshButton, RowsSkeleton, Section, Segmented } from "../ui";
@@ -32,14 +33,14 @@ interface HostedSummary {
   backup?: { last?: string; problem?: string };
 }
 
-const ADMIN_TABS: SettingsTab[] = ["TEAM", "USAGE", "COMPUTERS", "GITHUB", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "LIMITS", "STORAGE"];
+const ADMIN_TABS: SettingsTab[] = ["TEAM", "USAGE", "ACTIVITY", "COMPUTERS", "GITHUB", "NOTIFICATIONS", "AI", "EMAIL", "SIGN_IN", "LIMITS", "STORAGE"];
 
 /** Of the whole installation, not of each space. */
 const OWNER_TABS: SettingsTab[] = ["EMAIL", "SIGN_IN", "LIMITS", "STORAGE"];
 
 const GROUPS: { title: string; admin?: boolean; owner?: boolean; tabs: { id: SettingsTab; label: string }[] }[] = [
   { title: "Account", tabs: [{ id: "PROFILE", label: "Profile and security" }, { id: "APPEARANCE", label: "Appearance" }] },
-  { title: "Workspace", admin: true, tabs: [{ id: "TEAM", label: "Team" }, ...(HOSTED ? [{ id: "COMPUTERS" as const, label: "Computers" }, { id: "GITHUB" as const, label: "GitHub" }] : []), { id: "NOTIFICATIONS", label: "Notifications" }, { id: "AI", label: "AI provider" }, { id: "USAGE", label: "Usage" }] },
+  { title: "Workspace", admin: true, tabs: [{ id: "TEAM", label: "Team" }, ...(HOSTED ? [{ id: "COMPUTERS" as const, label: "Computers" }, { id: "GITHUB" as const, label: "GitHub" }] : []), { id: "NOTIFICATIONS", label: "Notifications" }, { id: "AI", label: "AI provider" }, { id: "USAGE", label: "Usage" }, { id: "ACTIVITY", label: "Activity" }] },
   { title: "This Qualnexa", owner: true, tabs: [{ id: "EMAIL", label: "Email" }, { id: "SIGN_IN", label: "Sign-in and access" }, { id: "LIMITS", label: "Limits" }, { id: "STORAGE", label: "Storage" }] },
   HOSTED ? { title: "Server", tabs: [{ id: "ABOUT", label: "About" }] } : { title: "Server", tabs: [{ id: "GENERAL", label: "General" }, { id: "EXECUTION", label: "Execution" }, { id: "RUNTIMES", label: "Runtimes and tools" }, { id: "PROJECT_ACCESS", label: "Project access" }, { id: "ABOUT", label: "About" }] },
 ];
@@ -191,6 +192,7 @@ export function SettingsView({ session, tab: requested, onOpenReport, onChooseFo
           {tab === "PROFILE" ? <ProfileSettings user={session.user} onUserChange={session.setUser} onSignOut={() => void session.signOut()} />
             : tab === "TEAM" ? <TeamSettings currentUser={session.user} />
               : tab === "USAGE" ? <UsageSettings />
+              : tab === "ACTIVITY" ? <ActivitySettings owner={session.user.owner} />
               : tab === "LIMITS" ? <ConfigSettings section="limits" currentEmail={session.user.email} />
               : tab === "COMPUTERS" && HOSTED ? <ComputersSettings onChooseFolder={onChooseFolder} />
               : tab === "GITHUB" && HOSTED ? <ConfigSettings section="github" currentEmail={session.user.email} />

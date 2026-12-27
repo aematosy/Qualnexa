@@ -134,6 +134,7 @@ export const HOSTED_ROUTES = new Set([
   "GET /api/notifications/deliveries",
 
   "GET /api/usage",
+  "GET /api/security/events",
 
   "GET /api/settings/summary",
   "GET /api/settings/config",

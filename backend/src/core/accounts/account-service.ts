@@ -1,3 +1,7 @@
+import {
+  recordSecurityEvent,
+} from "./security-events.js";
+
 import * as bcrypt from "bcrypt";
 
 import {
@@ -184,6 +188,7 @@ export class AccountService {
       const decision = await this.decide(email, config);
       if (decision.byOpenSignup && (config.google || config.github)) throw new AccountError(403, "use_provider", "Create your account with Google or GitHub.");
       const created = await createAccount({ email, name, ...decision.place, passwordHash, verified: false });
+      await recordSecurityEvent({ kind: "ACCOUNT_CREATED", detail: "password", workspace: created.workspace, userId: created.id });
       if (decision.invitation) await markTokenUsed(decision.invitation.id);
       return created;
     });
@@ -272,7 +277,9 @@ export class AccountService {
       const record = typeof token === "string" ? await consumeToken("INVITE", token) : undefined;
       if (!record) throw new AccountError(404, "invalid_invitation", "This invitation is not valid anymore. Ask for a new one.");
       if (await findAccountByEmail(record.email)) throw new AccountError(409, "exists", "An account with this email already exists. Sign in instead.");
-      return createAccount({ email: record.email, name, ...placeOf(record), passwordHash, verified: true });
+      const created = await createAccount({ email: record.email, name, ...placeOf(record), passwordHash, verified: true });
+      await recordSecurityEvent({ kind: "ACCOUNT_CREATED", detail: "password, invited", workspace: created.workspace, userId: created.id });
+      return created;
     });
 
     await recordLogin(account.id);
@@ -311,6 +318,7 @@ export class AccountService {
       const decision = invited ? { place: placeOf(invited), invitation: undefined } : await this.decide(email, config);
       const created = await createAccount({ email, name: profile.name?.trim() || email.split("@")[0] || email, ...decision.place, verified: true });
       await linkIdentity(created.id, profile.provider, profile.subject, email);
+      await recordSecurityEvent({ kind: "ACCOUNT_CREATED", detail: `${profile.provider}${invited || decision.invitation ? ", invited" : ""}`, workspace: created.workspace, userId: created.id });
       if (decision.invitation) await markTokenUsed(decision.invitation.id);
       return await getAccount(created.id) as Account;
     });

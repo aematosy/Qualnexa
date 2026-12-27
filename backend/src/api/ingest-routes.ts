@@ -1,3 +1,5 @@
+import { workspaceOfProject } from "../core/project/project-store.js";
+import { note, noteLimit } from "./security-routes.js";
 import { LimitReachedError } from "../core/workspaces/limits.js";
 import {
   DatabaseUnavailableError,
@@ -198,7 +200,10 @@ export async function ingestRoutes(
       if (error instanceof IngestionError) {
         return await fail(400, error.message);
       }
-      if (error instanceof LimitReachedError) return await fail(error.statusCode, error.message);
+      if (error instanceof LimitReachedError) {
+        await noteLimit(request, await workspaceOfProject(tokenInfo.projectId), error);
+        return await fail(error.statusCode, error.message);
+      }
       await service.discard(executionId);
       throw error;
     }
@@ -232,12 +237,14 @@ export async function ingestRoutes(
     if (!parsed.success) return reply.code(400).send({ message: "name is required (max 80 characters)." });
 
     const { token, info } = await createIngestToken(id, parsed.data.name);
+    await note(request, "KEY_CREATED", parsed.data.name);
     // The only response that ever contains the token value.
     return reply.code(201).header("Cache-Control", "no-store").send({ token, info });
   });
 
   app.delete("/api/ingest-tokens/:id", { preHandler: requireAdmin }, async (request, reply) => {
     const revoked = await revokeIngestToken(workspaceOf(request), (request.params as { id: string }).id);
+    if (revoked) await note(request, "KEY_REVOKED", revoked.name);
     return revoked ? revoked : reply.code(404).send({ message: "Token not found." });
   });
 

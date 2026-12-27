@@ -325,7 +325,7 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
   const accessKeys = ["QUALNEXA_ALLOWED_DOMAINS", "QUALNEXA_OPEN_SIGNUP", "QUALNEXA_SESSION_DAYS"];
   const configured = (id: string, secret: string) => Boolean(valueOf(id) && setting(secret)?.set);
 
-  const providerCard = (title: string, mark: ReactNode, idKey: string, secretKey: string, callback: string, consoleUrl: string, consoleLabel: string) => (
+  const providerCard = (title: string, mark: ReactNode, idKey: string, secretKey: string, callback: string, consoleUrl: string, consoleLabel: string, steps: string[]) => (
     <div className="rounded-control border border-[var(--hairline)] p-4">
       <div className="mb-3 flex items-center gap-2.5">
         <span className="flex h-8 w-8 items-center justify-center rounded-control border border-[var(--hairline)] bg-[var(--surface)]">{mark}</span>
@@ -333,6 +333,8 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
         <span className="ml-auto">{configured(idKey, secretKey) ? <StatusChip tone="ok">Enabled</StatusChip> : <StatusChip tone="off">Off</StatusChip>}</span>
       </div>
       <div className="space-y-3">
+        {!configured(idKey, secretKey) && <ol className="list-decimal space-y-1 pl-4 text-[12px] leading-5 text-[var(--text-secondary)]">{steps.map((step) => <li key={step}>{step}</li>)}</ol>}
+        <CopyField label="Application address" value={snapshot.frontendUrl} />
         <CopyField label="Callback URL to register" value={callback} />
         {control(idKey, "Client ID")}
         {control(secretKey, "Client secret")}
@@ -351,8 +353,8 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
         actions={<SaveBar keys={oauthKeys} draft={draft} saving={saving} saved={saved} onSave={() => void save(oauthKeys).then(() => void reload())} onDiscard={() => discard(oauthKeys)} />}
       >
         <div className="grid gap-4 lg:grid-cols-2">
-          {providerCard("Google", <GoogleMark />, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", snapshot.oauth.google, "https://console.cloud.google.com/apis/credentials", "Google Cloud credentials")}
-          {providerCard("GitHub", <GitHubMark />, "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", snapshot.oauth.github, "https://github.com/settings/developers", "GitHub OAuth apps")}
+          {providerCard("Google", <GoogleMark />, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", snapshot.oauth.google, "https://console.cloud.google.com/apis/credentials", "Google Cloud credentials", ["Open Google Cloud credentials and create or choose a project.", "In the consent screen choose External, and publish the app: in testing, only the people you list can enter.", "Create an OAuth client ID of type Web application, with the callback below as authorized redirect URI.", "Paste its ID and secret here, and save."])}
+          {providerCard("GitHub", <GitHubMark />, "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", snapshot.oauth.github, "https://github.com/settings/developers", "GitHub OAuth apps", ["Open GitHub OAuth apps and choose New OAuth app.", "Use the two addresses below as homepage and callback.", "Register it, and generate a client secret.", "Paste its ID and secret here, and save."])}
         </div>
         <p className="mt-3 text-[11.5px] text-[var(--text-quaternary)]">Open Qualnexa at <code className="font-mono">{snapshot.frontendUrl}</code> when signing in with a provider: the callback must come back to the same address.</p>
       </Panel>

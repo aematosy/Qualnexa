@@ -1,0 +1,29 @@
+## ADDED Requirements
+
+### Requirement: Registro de actividad
+
+El sistema SHALL registrar accesos y accesos rechazados, cuentas creadas, invitaciones, cambios de acceso, de contraseña y de proveedores, equipos, claves de proyecto, ajustes y límites alcanzados. MUST NOT guardar contraseñas, tokens, valores de ajustes ni el email escrito en un acceso a una cuenta que no existe. SHALL conservarlos 90 días. Si no se puede registrar un acceso, el acceso MUST seguir funcionando.
+
+#### Scenario: Cuenta desconocida
+
+- **WHEN** alguien intenta entrar con un email sin cuenta
+- **THEN** queda el rechazo y su motivo, sin el email ni la contraseña
+
+#### Scenario: Límite repetido
+
+- **WHEN** un pipeline insiste muchas veces con el límite alcanzado
+- **THEN** se registra una vez por hora
+
+### Requirement: Quién ve la actividad
+
+Un `ADMIN` SHALL ver la actividad de su espacio, y MUST NOT ver la de otro. El dueño de la instalación SHALL ver además las cuentas creadas, los accesos rechazados y los límites alcanzados de los demás espacios, y MUST NOT ver ninguna otra actividad suya.
+
+#### Scenario: Dos espacios
+
+- **WHEN** una persona con su propio espacio abre la actividad
+- **THEN** solo ve lo que ocurrió en su espacio
+
+#### Scenario: Alta en otro espacio
+
+- **WHEN** una persona nueva crea su cuenta y conecta un equipo
+- **THEN** el dueño ve la cuenta creada, pero no el equipo

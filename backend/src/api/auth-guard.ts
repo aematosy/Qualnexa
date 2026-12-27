@@ -1,3 +1,7 @@
+import {
+  note,
+} from "./security-routes.js";
+
 import type {
   FastifyInstance,
   FastifyReply,
@@ -157,7 +161,8 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
   }
 }
 
-export async function startSession(reply: FastifyReply, request: FastifyRequest, account: Account, config: AccountConfig): Promise<void> {
+export async function startSession(reply: FastifyReply, request: FastifyRequest, account: Account, config: AccountConfig, method: string): Promise<void> {
+  await note(request, "SIGN_IN", method, account);
   const token = await createSession(account.id, config.sessionDays, request.headers["user-agent"]);
   reply.setCookie(SESSION_COOKIE, token, {
     path: "/",

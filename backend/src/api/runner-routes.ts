@@ -1,3 +1,5 @@
+import { getRunner } from "../core/runners/runner-store.js";
+import { note } from "./security-routes.js";
 import { createWriteStream } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -149,6 +151,7 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     if (!allowed) return reply.code(404).send(unknownPairing);
     if (typeof allowed === "string") return reply.code(409).send({ code: `pairing_${allowed.toLowerCase()}`, message: answered[allowed] });
     request.log.info({ computer: allowed.id, by: request.account?.id }, "a computer was allowed");
+    await note(request, "COMPUTER_CONNECTED", allowed.name);
     return { id: allowed.id, name: allowed.name };
   });
 
@@ -168,8 +171,12 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     return await runners.allowMembers(workspaceOf(request), request.params.id, parsed.data.membersCanRun) ?? reply.code(404).send({ message: "Computer not found." });
   });
 
-  app.delete<{ Params: { id: string } }>("/api/runners/:id", adminOfIt, async (request, reply) =>
-    await runners.disconnect(workspaceOf(request), request.params.id) ? { ok: true } : reply.code(404).send({ message: "Computer not found." }));
+  app.delete<{ Params: { id: string } }>("/api/runners/:id", adminOfIt, async (request, reply) => {
+    const runner = await getRunner(workspaceOf(request), request.params.id);
+    if (!runner || !await runners.disconnect(workspaceOf(request), runner.id)) return reply.code(404).send({ message: "Computer not found." });
+    await note(request, "COMPUTER_DISCONNECTED", runner.name);
+    return { ok: true };
+  });
 
   const cannotAsk = { message: "That computer is off or asleep, or no longer offers the project. Turn it on and try again." };
 

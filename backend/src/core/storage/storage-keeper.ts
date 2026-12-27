@@ -1,3 +1,4 @@
+import { forgetOldSecurityEvents } from "../accounts/security-events.js";
 import { rm } from "node:fs/promises";
 
 import { reportsDirectoryFor } from "../../config/reports-dir.js";
@@ -98,6 +99,7 @@ async function applyRetention(now: Date): Promise<void> {
   await expire(retentionDays(env.QUALNEXA_FILES_RETENTION_DAYS), retentionDays(env.QUALNEXA_LOGS_RETENTION_DAYS), now, "everyone");
   const days = await keepDaysOfLimitedSpaces();
   await expire(days, days, now, "limited");
+  await forgetOldSecurityEvents(now);
 }
 
 async function expire(files: number | undefined, logs: number | undefined, now: Date, whose: Whose): Promise<void> {

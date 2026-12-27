@@ -1,3 +1,7 @@
+import {
+  note,
+} from "./security-routes.js";
+
 import type {
   FastifyInstance,
   FastifyRequest,
@@ -6,6 +10,7 @@ import type {
 import {
   AccountError,
   countUserSessions,
+  findAccountByEmail,
   revokeSession,
   revokeUserSessions,
 } from "../core/accounts/account-store.js";
@@ -108,6 +113,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
     if (limited(request, "password", request.account.email)) return reply.code(429).send(tooMany);
     try {
       const { closedSessions } = await accounts.changePassword(request.account.id, body(request).current, body(request).password, request.sessionToken);
+      await note(request, "PASSWORD_CHANGED");
       return { message: "Password updated.", closedSessions };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -140,9 +146,10 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
     if (limited(request, "login", input.email)) return reply.code(429).send(tooMany);
     try {
       const account = await accounts.login(input.email, input.password);
-      await startSession(reply, request, account, await accounts.config());
+      await startSession(reply, request, account, await accounts.config(), "password");
       return { user: publicAccount(account) };
     } catch (error) {
+      if (error instanceof AccountError) await note(request, "SIGN_IN_FAILED", `password, ${error.code}`, await findAccountByEmail(emailKey(input.email)) ?? null);
       return sendKnownError(reply, error);
     }
   });
@@ -156,7 +163,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   app.post("/api/auth/verify-email", async (request, reply) => {
     try {
       const account = await accounts.verifyEmail(body(request).token);
-      await startSession(reply, request, account, await accounts.config());
+      await startSession(reply, request, account, await accounts.config(), "activation link");
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -191,7 +198,8 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   app.post("/api/auth/password-reset/confirm", async (request, reply) => {
     try {
       const account = await accounts.resetPassword(body(request).token, body(request).password);
-      await startSession(reply, request, account, await accounts.config());
+      await startSession(reply, request, account, await accounts.config(), "password reset");
+      await note(request, "PASSWORD_CHANGED", "with a reset link", account);
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -210,7 +218,7 @@ export async function authRoutes(app: FastifyInstance, accounts: AccountService)
   app.post("/api/auth/invitations/:token/accept", async (request, reply) => {
     try {
       const account = await accounts.acceptInvitation((request.params as { token: string }).token, body(request).name, body(request).password);
-      await startSession(reply, request, account, await accounts.config());
+      await startSession(reply, request, account, await accounts.config(), "invitation");
       return { user: publicAccount(account) };
     } catch (error) {
       return sendKnownError(reply, error);

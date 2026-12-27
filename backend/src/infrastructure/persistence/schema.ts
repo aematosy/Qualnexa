@@ -263,4 +263,17 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE executions ADD COLUMN files_bytes BIGINT;
   `,
+  // Who entered, what changed and what was refused. Without a space when nobody knows whose it is.
+  `
+  CREATE TABLE security_events (
+    id ${T} PRIMARY KEY,
+    created_at ${T} NOT NULL,
+    kind ${T} NOT NULL,
+    workspace_id ${T},
+    user_id ${T},
+    detail TEXT
+  );
+  CREATE INDEX security_events_by_workspace ON security_events (workspace_id, created_at, id);
+  CREATE INDEX security_events_by_kind ON security_events (kind, created_at, id);
+  `,
 ];

@@ -1,3 +1,7 @@
+import {
+  note,
+} from "./security-routes.js";
+
 import type {
   FastifyInstance,
   FastifyRequest,
@@ -53,6 +57,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
 
     try {
       const updated = await updateMembership(workspaceOf(request), (request.params as { id: string }).id, changes);
+      await note(request, "MEMBER_CHANGED", `${updated.email}: ${[changes.role?.toLowerCase(), changes.status?.toLowerCase()].filter(Boolean).join(", ")}`);
       return { user: { ...publicAccount(updated), sessions: await countUserSessions(updated.id) } };
     } catch (error) {
       return sendKnownError(reply, error);
@@ -62,6 +67,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
   app.post("/api/team/invitations", admin, async (request, reply) => {
     try {
       const sent = await accounts.invite(request.account as Account, body(request).email, body(request).role, body(request).shares);
+      await note(request, "INVITATION_SENT", `${sent.invitation.email}${sent.invitation.shares ? ", to this space" : ", with their own projects"}`);
       return reply.code(201).header("Cache-Control", "no-store").send(sent);
     } catch (error) {
       return sendKnownError(reply, error);
@@ -80,6 +86,7 @@ export async function teamRoutes(app: FastifyInstance, accounts: AccountService)
   app.delete("/api/team/invitations/:id", admin, async (request, reply) => {
     try {
       await accounts.cancelInvitation(workspaceOf(request), (request.params as { id: string }).id);
+      await note(request, "INVITATION_CANCELLED");
       return { ok: true };
     } catch (error) {
       if (error instanceof AccountError) return sendKnownError(reply, error);

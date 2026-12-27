@@ -41,6 +41,7 @@ import { runnerRoutes } from "./runner-routes.js";
 import { settingsConfigRoutes } from "./settings-config-routes.js";
 import { settingsRoutes } from "./settings-routes.js";
 import { teamRoutes } from "./team-routes.js";
+import { securityRoutes } from "./security-routes.js";
 import { testSourceRoutes } from "./test-source-routes.js";
 import { usageRoutes } from "./usage-routes.js";
 
@@ -127,6 +128,7 @@ const checks = (id: Seed): Record<string, Check> => ({
   "GET /api/notifications/deliveries": { expect: 200 },
 
   "GET /api/usage": { expect: 200 },
+  "GET /api/security/events": { expect: 200 },
 
   "GET /api/settings/summary": { expect: 200 },
   "GET /api/settings/config": { expect: 200 },
@@ -202,6 +204,7 @@ before(async () => {
   await oauthRoutes(app, accounts);
   await teamRoutes(app, accounts);
   await usageRoutes(app);
+  await securityRoutes(app);
   await projectRoutes(app, createInspectionService());
   await executionRoutes(app, executions, runners, github);
   await runnerRoutes(app, runners);
