@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.32.3 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; solo cambia la web)
+### 1.32.3 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Resumen de calidad y tests inestables por proyecto**: antes mezclaban todos los proyectos y una salud general de 93 escondía uno al 0 %. `POST /api/ai/analyses` pide `projectId`; el sujeto guardado es `project:<id>:days:<n>`, así que los resúmenes generales anteriores ya no se muestran.
 - Lista de proyectos a la izquierda (primero los que fallan) y a la derecha el elegido, con la misma cuadrícula que el análisis de fallos (`PeriodPanels.tsx`, `AnalysisParts.tsx`). Cada proyecto trae sus tests inestables en `projects[].unstable`.
