@@ -125,6 +125,15 @@ Cada conversación SHALL pertenecer a la cuenta que la empezó: nadie más MUST 
 - **WHEN** alguien pide una conversación que no es suya
 - **THEN** la respuesta es que no existe
 
+### Requirement: Chat sin clave propia
+
+Sin una IA con clave, el chat SHALL mostrar primero la aplicación de IA que la persona ya conectó, con la pregunta lista para llevarla allí, o cómo conectar una. La clave para el chat de Qualnexa SHALL presentarse como opcional y MUST avisar si el plan de la aplicación no sirve para ella.
+
+#### Scenario: Claude ya conectado
+
+- **WHEN** la persona tiene Claude conectado, no hay ninguna clave y abre el chat
+- **THEN** ve que Claude está conectado y un botón para preguntar en Claude
+
 ### Requirement: Preguntar por una ejecución
 
 El informe de una ejecución terminada SHALL ofrecer abrir el chat con ella cargada, y la pregunta MUST enviar al asistente cuál es.

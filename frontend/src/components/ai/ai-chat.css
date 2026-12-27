@@ -2,6 +2,8 @@
 .qc-mark { display: inline-grid; flex-shrink: 0; place-items: center; border-radius: 28%; color: #fff; font-weight: 680; line-height: 1; }
 
 .qc-chat { position: relative; display: grid; grid-template-columns: 236px minmax(0, 1fr); height: clamp(480px, calc(100dvh - 196px), 1100px); overflow: hidden; }
+.qc-chat[data-alone="true"] { height: auto; grid-template-columns: minmax(0, 1fr); }
+.qc-chat[data-alone="true"] > .qc-history, .qc-chat[data-alone="true"] .qc-bar { display: none; }
 .qc-history { display: flex; min-height: 0; flex-direction: column; gap: 10px; padding: 12px; border-right: 1px solid var(--hairline); background: var(--fill-quinary); }
 .qc-history ul { min-height: 0; overflow-y: auto; }
 .qc-history li { display: flex; align-items: center; border-radius: 7px; font-size: 13px; color: var(--text-secondary); transition: background-color var(--fast); }
@@ -32,6 +34,13 @@
 .qc-steps li > span:first-child { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--status-passed); }
 .qc-steps li > span[data-ok="false"] { background: var(--status-failed); }
 
+.qc-start { width: 100%; max-width: 660px; margin-inline: auto; padding: 40px 20px 44px; }
+.qc-start > div:first-child > svg { margin-inline: auto; animation: qc-in 420ms var(--ease) backwards; }
+.qc-start h2 { margin-top: 16px; font-size: 21px; font-weight: 640; letter-spacing: -0.015em; }
+.qc-way { padding: 16px; border: 1px solid var(--hairline-strong); border-radius: 12px; }
+.qc-way[data-main="true"] { border-color: var(--accent-soft-border); background: var(--accent-soft-surface); }
+.qc-way h3 { font-size: 14.5px; font-weight: 620; }
+.qc-way p { margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--text-tertiary); }
 .qc-welcome { display: flex; min-height: 100%; max-width: 620px; margin-inline: auto; padding: 24px 20px; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .qc-welcome > svg { animation: qc-in 420ms var(--ease) backwards; }
 .qc-welcome h2 { margin-top: 18px; font-size: 21px; font-weight: 640; letter-spacing: -0.015em; }

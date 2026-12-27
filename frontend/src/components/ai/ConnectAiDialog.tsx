@@ -80,7 +80,7 @@ export function ConnectAiDialog({ connected, onClose, onConnected }: { connected
   const position = { CHOOSE: 0, KEY: 1, MODEL: 2, DONE: 3 }[step];
 
   return (
-    <Dialog title={step === "CHOOSE" ? "Connect an AI" : `Connect ${provider.name}`} onClose={onClose} width="max-w-lg"
+    <Dialog title={step === "CHOOSE" ? "Add a key for the chat" : `Connect ${provider.name}`} onClose={onClose} width="max-w-lg"
       footer={step === "KEY" ? (
         <>
           <button type="button" onClick={() => { setStep("CHOOSE"); setError(null); }} className="qn-btn qn-btn-ghost mr-auto"><ArrowLeft size={14} />Back</button>
@@ -115,6 +115,7 @@ export function ConnectAiDialog({ connected, onClose, onConnected }: { connected
 
         {step === "KEY" && (
           <form id="qc-key" onSubmit={(event) => { event.preventDefault(); if (!busy && (key.trim() || saved)) void saveKey(); }}>
+            <p className="mb-4 text-[13px] text-[var(--text-secondary)]">{provider.plan}{provider.id === "anthropic" && <> To use your plan, connect <a href={formatRoute({ view: "AI", tab: "APPS" })} onClick={onClose} className="font-medium text-[var(--accent-strong)]">Your AI apps</a>.</>}</p>
             <ol className="qc-list">
               {provider.steps.map((text, index) => (
                 <li key={text}><span>{index + 1}</span><div><p>{text}</p>

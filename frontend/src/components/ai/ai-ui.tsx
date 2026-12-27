@@ -96,8 +96,8 @@ export function ProviderSetup({ canManage, onConnect }: { canManage: boolean; on
   return (
     <div className="panel mb-5 flex flex-wrap items-center gap-3 rounded-panel px-4 py-3.5">
       <Bot size={18} className="shrink-0 text-[var(--accent-strong)]" />
-      <p className="min-w-0 flex-1 text-[13.5px]">{canManage ? "Connect an AI to start these analyses." : "Ask an administrator to connect an AI."}</p>
-      {canManage && <button type="button" onClick={onConnect} className="qn-btn qn-btn-primary">Connect an AI</button>}
+      <p className="min-w-0 flex-1 text-[13.5px]">{canManage ? "These analyses need an AI with its own key. Gemini has a free level." : "Ask an administrator to connect an AI."}</p>
+      {canManage && <button type="button" onClick={onConnect} className="qn-btn qn-btn-primary">Add a key</button>}
     </div>
   );
 }

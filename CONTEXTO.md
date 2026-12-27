@@ -244,6 +244,12 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.31.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`; solo cambia la web)
+
+- **El chat sin clave ya no parece desconectado** (`ChatStart.tsx`): primero muestra la aplicación de IA conectada, con "Ask in Claude" y la pregunta para copiar (con la ejecución, si se llega desde "Ask about this run"); debajo, el chat dentro de Qualnexa como opcional.
+- La ventana de claves empieza por Gemini y Copilot, y avisa de que los planes Claude Pro/Max y ChatGPT no sirven ahí.
+- `claude.ai/new?q=` no está documentado: si dejara de rellenar la pregunta, queda el botón de copiar.
+
 ### 1.31.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **"Your AI apps" dice cuándo la aplicación ya está conectada:** los pasos se cambian por "Claude is connected" con una pregunta de ejemplo (`lib/ai-apps.ts` reconoce cada aplicación por el nombre que da). La lista se actualiza al volver a la pestaña y cada 4 segundos.

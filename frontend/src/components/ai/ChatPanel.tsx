@@ -7,6 +7,7 @@ import type { AgentStep, AiConversation, AiConversationSummary, AiTurn } from ".
 import type { ExecutionJob } from "../../types/execution-job";
 import { Logo } from "../shell/Logo";
 import { Alert, CopyButton } from "../ui";
+import { ChatStart } from "./ChatStart";
 import { Markdown } from "./ai-ui";
 import { ProviderMark, type AiChoice } from "./providers";
 import "./ai-chat.css";
@@ -240,7 +241,7 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
   const ideas = about ? (about.failed ? ABOUT_FAILED : ABOUT_PASSED) : SUGGESTIONS;
 
   return (
-    <div className="qc-chat panel rounded-panel">
+    <div className="qc-chat panel rounded-panel" data-alone={choices.length === 0 && conversations.length === 0}>
       <aside className="qc-history" data-open={historyOpen} aria-label="Conversations">
         <button type="button" onClick={restart} className="qn-btn qn-btn-secondary w-full"><MessageSquarePlus size={15} />New chat</button>
         <ul>
@@ -264,18 +265,11 @@ export function ChatPanel({ choices, canManage, executionId, onConnect }: { choi
         }}>
           {conversation ? (
             <div className="qc-column">{conversation.turns.map((turn, index) => <Turn key={turn.id} turn={turn} onRetry={index === conversation.turns.length - 1 && choice ? () => void send(turn.question, turn) : undefined} />)}</div>
-          ) : (
+          ) : choices.length === 0 ? <ChatStart about={about} canManage={canManage} onConnect={onConnect} /> : (
             <div className="qc-welcome">
               <Logo size={46} />
-              <h2>{choices.length === 0 ? "Chat with your test results" : about ? `Ask about this run of ${about.label}` : "What do you want to know?"}</h2>
-              {choices.length === 0 ? (
-                <>
-                  <p>Ask why something failed, what is unstable or how the week went. The answers come from your real runs, their logs and the code of the tests.</p>
-                  {canManage ? <button type="button" onClick={onConnect} className="qn-btn qn-btn-primary mt-5">Connect an AI</button> : <p className="mt-3 font-medium">Ask an administrator to connect an AI.</p>}
-                </>
-              ) : (
-                <ul className="qn-stagger">{ideas.map((idea) => <li key={idea}><button type="button" disabled={sending} onClick={() => void send(idea)}>{idea}</button></li>)}</ul>
-              )}
+              <h2>{about ? `Ask about this run of ${about.label}` : "What do you want to know?"}</h2>
+              <ul className="qn-stagger">{ideas.map((idea) => <li key={idea}><button type="button" disabled={sending} onClick={() => void send(idea)}>{idea}</button></li>)}</ul>
             </div>
           )}
         </div>
