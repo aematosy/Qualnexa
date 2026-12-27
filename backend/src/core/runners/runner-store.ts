@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { all, one, run } from "../../infrastructure/persistence/database.js";
+import type { PairingRequest } from "./pairing.js";
+import type { DeviceDescription } from "./protocol.js";
 
 /** A computer that runs tests for a published Qualnexa. */
 export interface Runner {
@@ -12,6 +14,13 @@ export interface Runner {
   membersCanRun: boolean;
   createdAt: string;
   createdBy: string;
+  /** The ones below, only of a computer with the Agent. */
+  deviceId?: string | undefined;
+  arch?: string | undefined;
+  agentVersion?: string | undefined;
+  engineVersion?: string | undefined;
+  lastSeenAt?: string | undefined;
+  revokedAt?: string | undefined;
 }
 
 interface Row {
@@ -24,12 +33,19 @@ interface Row {
   created_at: string;
   created_by: string;
   revoked_at: string | null;
+  device_id: string | null;
+  arch: string | null;
+  agent_version: string | null;
+  engine_version: string | null;
+  last_seen_at: string | null;
 }
 
 const TOKEN = /^qnr_([0-9a-f]{12})_[0-9a-f]{64}$/;
 
 const toRunner = (row: Row): Runner => ({
   id: row.id, name: row.name, platform: row.platform, membersCanRun: row.members_can_run === 1, createdAt: row.created_at, createdBy: row.created_by,
+  deviceId: row.device_id ?? undefined, arch: row.arch ?? undefined, agentVersion: row.agent_version ?? undefined, engineVersion: row.engine_version ?? undefined,
+  lastSeenAt: row.last_seen_at ?? undefined, revokedAt: row.revoked_at ?? undefined,
 });
 
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -76,8 +92,36 @@ export async function registerRunner(
   return { runner, token };
 }
 
-export async function listRunners(): Promise<Runner[]> {
-  return (await all<Row>("SELECT * FROM runners WHERE revoked_at IS NULL ORDER BY created_at, id")).map(toRunner);
+/**
+ * The computer of an Agent that someone allowed. It is the same one as before
+ * when it was already known, with its new token instead of the earlier one.
+ */
+export async function registerDevice(device: PairingRequest, allowedBy: string, now = new Date()): Promise<Runner> {
+  const row = await one<Row>(
+    `INSERT INTO runners (id, name, platform, prefix, hash, members_can_run, created_at, created_by, device_id, arch, agent_version, engine_version)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (device_id) DO UPDATE SET name = excluded.name, platform = excluded.platform, prefix = excluded.prefix, hash = excluded.hash,
+       members_can_run = CASE WHEN runners.revoked_at IS NULL THEN runners.members_can_run ELSE 0 END, created_by = excluded.created_by,
+       arch = excluded.arch, agent_version = excluded.agent_version, engine_version = excluded.engine_version, revoked_at = NULL
+     RETURNING *`,
+    randomUUID(), device.name, device.platform, device.prefix, device.hash, now.toISOString(), allowedBy, device.deviceId, device.arch, device.agentVersion, device.engineVersion ?? null,
+  );
+  if (!row) throw new Error("The computer could not be saved.");
+  return toRunner(row);
+}
+
+export async function updateDevice(id: string, device: DeviceDescription): Promise<void> {
+  await run("UPDATE runners SET name = ?, platform = ?, arch = ?, agent_version = ?, engine_version = COALESCE(?, engine_version) WHERE id = ?",
+    device.name, device.platform, device.arch, device.agentVersion, device.engineVersion ?? null, id);
+}
+
+export async function saveLastSeen(id: string, at: number): Promise<void> {
+  await run("UPDATE runners SET last_seen_at = ? WHERE id = ?", new Date(at).toISOString(), id);
+}
+
+/** The ones that were disconnected are only told when they have the Agent: it keeps its identity. */
+export async function listRunners(withRevoked = false): Promise<Runner[]> {
+  return (await all<Row>(`SELECT * FROM runners WHERE revoked_at IS NULL ${withRevoked ? "OR device_id IS NOT NULL" : ""} ORDER BY created_at, id`)).map(toRunner);
 }
 
 export async function getRunner(id: string): Promise<Runner | undefined> {

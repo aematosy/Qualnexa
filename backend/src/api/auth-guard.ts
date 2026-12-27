@@ -39,6 +39,7 @@ export const SESSION_COOKIE = "qnx_session";
 export function redactUrl(url: string): string {
   return url
     .replace(/^(\/api\/auth\/invitations\/)[^/?]+/, "$1[redacted]")
+    .replace(/^(\/api\/runners?\/(?:v1\/)?pairings\/)[^/?]+/, "$1[redacted]")
     .replace(/^(\/api\/reports\/[^/?]+\/)[^/?]+/, "$1[redacted]")
     .replace(/^(\/api\/auth\/oauth\/[^/?]+\/callback)\?.*$/, "$1?[redacted]");
 }

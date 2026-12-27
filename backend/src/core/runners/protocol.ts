@@ -21,6 +21,34 @@ export interface ConnectAnswer {
   name: string;
 }
 
+/** What an Agent understands. Another one is told to update. */
+export const DEVICE_PROTOCOL = 1;
+/** How often an Agent says that it is there. */
+export const HEARTBEAT_MS = 20_000;
+
+/** An Agent as it describes itself. No name of a person, folder or project. */
+export interface DeviceDescription {
+  /** Made by the Agent the first time. It says which computer it is; it does not prove it. */
+  deviceId: string;
+  name: string;
+  platform: string;
+  arch: string;
+  agentVersion: string;
+  /** Unknown while its engine does not work. */
+  engineVersion?: string | undefined;
+}
+
+export type PairingState = "PENDING" | "AUTHORIZED" | "DENIED" | "EXPIRED";
+
+export type EngineStatus = "STARTING" | "READY" | "ERROR";
+
+export interface Heartbeat extends DeviceDescription {
+  protocol: number;
+  engine: EngineStatus;
+  /** By the clock of the computer: only for diagnosis. */
+  at: string;
+}
+
 /** A project as the computer describes it: `id` is its own, and no path leaves it. */
 export type SharedProject = Omit<ProjectManifest, "source" | "available">;
 

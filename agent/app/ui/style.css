@@ -7,7 +7,7 @@ dl > div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; padding: 
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
 #problem { margin: 12px 0 0; color: var(--bad); overflow-wrap: anywhere; }
-.actions { display: flex; gap: 8px; margin-top: 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
-#select { background: var(--accent); border-color: var(--accent); color: #fff; }
+#connect, #connect[hidden] ~ #select { background: var(--accent); border-color: var(--accent); color: #fff; }
 button:disabled { opacity: .5; }

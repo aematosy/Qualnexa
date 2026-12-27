@@ -1,5 +1,6 @@
 # The Agent of the desktop: a window (Tauri) around the engine. On each system it
-# is built, tested with the engine of that system, opened, closed and killed.
+# is built, tested with the engine of that system, opened, closed and killed, and
+# connected to a published Qualnexa with the safe place of that system.
 # Nothing is signed, packaged for installing, or released.
 name: Agent app
 
@@ -7,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["feat/**"]
-    paths: ["agent/**", "backend/src/**", "backend/package-lock.json", "examples/**", ".github/workflows/agent-app.yml", "!**/*.md"]
+    paths: ["agent/**", "backend/src/**", "backend/package-lock.json", "examples/**", "e2e/**", ".github/workflows/agent-app.yml", "!**/*.md"]
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ jobs:
         with:
           node-version: 26 # only to build and to test
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev xvfb webkit2gtk-driver gnome-keyring dbus-x11
       - uses: actions/cache@v4
         with:
           path: |
@@ -50,7 +51,16 @@ jobs:
       - run: node ../scripts/build-engine.mjs ${{ matrix.platform }}
       - run: npm run prepare-engine -- ${{ matrix.platform }}
       - run: npm test
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # On Linux, with a session and its keyring, as on a desktop.
+      - name: Tests, with the safe place of the system
+        run: |
+          cat > "$RUNNER_TEMP/desktop.sh" <<'E'
+          if [ "$RUNNER_OS" = Linux ]; then
+            exec dbus-run-session -- bash -c 'printf "test\n" | gnome-keyring-daemon --unlock --components=secrets > /dev/null; "$@"' - "$@"
+          fi
+          exec "$@"
+          E
+          bash "$RUNNER_TEMP/desktop.sh" cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
       - run: npm run build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }}
       - name: Open it, close it and kill it
@@ -60,3 +70,15 @@ jobs:
             Windows) node test/app_e2e.mjs src-tauri/target/release/qualnexa-agent.exe ;;
             Linux) xvfb-run -a node test/app_e2e.mjs src-tauri/target/release/qualnexa-agent ;;
           esac
+      - if: runner.os == 'macOS'
+        run: brew install --quiet postgresql@17 && echo "PGBIN=$(brew --prefix postgresql@17)/bin" >> "$GITHUB_ENV"
+      - name: Connect it to a published Qualnexa
+        run: |
+          (cd ../../frontend && npm ci --no-audit --no-fund && npm run build)
+          cargo build --locked --example link --manifest-path src-tauri/Cargo.toml
+          bash "$RUNNER_TEMP/desktop.sh" node ../../e2e/agent_pairing_e2e.mjs
+      - name: Use its window
+        if: runner.os == 'Linux'
+        run: |
+          cargo install tauri-driver --locked
+          bash "$RUNNER_TEMP/desktop.sh" xvfb-run -a node ../../e2e/agent_window_e2e.mjs src-tauri/target/release/qualnexa-agent

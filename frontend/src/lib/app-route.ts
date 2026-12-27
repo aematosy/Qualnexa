@@ -30,6 +30,8 @@ export type AppRoute =
   | { view: "SECTION"; section: Exclude<Section, "SETTINGS" | "AI_INSIGHTS"> }
   | { view: "SETTINGS"; tab: SettingsTab }
   | { view: "AI"; executionId?: string }
+  /** An Agent asks to connect its computer. */
+  | { view: "PAIR"; pairingId: string }
   | { view: "PROJECT"; projectId: string; tab: ProjectTab }
   /** `projectId` is set when the run was opened from its project. */
   | { view: "RUN"; executionId: string; projectId?: string };
@@ -57,6 +59,7 @@ export function parseRoute(hash: string): AppRoute {
   }
 
   if (root === "reports" && id) return { view: "RUN", executionId: id };
+  if (root === "pair" && id) return { view: "PAIR", pairingId: id };
   if (root === "ai") return id ? { view: "AI", executionId: id } : { view: "AI" };
 
   if (root === "settings") {
@@ -75,6 +78,7 @@ export function formatRoute(route: AppRoute): string {
     case "SECTION": return `#/${SECTIONS[route.section]}`;
     case "SETTINGS": return `#/settings/${route.tab.toLowerCase().replaceAll("_", "-")}`;
     case "AI": return route.executionId ? `#/ai/${id(route.executionId)}` : "#/ai";
+    case "PAIR": return `#/pair/${id(route.pairingId)}`;
     case "PROJECT": return `#/projects/${id(route.projectId)}${route.tab === "RUNS" ? "/runs" : ""}`;
     case "RUN": return route.projectId
       ? `#/projects/${id(route.projectId)}/runs/${id(route.executionId)}`
@@ -86,7 +90,8 @@ export function formatRoute(route: AppRoute): string {
 export function sectionOf(route: AppRoute): Section {
   switch (route.view) {
     case "SECTION": return route.section;
-    case "SETTINGS": return "SETTINGS";
+    case "SETTINGS":
+    case "PAIR": return "SETTINGS";
     case "AI": return "AI_INSIGHTS";
     case "PROJECT": return "PROJECTS";
     case "RUN": return route.projectId ? "PROJECTS" : "REPORTS";

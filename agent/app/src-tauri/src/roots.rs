@@ -1,7 +1,6 @@
 //! The folders that the person authorised, always by choosing them in the window
 //! of the system. Nothing else can add one.
 use std::fs;
-use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -66,23 +65,8 @@ impl Roots {
         Ok((root.path.clone(), real))
     }
 
-    /// Complete or not at all, and only for its owner.
     fn save(&self) -> std::io::Result<()> {
-        if let Some(folder) = self.file.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        let temporary = self.file.with_extension("new");
-        let mut options = fs::OpenOptions::new();
-        options.create(true).write(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(&serde_json::to_vec_pretty(&Saved { version: 1, roots: self.roots.clone() })?)?;
-        file.sync_all()?;
-        fs::rename(temporary, &self.file)
+        crate::files::save(&self.file, &serde_json::to_vec_pretty(&Saved { version: 1, roots: self.roots.clone() })?)
     }
 }
 

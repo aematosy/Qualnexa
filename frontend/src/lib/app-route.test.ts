@@ -9,6 +9,7 @@ test("every route survives a round trip through its address", () => {
       .map((section) => ({ view: "SECTION", section }) as AppRoute),
     ...SETTINGS_TABS.map((tab) => ({ view: "SETTINGS", tab }) as AppRoute),
     { view: "AI" },
+    { view: "PAIR", pairingId: "x-Y_1" },
     { view: "AI", executionId: "e1" },
     { view: "PROJECT", projectId: "a/b c", tab: "OVERVIEW" },
     { view: "PROJECT", projectId: "p1", tab: "RUNS" },

@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { artifactsDirectoryFor } from "../config/artifacts-dir.js";
 import type { ExecutionArtifact } from "../core/execution/model.js";
-import { MAX_FOUND, MAX_RESULT_BYTES, MAX_RESULT_FILES, NEXT_WAIT_MS, RUNNER_PROTOCOL, type RunnerResult, type SharedProject } from "../core/runners/protocol.js";
+import { DEVICE_PROTOCOL, HEARTBEAT_MS, MAX_FOUND, MAX_RESULT_BYTES, MAX_RESULT_FILES, NEXT_WAIT_MS, RUNNER_PROTOCOL, type RunnerResult, type SharedProject } from "../core/runners/protocol.js";
 import type { RunnerService } from "../core/runners/runner-service.js";
 import type { Runner } from "../core/runners/runner-store.js";
 import { withKarateDetails } from "../results/karate-report.js";
@@ -53,6 +53,11 @@ const foundSchema = z.array(z.object({ id: z.string().regex(/^[\w-]{1,80}$/), na
 
 const folderSchema = z.object({ id: text(80), status: z.enum(["ADDED", "SEVERAL", "CANCELLED", "FAILED"]), projectId: text(80).optional(), message: text(1_000).optional() });
 
+const deviceSchema = z.object({
+  deviceId: z.uuid(), name: z.string().trim().min(1).max(80), platform: z.string().regex(/^[a-z0-9]{1,20}$/), arch: z.string().regex(/^[a-z0-9_]{1,20}$/),
+  agentVersion: text(40), engineVersion: text(40).optional(),
+});
+
 const eventsSchema = z.object({
   started: z.object({ at: z.iso.datetime(), command: text(20_000) }).optional(),
   from: z.number().int().nonnegative(),
@@ -90,7 +95,27 @@ const resultSchema = z.object({
 export async function runnerRoutes(app: FastifyInstance, runners: RunnerService): Promise<void> {
   // --- Management, with a session --------------------------------------------------
 
-  app.get("/api/runners", async () => runners.list());
+  app.get<{ Querystring: { revoked?: string } }>("/api/runners", async (request) => runners.list(request.query.revoked === "true"));
+
+  // An Agent asks to be connected; these three are of the page where someone answers.
+  const unknownPairing = { code: "unknown_pairing", message: "This request does not exist or is no longer valid. Press Connect again in Qualnexa Agent." };
+  const answered = { PENDING: "", AUTHORIZED: "This request was already allowed.", DENIED: "This request was cancelled.", EXPIRED: "This request expired. Press Try Again in Qualnexa Agent." };
+
+  app.get<{ Params: { id: string } }>("/api/runners/pairings/:id", { preHandler: requireAdmin }, async (request, reply) =>
+    runners.pairings.view(request.params.id) ?? reply.code(404).send(unknownPairing));
+
+  app.post<{ Params: { id: string } }>("/api/runners/pairings/:id/allow", { preHandler: requireAdmin }, async (request, reply) => {
+    const allowed = await runners.allowPairing(request.params.id, request.account?.email ?? "");
+    if (!allowed) return reply.code(404).send(unknownPairing);
+    if (typeof allowed === "string") return reply.code(409).send({ code: `pairing_${allowed.toLowerCase()}`, message: answered[allowed] });
+    request.log.info({ computer: allowed.id, by: request.account?.id }, "a computer was allowed");
+    return { id: allowed.id, name: allowed.name };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runners/pairings/:id/deny", { preHandler: requireAdmin }, async (request, reply) => {
+    const status = runners.pairings.deny(request.params.id);
+    return status ? { status } : reply.code(404).send(unknownPairing);
+  });
 
   app.post("/api/runners/codes", { preHandler: requireAdmin }, async (request, reply) =>
     reply.code(201).header("Cache-Control", "no-store").send(runners.createCode(request.account?.email ?? "")));
@@ -128,8 +153,10 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     return reply.code(400).send({ message: `Invalid ${issue?.path.join(".") || "request"}: ${issue?.message ?? "invalid value"}` });
   };
 
+  const tokenOf = (request: FastifyRequest) => /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? "")?.[1] ?? "";
+
   async function identify(request: FastifyRequest, reply: FastifyReply): Promise<Runner | undefined> {
-    const token = /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? "")?.[1] ?? "";
+    const token = tokenOf(request);
     // Unknown tokens are looked up in the database: only a few a minute.
     if (!runners.knows(token) && !attempts.allow(clientIp(request))) {
       await reply.code(429).header("Retry-After", "60").send({ code: "rate_limited", message: "Too many attempts. Try again in a minute." });
@@ -151,6 +178,43 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     return answer
       ? reply.code(201).header("Cache-Control", "no-store").send(answer)
       : reply.code(400).send({ code: "invalid_code", message: "The code is not valid or has expired. Ask for a new one in Settings → Computers." });
+  });
+
+  // Without a token yet: only its hash is sent, and it opens nothing until someone allows it.
+  app.post("/api/runner/v1/pairings", { bodyLimit: 10_000 }, async (request, reply) => {
+    if (!attempts.allow(clientIp(request))) return reply.code(429).header("Retry-After", "60").send({ code: "rate_limited", message: "Too many attempts. Try again in a minute." });
+    const parsed = deviceSchema.extend({ prefix: z.string().regex(/^[0-9a-f]{12}$/), hash: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    const created = runners.pairings.create(parsed.data);
+    return created ? reply.code(201).header("Cache-Control", "no-store").send(created) : reply.code(503).send({ code: "busy", message: "Qualnexa has too many requests. Try again in a few minutes." });
+  });
+
+  // Asked every few seconds while someone decides: it only looks in the memory.
+  app.post<{ Params: { id: string } }>("/api/runner/v1/pairings/:id/status", async (request, reply) => {
+    const status = runners.pairings.stateFor(request.params.id, tokenOf(request));
+    return status ? { status } : reply.code(404).send(unknownPairing);
+  });
+
+  app.post<{ Params: { id: string } }>("/api/runner/v1/pairings/:id/cancel", async (request) => {
+    runners.pairings.cancel(request.params.id, tokenOf(request));
+    return { ok: true };
+  });
+
+  app.post("/api/runner/v1/heartbeat", { bodyLimit: 10_000 }, async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    const parsed = deviceSchema.extend({ protocol: z.number().int().positive(), engine: z.enum(["STARTING", "READY", "ERROR"]), at: z.iso.datetime() }).safeParse(request.body);
+    if (!parsed.success) return invalid(reply, parsed.error);
+    if (!await runners.heartbeat(runner, parsed.data)) return reply.code(403).send({ code: "another_device", message: "This credential is of another computer." });
+    if (parsed.data.protocol !== DEVICE_PROTOCOL) return reply.code(426).send({ code: "unsupported_version", message: "Update Qualnexa Agent: this version is not supported." });
+    return { status: "ONLINE", nextMs: HEARTBEAT_MS };
+  });
+
+  app.post("/api/runner/v1/goodbye", async (request, reply) => {
+    const runner = await identify(request, reply);
+    if (!runner) return reply;
+    await runners.goodbye(runner);
+    return { ok: true };
   });
 
   app.post("/api/runner/v1/projects", { bodyLimit: 20 * MB }, async (request, reply) => {
@@ -246,5 +310,8 @@ export async function runnerRoutes(app: FastifyInstance, runners: RunnerService)
     return { accepted: await runners.finish(runner, id, finished, artifacts) !== undefined };
   });
 
-  app.addHook("preClose", async () => runners.releaseAll());
+  app.addHook("preClose", async () => {
+    runners.releaseAll();
+    await runners.saveLastSeen(true).catch((error: unknown) => app.log.warn({ err: error }, "when the computers were last seen could not be saved"));
+  });
 }

@@ -14,13 +14,14 @@ import type { RemoteExecutor } from "../execution/remote-executor.js";
 import type { ProjectManifest } from "../project/model.js";
 import { getProject, listProjects, saveProject } from "../project/project-store.js";
 import { storeExecutionFiles } from "../storage/storage-keeper.js";
-import { RUNNER_PROTOCOL } from "./protocol.js";
-import type { ConnectAnswer, EventsAnswer, FolderAnswer, FoundSummary, NextAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
-import { allowMembers, findRunnerByToken, getRunner, listRunners, registerRunner, revokeRunner, type Runner } from "./runner-store.js";
+import { Pairings, type PairingRequest } from "./pairing.js";
+import { DEVICE_PROTOCOL, RUNNER_PROTOCOL } from "./protocol.js";
+import type { ConnectAnswer, EngineStatus, Heartbeat, PairingState, EventsAnswer, FolderAnswer, FoundSummary, NextAnswer, RunnerEvents, RunnerResult, RunnerTask, ShareChange, SharedProject } from "./protocol.js";
+import { allowMembers, findRunnerByToken, getRunner, listRunners, registerDevice, registerRunner, revokeRunner, saveLastSeen, updateDevice, type Runner } from "./runner-store.js";
 
 export const CODE_TTL_MS = 10 * 60_000;
 /** A computer asks at least this often, with or without work. */
-const ONLINE_MS = 60_000;
+export const ONLINE_MS = 60_000;
 const UNDERSTANDS_CHANGES = 2;
 const CHOOSES_FOLDERS = 3;
 /** More than the computer keeps its window open. */
@@ -31,8 +32,14 @@ export const LOST_MS = 15 * 60_000;
 // Without the characters that are confused when read aloud or copied by hand.
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-export interface RunnerInfo extends Runner {
+/** `ERROR`: it is there, but its Agent is of a version that is not understood. */
+export type DeviceStatus = "ONLINE" | "OFFLINE" | "REVOKED" | "ERROR";
+
+export interface RunnerInfo extends Omit<Runner, "deviceId"> {
   online: boolean;
+  status: DeviceStatus;
+  /** Of its engine, while its Agent is there. */
+  engine?: EngineStatus | undefined;
   projects: { id: string; name: string }[];
   /** Projects of its authorised folders that can be added. */
   found: FoundSummary[];
@@ -68,6 +75,13 @@ export class RunnerService implements RemoteExecutor {
   /** Hash of a token → its computer. */
   private readonly known = new Map<string, Runner>();
   private readonly contact = new Map<string, number>();
+  /** Also of the ones that said goodbye. In the database, only when they leave. */
+  private readonly lastSeen = new Map<string, { at: number; saved: boolean }>();
+  /** The last heartbeat of each Agent. */
+  private readonly devices = new Map<string, Heartbeat>();
+  readonly pairings: Pairings;
+  /** How many times a token stopped being valid. */
+  private forgotten = 0;
   /** Computers waiting for work: calling it answers them. */
   private readonly waiting = new Map<string, () => void>();
   private readonly stopping = new Set<string>();
@@ -83,6 +97,7 @@ export class RunnerService implements RemoteExecutor {
 
   constructor(private readonly now: () => number = Date.now) {
     this.startedAt = now();
+    this.pairings = new Pairings(now);
   }
 
   // --- Connecting ---------------------------------------------------------------
@@ -110,11 +125,66 @@ export class RunnerService implements RemoteExecutor {
 
   async authenticate(token: string): Promise<Runner | undefined> {
     const key = hash(token);
-    const runner = this.known.get(key) ?? await findRunnerByToken(token);
-    if (!runner) return undefined;
+    let runner = this.known.get(key);
+    while (!runner) {
+      const before = this.forgotten;
+      runner = await findRunnerByToken(token);
+      if (!runner) return undefined;
+      // One may have been disconnected while it was being looked for: look again.
+      if (before !== this.forgotten) runner = undefined;
+    }
     this.known.set(key, runner);
     this.contact.set(runner.id, this.now());
+    this.lastSeen.set(runner.id, { at: this.now(), saved: false });
     return runner;
+  }
+
+  /** Someone allowed the request of an Agent: from now on its token opens the door. */
+  async allowPairing(id: string, allowedBy: string): Promise<Runner | PairingState | undefined> {
+    return this.pairings.allow(id, async (request: PairingRequest) => {
+      const runner = await registerDevice(request, allowedBy);
+      // The token it had before stops working at once.
+      this.forget(runner.id);
+      this.devices.delete(runner.id);
+      return runner;
+    });
+  }
+
+  /** An Agent says that it is there. False when it says that it is another computer. */
+  async heartbeat(runner: Runner, beat: Heartbeat): Promise<boolean> {
+    if (runner.deviceId !== beat.deviceId) return false;
+    this.devices.set(runner.id, beat);
+    const changed = (["name", "platform", "arch", "agentVersion"] as const).some((key) => runner[key] !== beat[key])
+      || (beat.engineVersion !== undefined && runner.engineVersion !== beat.engineVersion);
+    // Most of them say nothing new, and the database can go on sleeping.
+    if (changed) {
+      await updateDevice(runner.id, beat);
+      for (const known of this.known.values()) {
+        if (known.id === runner.id) Object.assign(known, { name: beat.name, platform: beat.platform, arch: beat.arch, agentVersion: beat.agentVersion, engineVersion: beat.engineVersion ?? known.engineVersion });
+      }
+    }
+    return true;
+  }
+
+  /** It is being closed: there is no need to wait to know it. */
+  async goodbye(runner: Runner): Promise<void> {
+    this.contact.delete(runner.id);
+    await this.saveLastSeen();
+  }
+
+  /** Keeps when each computer that left was last seen; with `all`, also of the ones that are still there. */
+  async saveLastSeen(all = false): Promise<void> {
+    for (const [id, seen] of this.lastSeen) {
+      if (seen.saved || (!all && this.isOnline(id))) continue;
+      await saveLastSeen(id, seen.at);
+      seen.saved = true;
+    }
+  }
+
+  private statusOf(runner: Runner): DeviceStatus {
+    if (runner.revokedAt) return "REVOKED";
+    if (!this.isOnline(runner.id)) return "OFFLINE";
+    return (this.devices.get(runner.id)?.protocol ?? DEVICE_PROTOCOL) === DEVICE_PROTOCOL ? "ONLINE" : "ERROR";
   }
 
   /** Whether the token was already seen, without asking the database. */
@@ -123,6 +193,7 @@ export class RunnerService implements RemoteExecutor {
   }
 
   private forget(runnerId: string): void {
+    this.forgotten += 1;
     for (const [key, runner] of this.known) if (runner.id === runnerId) this.known.delete(key);
     this.waiting.get(runnerId)?.();
   }
@@ -133,11 +204,15 @@ export class RunnerService implements RemoteExecutor {
 
   // --- Managing them ------------------------------------------------------------
 
-  async list(): Promise<RunnerInfo[]> {
+  /** `withRevoked`: also the Agents that were disconnected. */
+  async list(withRevoked = false): Promise<RunnerInfo[]> {
     const projects = await listProjects();
-    return (await listRunners()).map((runner) => ({
+    return (await listRunners(withRevoked)).map(({ deviceId: _own, ...runner }) => ({
       ...runner,
       online: this.isOnline(runner.id),
+      status: this.statusOf(runner),
+      engine: this.isOnline(runner.id) ? this.devices.get(runner.id)?.engine : undefined,
+      lastSeenAt: this.seenAt(runner),
       projects: projects
         .filter((project) => runnerIdOf(project) === runner.id && project.available !== false)
         .map((project) => ({ id: project.id, name: project.name })),
@@ -145,6 +220,11 @@ export class RunnerService implements RemoteExecutor {
       choosesFolders: (this.protocols.get(runner.id) ?? 0) >= CHOOSES_FOLDERS,
       choosing: this.choiceOf(runner.id, projects),
     }));
+  }
+
+  private seenAt(runner: Runner): string | undefined {
+    const seen = this.lastSeen.get(runner.id);
+    return seen ? new Date(seen.at).toISOString() : runner.lastSeenAt;
   }
 
   async allowMembers(id: string, allowed: boolean): Promise<Runner | undefined> {
@@ -207,6 +287,8 @@ export class RunnerService implements RemoteExecutor {
     if (!await revokeRunner(id)) return false;
     this.forget(id);
     this.contact.delete(id);
+    this.devices.delete(id);
+    await this.saveLastSeen();
     this.found.delete(id);
     this.changes.delete(id);
     this.choices.delete(id);
@@ -333,6 +415,7 @@ export class RunnerService implements RemoteExecutor {
 
   /** Gives up the runs of computers that went silent. What is still waiting keeps waiting. */
   async finishLost(): Promise<void> {
+    await this.saveLastSeen();
     for (const job of listActiveExecutionJobs()) {
       if (!job.runner || job.status !== "RUNNING" || this.waiting.has(job.runner.id)) continue;
       const last = this.contact.get(job.runner.id) ?? this.startedAt;

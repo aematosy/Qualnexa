@@ -65,7 +65,8 @@ export function AddFromComputer({ onAdded }: { onAdded: (projectId: string) => v
     let timer: number | undefined;
     async function load() {
       try {
-        const items = await api<Computer[]>("/api/runners");
+        // The ones with Qualnexa Agent do not run projects from here yet.
+        const items = (await api<Computer[]>("/api/runners")).filter((item) => !item.agentVersion);
         if (stopped) return;
         setComputers(items);
         setError(null);

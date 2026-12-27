@@ -207,4 +207,13 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE executions ADD COLUMN summary TEXT;
   `,
+  // Computers connected by their Agent: which one it is, and what it had the last time.
+  `
+  ALTER TABLE runners ADD COLUMN device_id ${T};
+  ALTER TABLE runners ADD COLUMN arch ${T};
+  ALTER TABLE runners ADD COLUMN agent_version ${T};
+  ALTER TABLE runners ADD COLUMN engine_version ${T};
+  ALTER TABLE runners ADD COLUMN last_seen_at ${T};
+  CREATE UNIQUE INDEX runners_by_device ON runners (device_id);
+  `,
 ];

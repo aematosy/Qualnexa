@@ -32,7 +32,7 @@ async function until(what, check, seconds = 40) {
 
 /** Its own settings: nothing of this computer is read or written. */
 const home = mkdtempSync(join(tmpdir(), "qualnexa-app-"));
-const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"), APPDATA: join(home, "roaming"), LOCALAPPDATA: join(home, "local") };
+const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"), APPDATA: join(home, "roaming"), LOCALAPPDATA: join(home, "local"), QUALNEXA_AGENT_VAULT: "memory" };
 let app;
 try {
   for (const [how, end] of [

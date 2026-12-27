@@ -7,6 +7,13 @@ export interface Computer {
   platform: string;
   membersCanRun: boolean;
   online: boolean;
+  status: "ONLINE" | "OFFLINE" | "REVOKED" | "ERROR";
+  /** The four below, of the ones with Qualnexa Agent. `engine`, only while it is there. */
+  arch?: string;
+  agentVersion?: string;
+  engineVersion?: string;
+  engine?: "STARTING" | "READY" | "ERROR";
+  lastSeenAt?: string;
   projects: { id: string; name: string }[];
   /** In its authorized folders, not shared yet. */
   found: FoundProject[];

@@ -44,6 +44,7 @@ const EnvironmentsView = screen(() => import("./components/views/EnvironmentsVie
 const IntegrationsView = screen(() => import("./components/integrations/IntegrationsView"), (module) => module.IntegrationsView);
 const AiInsightsView = screen(() => import("./components/ai/AiInsightsView"), (module) => module.AiInsightsView);
 const SettingsView = screen(() => import("./components/views/SettingsView"), (module) => module.SettingsView);
+const PairComputerView = screen(() => import("./components/views/PairComputerView"), (module) => module.PairComputerView);
 const TestHistoryPanel = screen(() => import("./components/history/TestHistoryPanel"), (module) => module.TestHistoryPanel);
 const AddProjectDialog = screen(() => import("./components/AddProjectDialog"), (module) => module.AddProjectDialog);
 const GitHubRunDialog = screen(() => import("./components/github/GitHubRunDialog"), (module) => module.GitHubRunDialog);
@@ -292,6 +293,9 @@ function App({ session }: { session: Session }) {
 
       case "AI":
         return <AiInsightsView focusExecutionId={route.executionId} onOpenReport={openRun} />;
+
+      case "PAIR":
+        return <PairComputerView key={route.pairingId} pairingId={route.pairingId} canAllow={session.user.role === "ADMIN"} />;
 
       case "SETTINGS":
         return <SettingsView session={session} tab={route.tab} onOpenReport={openRun} />;
