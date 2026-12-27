@@ -249,7 +249,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - **Motor 0.2.0:** modo `ipc`, JSON por líneas en stdin/stdout con `protocolVersion` 1 (`agent/IPC.md`, `runner/ipc.ts`). El log va por stderr. Sin puertos.
 - **Una sola carpeta autorizada**, guardada con su ruta real. Tauri y el motor la comprueban por separado; un enlace que lleve fuera hace que se rechace la carpeta. No se admite el disco entero ni la carpeta personal.
 - **El motor nunca queda vivo:** termina cuando se cierra su entrada, también si se mata el Agent. Si muere él, la ventana lo dice y ofrece Retry.
-- Probado a mano en macOS arm64 con un proyecto real (Playwright, 86 tests en 27 specs). CI: `.github/workflows/agent-app.yml`.
+- Probado a mano en macOS arm64 con un proyecto real (Playwright, 86 tests en 27 specs). CI en verde en los cuatro sistemas (`.github/workflows/agent-app.yml`): compila, pasa las pruebas con el motor real, abre, cierra y mata la app. La ventana del sistema solo se ha usado en macOS arm64.
 - Falta: Allow, estado en la nube, ejecutar desde la app, bandeja, instaladores, actualizaciones.
 
 ### 1.25.0 — 2026-12-26
