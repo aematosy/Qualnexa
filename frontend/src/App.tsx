@@ -292,7 +292,6 @@ function App({ session }: { session: Session }) {
             onBack={() => navigate(back)}
             onOpenProject={openProject}
             onOpenLog={setOpenJobId}
-            onAnalyze={(executionId: string) => navigate({ view: "AI", executionId })}
             onAsk={(executionId: string) => navigate({ view: "AI", tab: "ASK", executionId })}
             onOpenTestHistory={setHistoryTarget}
           />

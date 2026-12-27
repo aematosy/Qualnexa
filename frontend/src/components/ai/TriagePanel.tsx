@@ -9,11 +9,9 @@ import {
   ArrowUpRight,
   Bot,
   CheckCircle2,
-  ListChecks,
   RefreshCw,
   Sparkles,
   TriangleAlert,
-  Wrench,
 } from "lucide-react";
 
 import type {
@@ -36,90 +34,19 @@ import {
 } from "../../lib/execution-format";
 
 import {
-  displayTestName,
   formatRelativeTime,
 } from "../../lib/analytics-format";
 
 import {
-  ConfidenceMeter,
-  formatTokens,
-  LevelPill,
   postJson,
   Thinking,
   usePolling,
   VERDICTS,
-  VerdictBadge,
 } from "./ai-ui";
 
-const OWNER_LABEL: Record<TriageResult["findings"][number]["owner"], string> = {
-  DEVELOPMENT: "Development",
-  QA: "QA",
-  DEVOPS: "DevOps",
-  DATA: "Data",
-};
-
-function TriageResultView({ analysis, now }: { analysis: AiAnalysis<TriageResult>; now: number }) {
-  const result = analysis.result as TriageResult;
-
-  return (
-    <div className="space-y-4">
-      <div className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent-strong)]"><Sparkles size={14} />AI summary</span>
-          <LevelPill level={result.risk} prefix="Risk" />
-          <span className="ml-auto text-[11px] text-[var(--text-quaternary)]">{analysis.model} · {formatRelativeTime(analysis.finishedAt, now)} · {formatTokens(analysis.usage)}</span>
-        </div>
-        <p className="text-[13.5px] leading-6 text-[var(--text-primary)]">{result.summary}</p>
-      </div>
-
-      <div className="space-y-3">
-        {result.findings.map((finding, index) => (
-          <article key={`${finding.test}-${index}`} className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4" style={{ borderLeft: `3px solid ${VERDICTS[finding.verdict]?.dot ?? "var(--hairline)"}` }}>
-            <header className="flex flex-wrap items-center gap-2">
-              <VerdictBadge verdict={finding.verdict} />
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold" title={finding.test}>{displayTestName(finding.test)}</span>
-              <ConfidenceMeter value={finding.confidence} />
-            </header>
-            {finding.catalogTestId && <div className="mt-1 font-mono text-[10.5px] text-[var(--text-quaternary)]">{finding.catalogTestId}</div>}
-
-            <div className="mt-3 grid gap-3 lg:grid-cols-2">
-              <div>
-                <div className="mb-1 text-[10.5px] font-semibold text-[var(--text-quaternary)]">Root cause</div>
-                <p className="text-[12.5px] leading-5 text-[var(--text-secondary)]">{finding.rootCause}</p>
-                {finding.evidence.length > 0 && (
-                  <>
-                    <div className="mb-1 mt-3 text-[10.5px] font-semibold text-[var(--text-quaternary)]">Evidence</div>
-                    <ul className="space-y-1">
-                      {finding.evidence.map((item, itemIndex) => (
-                        <li key={itemIndex} className="flex gap-2 text-[12px] text-[var(--text-tertiary)]"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-[var(--text-quinary)]" /><span className="font-mono text-[11.5px]">{item}</span></li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </div>
-              <div className="rounded-control border border-[var(--success-soft-border)] bg-[var(--success-soft-surface)]/60 p-3">
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--badge-green-text)]"><Wrench size={12} />Suggested fix</span>
-                  <span className="rounded-chip bg-[var(--surface)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-tertiary)]">Owner: {OWNER_LABEL[finding.owner] ?? finding.owner}</span>
-                </div>
-                <p className="text-[12.5px] leading-5 text-[var(--text-primary)]">{finding.suggestedFix}</p>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-
-      {result.nextSteps.length > 0 && (
-        <div className="rounded-panel border border-[var(--hairline)] bg-[var(--surface)] p-4">
-          <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold"><ListChecks size={14} className="text-[var(--accent-strong)]" />Next steps</div>
-          <ol className="list-decimal space-y-1 pl-5 text-[12.5px] text-[var(--text-secondary)]">
-            {result.nextSteps.map((step, index) => <li key={index}>{step}</li>)}
-          </ol>
-        </div>
-      )}
-    </div>
-  );
-}
+import {
+  TriageResultView,
+} from "./TriageResult";
 
 export function TriagePanel({ status, focusExecutionId, onOpenReport }: { status: AiStatus; focusExecutionId?: string | null; onOpenReport: (executionId: string) => void }) {
   const [executions, setExecutions] = useState<ExecutionSummary[]>([]);

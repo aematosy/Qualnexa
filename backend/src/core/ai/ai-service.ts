@@ -17,6 +17,7 @@ import {
 
 import {
   runAgent,
+  type AgentStep,
 } from "./agent-loop.js";
 
 import {
@@ -39,6 +40,7 @@ import {
 } from "./model.js";
 
 import {
+  countAutomaticAnalyses,
   deleteConversation,
   getAnalysis,
   getConversation,
@@ -54,6 +56,7 @@ import {
 
 import {
   analyzeFlakyTests,
+  guidanceText,
   triageExecution,
   writeBriefing,
   type FlakyInput,
@@ -61,8 +64,32 @@ import {
 
 import {
   ASSISTANT_SYSTEM,
-  ASSISTANT_TOOLS,
 } from "./agents/assistant-agent.js";
+
+import {
+  CHAT_TOOLS,
+  INVESTIGATION_TOOLS,
+  SKILLS,
+  skillsFor,
+  skillTool,
+} from "./agents/analyst-agent.js";
+
+import {
+  refOf,
+  type AnalystSkill,
+  type SkillRef,
+} from "./skills/skill.js";
+
+import {
+  QUALITY_SUMMARY,
+  ROOT_CAUSE,
+  RUN_WITHOUT_TESTS,
+  UNSTABLE_TEST,
+} from "./skills/task-skills.js";
+
+import type {
+  ExecutionJob,
+} from "../execution/model.js";
 
 import {
   catalogTestSource,
@@ -108,6 +135,15 @@ export class AiNotFoundError extends Error {}
 
 const TRIAGE_STATUSES = new Set(["FAILED", "ERROR", "TIMEOUT"]);
 const MAX_FLAKY_TESTS = 8;
+
+const DEFAULT_DAILY_ANALYSES = 20;
+const DAY_MS = 86_400_000;
+
+interface Work {
+  skills: AnalystSkill[];
+  automatic?: boolean;
+  run: (provider: AiProvider, progress: (changes: Partial<AiAnalysisRecord>) => Promise<void>) => Promise<{ result: unknown; usage: AiAnalysisRecord["usage"]; model: string }>;
+}
 
 /** The database did not accept the end of a background task; the next start closes it as interrupted. */
 function reportLostWork(error: unknown): void {
@@ -172,7 +208,7 @@ export class AiService {
     kind: AiAnalysisKind,
     subject: string,
     scope: AiAnalysisRecord["scope"],
-    work: (provider: AiProvider) => Promise<{ result: unknown; usage: AiAnalysisRecord["usage"]; model: string }>,
+    work: Work,
   ): Promise<AiAnalysisRecord> {
     const key = `${kind}:${subject}`;
 
@@ -194,32 +230,80 @@ export class AiService {
     kind: AiAnalysisKind,
     subject: string,
     scope: AiAnalysisRecord["scope"],
-    work: (provider: AiProvider) => Promise<{ result: unknown; usage: AiAnalysisRecord["usage"]; model: string }>,
+    work: Work,
     done: () => void,
   ): Promise<AiAnalysisRecord> {
     const provider = await this.provider();
-    const record: AiAnalysisRecord = {
+    let record: AiAnalysisRecord = {
       id: randomUUID(), kind, subject, status: "RUNNING", createdAt: new Date().toISOString(),
-      provider: provider.id, model: provider.model, scope,
+      provider: provider.id, model: provider.model, scope, skills: work.skills.map(refOf),
+      ...(work.automatic ? { automatic: true } : {}),
     };
+    const started = record;
 
     await saveAnalysis(record);
 
-    void (async () => {
+    // What it does is seen while it works. Losing one of these notes does not stop it.
+    const progress = async (changes: Partial<AiAnalysisRecord>) => {
+      record = { ...record, ...changes };
+      await saveAnalysis(record).catch(() => undefined);
+    };
+
+    this.working.set(record.id, (async () => {
       try {
-        const { result, usage, model } = await work(provider);
+        const { result, usage, model } = await work.run(provider, progress);
         await whenAvailable(() => saveAnalysis({ ...record, status: "COMPLETED", finishedAt: new Date().toISOString(), result, usage, model }));
       } catch (error) {
         await whenAvailable(() => saveAnalysis({ ...record, status: "FAILED", finishedAt: new Date().toISOString(), error: describeError(error) }));
       } finally {
         done();
+        this.working.delete(started.id);
       }
-    })().catch(reportLostWork);
+    })().catch(reportLostWork));
 
-    return record;
+    return started;
   }
 
-  async startExecutionTriage(executionId: string): Promise<AiAnalysisRecord> {
+  /** The analyses in progress, to wait for them. */
+  private readonly working = new Map<string, Promise<void>>();
+  private automatic: Promise<void> = Promise.resolve();
+
+  private async teamRules(): Promise<string | undefined> {
+    return (await effectiveEnv()).QUALNEXA_AI_TEAM_RULES?.trim() || undefined;
+  }
+
+  /** What the analyst has: its skills and how much it works by itself. */
+  async analyst(): Promise<{ automatic: boolean; dailyLimit: number; usedToday: number; skills: (SkillRef & { description: string; kind: AnalystSkill["kind"] })[] }> {
+    const env = await effectiveEnv();
+    return {
+      automatic: env.QUALNEXA_AI_AUTO_ANALYSIS?.trim().toLowerCase() !== "false",
+      dailyLimit: Number(env.QUALNEXA_AI_DAILY_ANALYSES) || DEFAULT_DAILY_ANALYSES,
+      usedToday: await countAutomaticAnalyses(new Date(Date.now() - DAY_MS).toISOString()),
+      skills: SKILLS.map(({ id, title, description, kind }) => ({ id, title, description, kind })),
+    };
+  }
+
+  /**
+   * A run finished: if it failed, the analyst looks at it. One at a time, so
+   * a batch of failures neither floods the provider nor passes the limit.
+   */
+  analyzeFinished(job: Pick<ExecutionJob, "id" | "status">): Promise<void> {
+    if (!TRIAGE_STATUSES.has(job.status)) return Promise.resolve();
+    this.automatic = this.automatic.then(async () => {
+      if (!(await this.status()).ready) return;
+      const { automatic, dailyLimit, usedToday } = await this.analyst();
+      if (!automatic || usedToday >= dailyLimit) return;
+      // A notification or a person may have asked for it already.
+      if ((await latestAnalyses("execution", [job.id])).length > 0) return;
+      const { id } = await this.startExecutionTriage(job.id, true);
+      await this.working.get(id);
+    }).catch((error: unknown) => {
+      console.error("Automatic analysis not started:", error instanceof Error ? error.message : error);
+    });
+    return this.automatic;
+  }
+
+  async startExecutionTriage(executionId: string, automatic = false): Promise<AiAnalysisRecord> {
     const job = await getExecutionJob(executionId);
     if (!job) throw new AiNotFoundError("Execution not found.");
 
@@ -227,9 +311,24 @@ export class AiService {
       throw new AiRequestError(`Only FAILED, ERROR or TIMEOUT executions can be triaged (this one is ${job.status}).`);
     }
 
-    return this.start("execution", job.id, { failures: job.result?.failures.length ?? 0 }, async (provider) => {
-      const context = await executionContext(job);
-      return triageExecution(provider, context);
+    const skills = skillsFor(job.frameworks, ROOT_CAUSE, ...(job.result?.failures.length ? [] : [RUN_WITHOUT_TESTS]));
+
+    return this.start("execution", job.id, { failures: job.result?.failures.length ?? 0 }, {
+      skills,
+      automatic,
+      run: async (provider, progress) => {
+        const used = skills.map(refOf);
+        const steps: AgentStep[] = [];
+        return triageExecution(provider, await executionContext(job), {
+          skills,
+          teamRules: await this.teamRules(),
+          tools: [...INVESTIGATION_TOOLS, skillTool(skills, (skill) => { if (!used.some((item) => item.id === skill.id)) used.push(skill); })],
+          onStep: (step) => {
+            steps.push(step);
+            return progress({ steps: [...steps], skills: [...used] });
+          },
+        });
+      },
     });
   }
 
@@ -254,7 +353,11 @@ export class AiService {
       throw new AiRequestError(`No unstable tests in the last ${days} days: nothing to analyze.`);
     }
 
-    return this.start("flaky", `days:${days}`, { tests: unstable.length, days }, async (provider) => {
+    const ids = new Set(unstable.map((test) => test.projectId));
+    const frameworks = dashboard.projects.filter((project) => ids.has(project.projectId)).flatMap((project) => project.frameworks);
+    const skills = skillsFor(frameworks, UNSTABLE_TEST);
+
+    return this.start("flaky", `days:${days}`, { tests: unstable.length, days }, { skills, run: async (provider) => {
       const inputs: FlakyInput[] = await Promise.all(unstable.map(async (test) => {
         const history = await testHistory(test.projectId, { catalogTestId: test.catalogTestId, suite: test.suite, name: test.name }, 15);
         const source = test.catalogTestId ? await catalogTestSource(test.projectId, test.catalogTestId).catch(() => undefined) : undefined;
@@ -271,8 +374,8 @@ export class AiService {
         };
       }));
 
-      return analyzeFlakyTests(provider, inputs, days);
-    });
+      return analyzeFlakyTests(provider, inputs, days, { skills, teamRules: await this.teamRules() });
+    } });
   }
 
   async startBriefing(days: DashboardPeriod, tzOffsetMinutes: number): Promise<AiAnalysisRecord> {
@@ -282,7 +385,10 @@ export class AiService {
       throw new AiRequestError(`No executions in the last ${days} days: nothing to summarize.`);
     }
 
-    return this.start("briefing", `days:${days}`, { executions: dashboard.kpis.executions, days }, (provider) => writeBriefing(provider, dashboard, reports));
+    return this.start("briefing", `days:${days}`, { executions: dashboard.kpis.executions, days }, {
+      skills: [QUALITY_SUMMARY],
+      run: async (provider) => writeBriefing(provider, dashboard, reports, { skills: [QUALITY_SUMMARY], teamRules: await this.teamRules() }),
+    });
   }
 
   // --- Assistant -------------------------------------------------------------------------
@@ -407,9 +513,9 @@ export class AiService {
 
     try {
       const result = await runAgent(provider, {
-        system: ASSISTANT_SYSTEM,
+        system: [ASSISTANT_SYSTEM, "Open the skill of the tool or of the kind of question before explaining a failure.", guidanceText({ skills: [], teamRules: await this.teamRules() })].filter(Boolean).join("\n\n"),
         messages: asked,
-        tools: ASSISTANT_TOOLS,
+        tools: [...CHAT_TOOLS, skillTool([])],
         signal: live?.stop.signal,
         onDraft: (draft) => {
           if (!live) return;

@@ -33,6 +33,12 @@ export interface AiAnalysis<Result = unknown> {
   error?: string;
   usage?: AiUsage;
   scope?: Record<string, number | string>;
+  /** Skills that the analyst worked with. */
+  skills?: { id: string; title: string }[];
+  /** What it looked up by itself. */
+  steps?: AgentStep[];
+  /** Started by itself when the run failed. */
+  automatic?: boolean;
 }
 
 export type Verdict = "PRODUCT_BUG" | "TEST_BUG" | "ENVIRONMENT" | "TEST_DATA" | "FLAKY" | "INFRASTRUCTURE" | "UNKNOWN";

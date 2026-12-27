@@ -17,13 +17,15 @@ export type SettingSource = "environment" | "settings" | "default";
 export interface SettingView {
   key: string;
   section: "ai" | "email" | "auth" | "access" | "storage" | "github";
-  type: "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender";
+  type: "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender" | "text";
   label: string;
   help?: string;
   options?: string[];
   min?: number;
   max?: number;
   placeholder?: string;
+  /** What applies while nobody chooses. */
+  defaultValue?: string;
   /** AI provider this setting belongs to. */
   provider?: string;
   source: SettingSource;
@@ -145,7 +147,7 @@ export function SettingControl({ setting, draft, onChange, labelOverride }: { se
     );
   }
 
-  const current = pending ? pendingValue : setting.value;
+  const current = pending ? pendingValue : setting.value ?? (setting.type === "bool" ? setting.defaultValue : undefined);
 
   if (setting.type === "bool") {
     const on = current === true || current === "true";
@@ -180,6 +182,17 @@ export function SettingControl({ setting, draft, onChange, labelOverride }: { se
     );
   }
 
+  if (setting.type === "text") {
+    return (
+      <div>
+        {header}
+        <textarea rows={4} maxLength={4000} aria-label={label} disabled={setting.locked} value={typeof current === "string" ? current : ""} placeholder={setting.placeholder}
+          onChange={(event) => onChange(setting.key, event.target.value === "" ? (setting.set ? null : undefined) : event.target.value)} className={`${inputClass} !h-auto resize-y py-2 leading-5`} />
+        {help}
+      </div>
+    );
+  }
+
   return (
     <div>
       {header}
@@ -190,7 +203,7 @@ export function SettingControl({ setting, draft, onChange, labelOverride }: { se
         disabled={setting.locked}
         value={typeof current === "string" ? current : current === null ? "" : ""}
         onChange={(event) => onChange(setting.key, event.target.value === "" ? (setting.set ? null : undefined) : event.target.value)}
-        placeholder={setting.placeholder ?? "Default"}
+        placeholder={setting.placeholder ?? setting.defaultValue ?? "Default"}
         className={inputClass}
       />
       {help}

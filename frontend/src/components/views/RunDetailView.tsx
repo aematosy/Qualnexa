@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronRight, Download, ExternalLink, FileChartColumn, FileText, History, Search, MessagesSquare, Sparkles, SquareTerminal } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, ExternalLink, FileChartColumn, FileText, History, Search, MessagesSquare, SquareTerminal } from "lucide-react";
 
+import { RunAnalysis } from "../ai/RunAnalysis";
 import type { ExecutionArtifact, ExecutionJob, ExecutionTestResult, ExecutionTrigger } from "../../types/execution-job";
 import type { TestHistoryTarget } from "../../types/comparison";
 import { displayTestName, formatPercent } from "../../lib/analytics-format";
@@ -191,13 +192,12 @@ interface Props {
   onBack: () => void;
   onOpenProject: (projectId: string) => void;
   onOpenLog: (executionId: string) => void;
-  onAnalyze: (executionId: string) => void;
   onAsk: (executionId: string) => void;
   onOpenTestHistory: (target: TestHistoryTarget) => void;
 }
 
 /** What happened in one execution. */
-export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpenProject, onOpenLog, onAnalyze, onAsk, onOpenTestHistory }: Props) {
+export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpenProject, onOpenLog, onAsk, onOpenTestHistory }: Props) {
   const { job, error, reload } = useExecution(executionId);
   const [filter, setFilter] = useState<TestFilter>("ALL");
 
@@ -234,7 +234,6 @@ export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpe
             {report >= 0 && <a href={reportUrl(job, report)} target="_blank" rel="noopener noreferrer" className={`qn-btn ${failed ? "qn-btn-secondary" : "qn-btn-primary"}`}><FileChartColumn size={15} />HTML report</a>}
             <button type="button" onClick={() => onOpenLog(job.id)} className="qn-btn qn-btn-secondary"><SquareTerminal size={15} />Log</button>
             {!isActive(job.status) && <button type="button" onClick={() => onAsk(job.id)} className="qn-btn qn-btn-secondary"><MessagesSquare size={14} />Ask about this run</button>}
-            {failed && <button type="button" onClick={() => onAnalyze(job.id)} className="qn-btn qn-btn-primary"><Sparkles size={14} />Analyze with AI</button>}
           </div>
         </header>
         {isActive(job.status) && <div className="qn-track mb-5 rounded-full" />}
@@ -242,6 +241,7 @@ export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpe
 
       {job.error && <div className="mb-5 rounded-control border border-[var(--warning-soft-border)] bg-[var(--warning-soft-surface)] px-3.5 py-2.5 text-[13px] leading-5 text-[var(--badge-orange-text)]">{job.error}</div>}
       <ResultBar job={job} filter={filter} onFilter={setFilter} />
+      {failed && <RunAnalysis key={job.id} executionId={job.id} finishedAt={job.finishedAt} />}
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
         <Tests job={job} filter={filter} onFilter={setFilter} onOpenTestHistory={onOpenTestHistory} />

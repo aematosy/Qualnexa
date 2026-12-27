@@ -39,6 +39,38 @@ Para una ejecución `FAILED`, `ERROR` o `TIMEOUT`, el sistema SHALL producir un 
 - **WHEN** se analiza una ejecución `ERROR` sin resultados de tests
 - **THEN** el análisis explica la causa técnica a partir del log
 
+### Requirement: Analista con skills
+
+El triage SHALL investigar con herramientas de solo lectura cuando el contexto inicial no basta, con un máximo de rondas, y MUST NOT ejecutar ni cambiar nada. SHALL aplicar las skills de las herramientas de la ejecución y las del tipo de trabajo, y MUST guardar cuáles usó y qué consultó. Si el modelo no admite herramientas o agota las rondas, SHALL concluir con lo encontrado. Lo específico de cada framework MUST vivir en su skill, fuera del núcleo.
+
+#### Scenario: Comparar con la última ejecución buena
+
+- **WHEN** falla un test de Cypress que antes pasaba y el analista compara con la última ejecución buena
+- **THEN** el análisis muestra las skills de Cypress y de comparación, y lo que consultó
+
+#### Scenario: Framework sin skill
+
+- **WHEN** falla una ejecución de un framework sin skill propia
+- **THEN** el análisis usa las skills del tipo de trabajo
+
+### Requirement: Análisis automático de los fallos
+
+Al terminar una ejecución en `FAILED`, `ERROR` o `TIMEOUT`, el sistema SHALL analizarla sin que nadie lo pida si hay un proveedor listo, la opción está activa y no se alcanzó el límite de análisis automáticos de las últimas 24 horas (20 por defecto). MUST hacerlos de uno en uno y MUST NOT repetir una ejecución ya analizada. El resultado SHALL verse en el reporte de la ejecución.
+
+#### Scenario: Límite alcanzado
+
+- **WHEN** falla una ejecución y el límite ya se alcanzó
+- **THEN** no se analiza sola, y se puede pedir desde su reporte
+
+### Requirement: Reglas del equipo
+
+Un `ADMIN` SHALL poder escribir reglas de su equipo (hasta 4000 caracteres), que el analista y el chat reciben junto a sus instrucciones, con los secretos ocultos.
+
+#### Scenario: Regla del login
+
+- **WHEN** las reglas dicen que ante un fallo del login en `ci` se revise primero el `.env`
+- **THEN** el siguiente análisis recibe esa regla
+
 ### Requirement: Análisis asíncronos y persistidos
 
 Cada análisis y cada turno del asistente SHALL crearse en estado `RUNNING`, ejecutarse en segundo plano y terminar en `COMPLETED` o `FAILED` con su error. Los análisis MUST guardarse con proveedor, modelo y fecha, y el último de cada sujeto MUST poder consultarse sin repetir la llamada.

@@ -9,6 +9,10 @@ import type {
 } from "./agent-loop.js";
 
 import type {
+  SkillRef,
+} from "./skills/skill.js";
+
+import type {
   AiMessage,
   AiProviderId,
   AiUsage,
@@ -32,6 +36,12 @@ export interface AiAnalysisRecord {
   usage?: AiUsage | undefined;
   /** What the analysis looked at (counts), for the UI. */
   scope?: Record<string, number | string> | undefined;
+  /** Skills that the analyst worked with. */
+  skills?: SkillRef[] | undefined;
+  /** What it looked up by itself. */
+  steps?: AgentStep[] | undefined;
+  /** Started by itself when the run failed. */
+  automatic?: boolean | undefined;
 }
 
 export interface AiTurn {
@@ -75,6 +85,12 @@ export async function saveAnalysis(record: AiAnalysisRecord): Promise<void> {
 export async function getAnalysis(id: string): Promise<AiAnalysisRecord | undefined> {
   const row = await one("SELECT data FROM ai_analyses WHERE id = ?", id) as { data: string } | undefined;
   return row ? (JSON.parse(row.data) as AiAnalysisRecord) : undefined;
+}
+
+/** How many analyses of runs started by themselves since that moment. */
+export async function countAutomaticAnalyses(since: string): Promise<number> {
+  const row = await one("SELECT COUNT(*) AS total FROM ai_analyses WHERE kind = 'execution' AND created_at >= ? AND data::jsonb ->> 'automatic' = 'true'", since) as { total: number | string } | undefined;
+  return Number(row?.total ?? 0);
 }
 
 /** The newest analysis of each subject (any status). */

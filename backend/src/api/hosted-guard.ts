@@ -107,6 +107,7 @@ const HOSTED_ROUTES = new Set([
   "GET /api/ai/conversations/:id/live",
   "DELETE /api/ai/conversations/:id",
   "GET /api/ai/choices",
+  "GET /api/ai/analyst",
   "POST /api/mcp",
   "GET /api/mcp",
   "DELETE /api/mcp",

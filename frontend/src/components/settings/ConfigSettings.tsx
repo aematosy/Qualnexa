@@ -36,6 +36,11 @@ import {
 } from "./AiProviderPanel";
 
 import {
+  ANALYST_KEYS,
+  AnalystPanel,
+} from "./AnalystPanel";
+
+import {
   GitHubMark,
   GoogleMark,
 } from "../auth/brand-icons";
@@ -174,7 +179,7 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
   const errorBanner = error && <div className="mb-4 rounded-control border border-[var(--danger-soft-border)] bg-[var(--danger-soft-surface)] px-3 py-2.5 text-[12.5px] text-[var(--badge-red-text)]">{error}</div>;
 
   if (section === "ai") {
-    const keys = snapshot.settings.filter((item) => item.section === "ai").map((item) => item.key);
+    const keys = snapshot.settings.filter((item) => item.section === "ai" && !ANALYST_KEYS.includes(item.key)).map((item) => item.key);
     const dirty = keys.some((key) => key in draft);
 
     return (
@@ -197,6 +202,13 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
           <p className="text-[12px] text-[var(--text-tertiary)]">{dirty ? "Save your changes first: the test uses the saved configuration." : snapshot.ai.external ? "Data sent to the provider has secrets redacted." : "Local models can take a few seconds on the first call while they load."}</p>
           <TestOutcome result={result} />
         </Panel>
+
+        <AnalystPanel
+          settings={snapshot.settings}
+          draft={draft}
+          onChange={change}
+          actions={<SaveBar keys={ANALYST_KEYS} draft={draft} saving={saving} saved={saved} onSave={() => void save(ANALYST_KEYS)} onDiscard={() => discard(ANALYST_KEYS)} />}
+        />
       </div>
     );
   }

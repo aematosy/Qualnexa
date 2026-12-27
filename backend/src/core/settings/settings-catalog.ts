@@ -3,7 +3,7 @@ import {
 } from "../ai/provider-catalog.js";
 
 export type SettingSection = "ai" | "email" | "auth" | "access" | "storage" | "github";
-export type SettingType = "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender";
+export type SettingType = "enum" | "string" | "url" | "secret" | "bool" | "int" | "domains" | "sender" | "text";
 
 export interface SettingDefinition {
   key: string;
@@ -15,6 +15,8 @@ export interface SettingDefinition {
   min?: number;
   max?: number;
   placeholder?: string;
+  /** What applies while nobody chooses. */
+  defaultValue?: string;
   /** AI provider (catalog id) this setting belongs to; shown only for it. */
   provider?: string;
 }
@@ -29,6 +31,9 @@ export const SETTINGS: SettingDefinition[] = [
   { key: "QUALNEXA_AI_MODEL", section: "ai", type: "string", label: "Model", placeholder: "Load the models of the provider or type one", help: "Claude defaults to claude-opus-5-5. For Azure OpenAI, the deployment name." },
   { key: "QUALNEXA_AI_MODELS", section: "ai", type: "string", label: "Models of the other AIs of the chat", help: "provider=model, separated by commas." },
   { key: "QUALNEXA_AI_EFFORT", section: "ai", type: "enum", label: "Effort (Claude)", options: ["low", "medium", "high", "xhigh", "max"], provider: "anthropic" },
+  { key: "QUALNEXA_AI_AUTO_ANALYSIS", section: "ai", type: "bool", label: "Analyze failed runs by itself", defaultValue: "true", help: "The result appears in the run. Each analysis uses your AI key." },
+  { key: "QUALNEXA_AI_DAILY_ANALYSES", section: "ai", type: "int", label: "At most in 24 hours", defaultValue: "20", min: 1, max: 1000, help: "The ones that you ask for do not count." },
+  { key: "QUALNEXA_AI_TEAM_RULES", section: "ai", type: "text", label: "Rules of your team", placeholder: "If the login fails in ci, check first that the .env file exists.", help: "The analyst and the chat follow them. Do not write passwords here." },
   { key: "QUALNEXA_AI_BASE_URL", section: "ai", type: "url", label: "Base URL", placeholder: "Default of the provider", help: "Replaces the default URL of the provider (proxies, other ports). Required for custom servers." },
   { key: "ANTHROPIC_API_KEY", section: "ai", type: "secret", label: "Anthropic API key", help: "Without it, the Anthropic credentials of the server are used, when it has them.", provider: "anthropic" },
   { key: "OPENAI_API_KEY", section: "ai", type: "secret", label: "OpenAI API key", provider: "openai" },
@@ -119,6 +124,10 @@ export function normaliseSetting(definition: SettingDefinition, raw: unknown): s
 
     case "secret":
       if (value.length > 4096 || /\s/.test(value)) return fail("must be a single value without spaces.");
+      return value;
+
+    case "text":
+      if (value.length > 4_000) return fail("is too long (4000 characters at most).");
       return value;
 
     default:

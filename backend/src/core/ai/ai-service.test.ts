@@ -129,7 +129,9 @@ test("execution triage runs in the background, with redacted context, and is sto
   const prompt = JSON.stringify(requests[0]?.messages);
   assert.ok(prompt.includes("assert -1 >= 0") && prompt.includes("1 failed, 1 passed"));
   assert.ok(!prompt.includes("hunter2") && !prompt.includes("abc.def.ghi"), "secrets must be redacted");
-  assert.ok(requests[0]?.responseSchema, "structured output requested");
+  assert.ok(requests[0]?.system.includes('"findings"') && requests[0].tools?.some((tool) => tool.name === "compare_with_last_passed"), "the schema and the tools are given");
+  assert.deepEqual(finished?.skills?.map((skill) => skill.id), ["root-cause", "pytest"]);
+  assert.ok(requests[0]?.system.includes('Lines that begin with "E" are the error') && !requests[0].system.includes("cy.visit"), "only the skills of its tool");
 
   assert.equal((await service.latest("execution", ["exec-1"]))[0]?.id, started.id);
 });
@@ -259,4 +261,76 @@ test("each AI with a key and a model can be chosen, the main one first", async (
   assert.deepEqual(aiChoices(env).map((choice) => [choice.provider, choice.main]), [["anthropic", true], ["gemini", false]]);
   assert.equal(readProviderConfig(env, "gemini").model, "gemini-x");
   assert.equal(readProviderConfig(env, "gemini").apiKey, "g");
+});
+
+const call = (name: string, input: unknown): Partial<AiCompletion> => ({ stopReason: "tool_use", content: [{ type: "tool_call", id: `${name}-1`, name, input }] });
+const answer = (text: string): Partial<AiCompletion> => ({ content: [{ type: "text", text }] });
+
+test("the analyst looks up what is missing, opens a skill and tells both", async () => {
+  current = await useTempDatabase();
+  await saveExecutionJob({ ...failedJob(), id: "good", status: "PASSED", startedAt: "2026-01-01T10:00:00.000Z", result: { ...failedJob().result!, failed: 0, passed: 2, failures: [], tests: failedJob().result!.tests.map((item) => ({ ...item, status: "PASSED" as const })) } });
+  await saveExecutionJob({ ...failedJob(), startedAt: new Date(Date.now() + 60_000).toISOString() });
+  const requests: AiCompletionRequest[] = [];
+  const service = new AiService(() => readyConfig, () => fakeProvider([call("open_skill", { id: "last-good-run" }), call("compare_with_last_passed", { executionId: "exec-1" }), answer(triageAnswer)], requests));
+
+  const { id } = await service.startExecutionTriage("exec-1");
+  const finished = await until(() => getAnalysis(id), (record) => record?.status !== "RUNNING");
+  assert.equal(finished?.status, "COMPLETED", finished?.error);
+  assert.deepEqual(finished?.steps?.map((step) => [step.tool, step.ok]), [["open_skill", true], ["compare_with_last_passed", true]]);
+  assert.deepEqual(finished?.skills?.map((skill) => skill.id), ["root-cause", "pytest", "last-good-run"]);
+  const compared = JSON.stringify(requests[2]?.messages);
+  assert.ok(compared.includes("passedThenAndFailNow") && compared.includes("test_negative"));
+  assert.equal(finished?.usage?.inputTokens, 300);
+});
+
+test("an analyst that does not finish concludes with what it found", async () => {
+  current = await useTempDatabase();
+  await saveExecutionJob(failedJob());
+  const requests: AiCompletionRequest[] = [];
+  const looks = Array.from({ length: 6 }, () => call("get_execution", { executionId: "exec-1" }));
+  const service = new AiService(() => readyConfig, () => fakeProvider([...looks, answer(triageAnswer)], requests));
+  const { id } = await service.startExecutionTriage("exec-1");
+  const finished = await until(() => getAnalysis(id), (record) => record?.status !== "RUNNING");
+  assert.equal(finished?.status, "COMPLETED", finished?.error);
+  assert.ok(requests[6]?.responseSchema && JSON.stringify(requests[6].messages).includes("Also looked up"));
+  assert.equal(finished?.usage?.inputTokens, 700);
+});
+
+test("failed runs are analyzed by themselves, once, up to the limit and with the rules of the team", async () => {
+  current = await useTempDatabase();
+  const { updateSettings } = await import("../settings/settings-store.js");
+  await updateSettings({ QUALNEXA_AI_DAILY_ANALYSES: "1", QUALNEXA_AI_TEAM_RULES: "Look at the .env first" }, "a@b.c", {});
+  const requests: AiCompletionRequest[] = [];
+  const service = new AiService(() => readyConfig, () => fakeProvider([answer(triageAnswer)], requests));
+  const second = { ...failedJob(), id: "exec-2" };
+  await saveExecutionJob(failedJob());
+  await saveExecutionJob(second);
+
+  await service.analyzeFinished({ ...failedJob(), status: "PASSED" });
+  assert.equal(requests.length, 0);
+  await Promise.all([service.analyzeFinished(failedJob()), service.analyzeFinished(failedJob()), service.analyzeFinished(second)]);
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0]?.system.includes("Look at the .env first"));
+  const [first] = await service.latest("execution", ["exec-1"]);
+  assert.deepEqual([first?.status, first?.automatic], ["COMPLETED", true]);
+  assert.deepEqual(await service.latest("execution", ["exec-2"]), []);
+  assert.equal((await service.analyst()).usedToday, 1);
+
+  await updateSettings({ QUALNEXA_AI_DAILY_ANALYSES: "9", QUALNEXA_AI_AUTO_ANALYSIS: false }, "a@b.c", {});
+  await service.analyzeFinished(second);
+  assert.deepEqual(await service.latest("execution", ["exec-2"]), []);
+});
+
+test("each tool brings its skill", async () => {
+  const { skillsFor } = await import("./agents/analyst-agent.js");
+  const of = (name: string) => skillsFor([name]).map((skill) => skill.id);
+  assert.deepEqual(of("Cypress"), ["cypress"]);
+  assert.deepEqual(of("Playwright"), ["playwright"]);
+  assert.deepEqual(of("Karate"), ["karate"]);
+  assert.deepEqual(of("Pytest"), ["pytest"]);
+  assert.deepEqual(of("REST Assured (JUnit 5)"), ["rest-assured"]);
+  assert.deepEqual(of("Selenium (Cucumber)"), ["selenium", "serenity"]);
+  assert.ok(of("Serenity BDD").includes("serenity"));
+  assert.ok(of("Appium (WebdriverIO)").includes("appium"));
+  assert.deepEqual(of("Commands"), []);
 });

@@ -10,24 +10,13 @@ import { Alert, CopyButton } from "../ui";
 import { ChatStart } from "./ChatStart";
 import { Markdown } from "./ai-ui";
 import { ProviderMark, type AiChoice } from "./providers";
+import { DOING } from "./tool-names";
 import "./ai-chat.css";
 
 const SUGGESTIONS = ["What failed today, and why?", "Which project was least stable this week?", "Which tests fail most, and since when?", "Summarize quality over the last 7 days"];
 const ABOUT_FAILED = ["Why did it fail?", "Is it a bug of the product or of the test?", "Has it failed like this before?"];
 const ABOUT_PASSED = ["Summarize this run", "Which tests were the slowest?", "Compare it with the previous runs"];
 const LAST_CHOICE = "qualnexa.chat.ai";
-
-const DOING: Record<string, [doing: string, done: string]> = {
-  list_projects: ["Looking at the projects", "Projects"],
-  quality_overview: ["Reading the quality figures", "Quality figures"],
-  list_executions: ["Looking at the runs", "Runs"],
-  get_execution: ["Reading the run", "Run"],
-  get_test_history: ["Reading the history of the test", "History of a test"],
-  get_test_source: ["Reading the code of the test", "Code of a test"],
-  get_execution_logs: ["Reading the log", "Log"],
-  search_failures: ["Searching the failures", "Failures"],
-  get_ai_triage: ["Reading the saved analysis", "Saved analysis"],
-};
 
 interface About { executionId: string; label: string; failed: boolean }
 

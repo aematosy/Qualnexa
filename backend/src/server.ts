@@ -497,6 +497,9 @@ onExecutionFinished(
   (job) => notificationService.handleExecutionFinished(job).then(() => undefined),
 );
 
+// The analyst looks at the runs that fail.
+onExecutionFinished((job) => aiService.analyzeFinished(job));
+
 onExecutionFinished(storeFinishedExecution);
 
 await notificationRoutes(

@@ -87,12 +87,14 @@ export async function runAgent(
     /** The answer as it is written. Starts again when the model goes on to use more tools. */
     onDraft?: ((text: string) => void) | undefined;
     signal?: AbortSignal | undefined;
+    /** Counts here what is spent, also when it does not finish. */
+    usage?: AiUsage | undefined;
   },
 ): Promise<AgentRunResult> {
 
   const messages = [...options.messages];
   const steps: AgentStep[] = [];
-  const usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
+  const usage: AiUsage = options.usage ?? { inputTokens: 0, outputTokens: 0 };
   const runTool = toolRunner(options.tools);
   const limit = options.maxIterations ?? MAX_AGENT_ITERATIONS;
   const { onDraft, signal } = options;
@@ -156,6 +158,14 @@ export async function runAgent(
   throw new AiResponseError(`The assistant did not finish within ${limit} steps.`);
 }
 
+/** Reads the JSON of an answer. Some models wrap it in fences or add their reasoning. */
+export function parseStructured<T>(text: string, schema: z.ZodType<T>): T {
+  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  return schema.parse(JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned));
+}
+
 /**
  * One structured answer: asks for JSON following `jsonSchema`, validates it
  * with `schema` and retries once with the validation error.
@@ -185,14 +195,9 @@ export async function completeStructured<T>(
     }
 
     const text = textOf(completion.content);
-    // Some local models wrap JSON in fences or add reasoning tags.
-    const cleaned = text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
 
     try {
-      const value = options.schema.parse(JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned));
-      return { value, usage, model: completion.model };
+      return { value: parseStructured(text, options.schema), usage, model: completion.model };
     } catch (error) {
       lastError = error instanceof z.ZodError
         ? error.issues.slice(0, 5).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")

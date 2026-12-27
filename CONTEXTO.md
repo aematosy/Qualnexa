@@ -244,6 +244,14 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.32.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; solo cambia la web)
+
+- **Agente analista con skills** (`core/ai/agents/analyst-agent.ts`): el triage deja de ser una sola llamada; investiga con 7 herramientas de solo lectura (nueva: `compare_with_last_passed`) y puede abrir más skills. Si no termina, concluye con una respuesta estructurada.
+- **Skills:** por herramienta en `adapters/ai/skills/framework-skills.ts` (Cypress, Playwright, Selenium, Serenity/Cucumber, Karate, REST Assured, Pytest, Appium) y por trabajo en `core/ai/skills/task-skills.ts`. Son módulos TS porque el build es `tsc`. Se aplican también a los tests inestables, el briefing y el chat.
+- **Se activa solo** al fallar una ejecución (`AiService.analyzeFinished`), de una en una, con límite en 24 horas (Settings → AI provider → Analyst). El análisis se ve dentro del reporte (`RunAnalysis.tsx`), con las skills usadas y lo consultado.
+- **Reglas del equipo** (`QUALNEXA_AI_TEAM_RULES`, tipo de ajuste nuevo `text`).
+- Probado con un servidor que imita a OpenAI; falta verlo con una clave real.
+
 ### 1.31.2 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **El chat sin clave ya no parece desconectado** (`ChatStart.tsx`): primero muestra la aplicación de IA conectada, con "Ask in Claude" y la pregunta para copiar (con la ejecución, si se llega desde "Ask about this run"); debajo, el chat dentro de Qualnexa como opcional.

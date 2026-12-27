@@ -107,6 +107,8 @@ export async function aiRoutes(
     }
   });
 
+  app.get("/api/ai/analyst", async () => service.analyst());
+
   app.get("/api/ai/choices", async () => service.choices());
 
   app.get("/api/ai/conversations", async (request) => service.listConversations(request.account?.id));
