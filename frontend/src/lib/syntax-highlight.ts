@@ -5,14 +5,15 @@ export interface Token {
   text: string;
 }
 
-export type HighlightLanguage = "gherkin" | "typescript" | "javascript" | "python" | "text";
+export type HighlightLanguage = "gherkin" | "typescript" | "javascript" | "python" | "java" | "text";
 
 const GHERKIN_KEYWORD = /^(\s*)(Feature|Background|Scenario Outline|Scenario Template|Scenario|Examples|Scenarios|Rule|Example|Given|When|Then|And|But|\*)(:?)/;
 
-const CODE_KEYWORDS: Record<"typescript" | "javascript" | "python", RegExp> = {
+const CODE_KEYWORDS: Record<"typescript" | "javascript" | "python" | "java", RegExp> = {
   typescript: /\b(?:import|from|export|const|let|var|async|await|return|function|if|else|for|of|in|new|class|extends|type|interface|test|describe|expect|true|false|null|undefined)\b/,
   javascript: /\b(?:import|from|export|const|let|var|async|await|return|function|if|else|for|of|in|new|class|extends|test|describe|expect|true|false|null|undefined)\b/,
   python: /\b(?:import|from|def|class|return|assert|if|elif|else|for|in|with|as|yield|lambda|None|True|False|and|or|not|is|pass|raise|try|except)\b/,
+  java: /\b(?:import|package|public|private|protected|static|final|void|class|extends|implements|new|return|if|else|for|while|try|catch|finally|throw|throws|int|long|boolean|double|var|val|fun|this|super|true|false|null)\b/,
 };
 
 /** Splits `text` by one combined regex whose named groups give the token kind. */
@@ -73,9 +74,9 @@ export function highlightStep(step: { prefix?: string; keyword?: string; text?: 
   ];
 }
 
-function codeLine(line: string, language: "typescript" | "javascript" | "python"): Token[] {
+function codeLine(line: string, language: "typescript" | "javascript" | "python" | "java"): Token[] {
   const comment = language === "python" ? "#.*$" : "\\/\\/.*$";
-  const decorator = language === "python" ? "|(?<decorator>^\\s*@[\\w.]+)" : "";
+  const decorator = language === "python" || language === "java" ? "|(?<decorator>^\\s*@[\\w.]+)" : "";
   const pattern = new RegExp(
     `(?<comment>${comment})|(?<string>'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*"|\`(?:[^\`\\\\]|\\\\.)*\`)${decorator}|(?<keyword>${CODE_KEYWORDS[language].source})|(?<tag>@[\\w-]+)|(?<number>\\b\\d+(?:\\.\\d+)?\\b)`,
     "g",

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, relative, sep } from "node:path";
 
+import { COMMANDS } from "../adapters/frameworks/command-framework-adapter.js";
 import { MAX_FOUND } from "../core/runners/protocol.js";
 import type { ProjectInspectionService } from "../core/inspection/project-inspection-service.js";
 
@@ -74,8 +75,9 @@ export class ProjectFinder {
     const known = this.known.get(folder);
     if (known?.version === version) return known.frameworks;
 
+    // Any program has a "test" script: only the ones with a test tool are offered.
     const frameworks = await this.inspection.inspect(basename(folder), { type: "LOCAL_PATH", location: folder })
-      .then((manifest) => manifest.testCatalog.testCount > 0 ? manifest.frameworks.map((framework) => framework.displayName) : [])
+      .then((manifest) => manifest.testCatalog.testCount > 0 && manifest.frameworks.some((framework) => framework.id !== COMMANDS) ? manifest.frameworks.map((framework) => framework.displayName) : [])
       .catch(() => []);
     this.known.set(folder, { version, frameworks });
     return frameworks;

@@ -19,6 +19,7 @@ import {
 } from "node:path";
 
 import {
+  braceBlockLines,
   callBlockLines,
 } from "../frameworks/playwright-test-parser.js";
 
@@ -43,7 +44,7 @@ import {
   findFiles,
 } from "../../core/inspection/file-finder.js";
 
-export type SourceLanguage = "gherkin" | "typescript" | "javascript" | "python" | "text";
+export type SourceLanguage = "gherkin" | "typescript" | "javascript" | "python" | "java" | "text";
 
 export interface ExamplesRow {
   /** Line of the row in the feature file; absent for rows read from a data file. */
@@ -86,6 +87,8 @@ const DATA_FILE = /read\(\s*['"](?:classpath:|this:)?([^'"]+\.(?:csv|xlsx))['"]\
 function languageOf(path: string): SourceLanguage {
   switch (extname(path).toLowerCase()) {
     case ".feature": return "gherkin";
+    case ".java":
+    case ".kt": return "java";
     case ".ts":
     case ".tsx":
     case ".mts":
@@ -231,6 +234,10 @@ export async function readTestSource(
     return { path: test.path, language, ...pythonSource(lines, line) };
   }
 
+  if (language === "java") {
+    const block = braceBlockLines(content, line);
+    if (block) return { path: test.path, language, ...block, code: lines.slice(block.startLine - 1, block.endLine).join("\n"), examples: [] };
+  }
   if (language === "typescript" || language === "javascript") {
     const block = callBlockLines(content, line);
     if (block) {

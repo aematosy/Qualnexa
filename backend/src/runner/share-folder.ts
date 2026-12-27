@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { basename } from "node:path";
 
+import { COMMANDS } from "../adapters/frameworks/command-framework-adapter.js";
 import { readConfig, withFolder, withRoot, writeConfig } from "./config.js";
 import { ProjectFinder, type Inspector } from "./find-projects.js";
 
@@ -19,14 +20,16 @@ export async function shareFolder(path: string, inspection: Inspector): Promise<
 
   const name = basename(path) || path;
   const manifest = await inspection.inspect(name, { type: "LOCAL_PATH", location: path });
-  if (manifest.testCatalog.testCount === 0) {
+  // A folder with only commands may hold projects that Qualnexa knows better, as a repository with several does.
+  const known = manifest.frameworks.some((framework) => framework.id !== COMMANDS);
+  if (manifest.testCatalog.testCount === 0 || !known) {
     const found = await new ProjectFinder(inspection).find([path]);
     if (found.length > 0) {
       writeConfig(withRoot(readConfig(), path));
       return { type: "SEVERAL", found };
     }
   }
-  if (manifest.frameworks.length === 0) throw new Error(`No known test framework was found in ${name}. From a folder, Qualnexa runs Playwright, Pytest, Karate and Serenity projects.`);
+  if (manifest.frameworks.length === 0) throw new Error(`No tests were found in ${name}. Qualnexa looks for the test tool of the project (Cypress, Playwright, Selenium, REST Assured, Appium, Serenity, Karate, Pytest and others) or for a command that runs its tests, such as the "test" script of package.json.`);
   writeConfig(withFolder(readConfig(), path, name));
   const id = readConfig().folders.find((folder) => folder.path === path)?.id ?? "";
   return { type: "ONE", id, name, summary: `${manifest.frameworks.map((framework) => framework.displayName).join(", ")}, ${manifest.testCatalog.testCount} tests` };

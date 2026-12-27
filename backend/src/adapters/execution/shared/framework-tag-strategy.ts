@@ -52,6 +52,14 @@ export function resolveFrameworkEnvironmentProperty(
     return "environment";
   }
 
+  if (
+    frameworkIds.includes("junit") ||
+    frameworkIds.includes("testng")
+  ) {
+    // The usual name in projects that read it with System.getProperty.
+    return "env";
+  }
+
   return undefined;
 }
 

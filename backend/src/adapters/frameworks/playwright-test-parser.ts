@@ -27,7 +27,7 @@ interface Call {
  * and template literals become `x`, keeping quotes and line breaks. Brackets
  * and keywords in the result are real code.
  */
-function maskSource(
+export function maskSource(
   source: string,
 ): string {
 
@@ -78,7 +78,7 @@ function maskSource(
   return out.join("");
 }
 
-function skipSpaces(
+export function skipSpaces(
   code: string,
   from: number,
 ): number {
@@ -93,7 +93,7 @@ function skipSpaces(
 }
 
 /** Index of the bracket that closes the one at `open`, or -1. */
-function matchingBracket(
+export function matchingBracket(
   code: string,
   open: number,
 ): number {
@@ -119,7 +119,7 @@ function matchingBracket(
 }
 
 /** The string literal starting at `position` (a quote in the masked code). */
-function literalAt(
+export function literalAt(
   source: string,
   code: string,
   position: number,
@@ -245,7 +245,7 @@ function findCalls(
   return calls;
 }
 
-function lineOf(
+export function lineOf(
   source: string,
   index: number,
 ): number {
@@ -320,4 +320,26 @@ export function callBlockLines(
     startLine: line,
     endLine: close === -1 ? lines.length : lineOf(content, close),
   };
+}
+
+/** Lines of a method that is declared on `line`, with the annotations above it. */
+export function braceBlockLines(
+  content: string,
+  line: number,
+): { startLine: number; endLine: number } | undefined {
+
+  const code = maskSource(content);
+  const lines = content.split("\n");
+  const offset = lines.slice(0, line - 1).reduce((sum, text) => sum + text.length + 1, 0);
+  const open = code.indexOf("{", offset);
+  const close = open === -1 ? -1 : matchingBracket(code, open);
+  if (close === -1) {
+    return undefined;
+  }
+
+  let startLine = line;
+  while (startLine > 1 && /^\s*@/.test(lines[startLine - 2] ?? "")) {
+    startLine -= 1;
+  }
+  return { startLine, endLine: lineOf(content, close) };
 }

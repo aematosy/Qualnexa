@@ -152,3 +152,50 @@ Cuando el único filtro de etiquetas de los runners de un proyecto Cucumber es u
 
 - **WHEN** se ejecuta todo un proyecto cuyo runner declara `tags = "not @ignore"`
 - **THEN** los scenarios con `@ignore` siguen sin ejecutarse
+
+### Requirement: Herramientas de Node.js
+
+El sistema SHALL ejecutar los proyectos de Cypress, WebdriverIO (también con Appium), Jest, Vitest, Mocha y Cucumber.js con el programa que el proyecto tiene instalado, aplicando la selección por archivo, test o etiqueta. MUST NOT modificar el proyecto ni quitarle sus reportes. Si los tests elegidos son de varias herramientas, la ejecución MUST fallar y decirlo.
+
+#### Scenario: Un solo test de Cypress
+
+- **WHEN** se ejecuta un test de un spec de Cypress que tiene tres
+- **THEN** solo se ejecuta ese, con el archivo de soporte del proyecto, y el resultado queda enlazado a él
+
+#### Scenario: Entorno en Cypress
+
+- **WHEN** el proyecto define sus entornos con una variable de `--env` y se elige `ci`
+- **THEN** Cypress recibe esa variable con el valor `ci`
+
+#### Scenario: Entorno en WebdriverIO
+
+- **WHEN** el proyecto tiene `wdio.android.conf.ts` y se elige el entorno `android`
+- **THEN** se ejecuta con esa configuración
+
+### Requirement: JUnit y TestNG
+
+El sistema SHALL ejecutar los tests de JUnit y TestNG de proyectos Maven o Gradle por clase y método, sea cual sea la librería que usen (Selenium, REST Assured, Appium). Una selección por etiqueta SHALL ejecutar los tests que la tienen en el catálogo. Con Maven Failsafe, los tests de integración MUST ejecutarse en su fase y no en la de los unitarios.
+
+#### Scenario: Un método de una clase
+
+- **WHEN** se elige un método de una clase en un proyecto Maven
+- **THEN** el comando incluye `-Dtest=<paquete>.<Clase>#<método>` y no se ejecuta ningún otro
+
+#### Scenario: Test con parámetros
+
+- **WHEN** un test se ejecuta una vez por cada valor
+- **THEN** todos sus resultados quedan enlazados al mismo test del catálogo
+
+### Requirement: Proyectos sin adaptador
+
+Un proyecto que ningún adaptador reconoce SHALL ejecutarse con los comandos que él mismo declara: scripts de test de `package.json`, suites de Robot Framework o Behave, o el comando habitual de .NET, Go, Ruby, PHP, Maven o Gradle. Solo MUST ejecutarse un comando leído del proyecto. Sin reporte JUnit XML, el resultado MUST ser `NO_RESULTS`.
+
+#### Scenario: Script de package.json
+
+- **WHEN** se ejecutan todos los tests de un proyecto que solo tiene el script `test`
+- **THEN** se ejecuta `npm run test`
+
+#### Scenario: Varios comandos elegidos
+
+- **WHEN** se eligen dos comandos a la vez
+- **THEN** el plan queda `BLOCKED` y no se ejecuta nada

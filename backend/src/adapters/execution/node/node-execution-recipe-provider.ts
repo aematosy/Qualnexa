@@ -17,13 +17,17 @@ import type {
   ProjectManifest,
 } from "../../../core/project/model.js";
 
+import {
+  jsToolInvocation,
+} from "./js-tool-invocations.js";
+
 const PLAYWRIGHT_FRAMEWORK_ID =
   "playwright";
 
 export class NodeExecutionRecipeProvider
 implements ExecutionRecipeProvider {
 
-  // Playwright selection by spec, test and tag is translated in createInvocation.
+  // Selection by spec, test and tag is translated in createInvocation.
   canApplySelection(): boolean {
     return true;
   }
@@ -50,14 +54,16 @@ implements ExecutionRecipeProvider {
     context?: InvocationContext,
   ): Promise<BuildInvocation> {
 
-    const playwrightFramework =
-      project.frameworks.find(
-        (framework) =>
-          framework.id ===
-          PLAYWRIGHT_FRAMEWORK_ID,
-      );
+    // A project may test with several tools: the chosen tests say which one runs.
+    const chosen = new Set(plan.selectedTests.map((test) => project.testCatalog.containers.find((item) => item.id === test.containerId)?.frameworkId).filter((id) => id !== undefined));
+    if (chosen.size > 1) {
+      throw new Error("The chosen tests belong to several tools of the project. Choose the ones of a single tool.");
+    }
+    const [frameworkId = project.frameworks[0]?.id] = chosen;
+    const tool = jsToolInvocation(frameworkId);
+    if (tool) return tool(project, plan, context);
 
-    if (!playwrightFramework) {
+    if (frameworkId !== PLAYWRIGHT_FRAMEWORK_ID) {
       throw new Error(
         "No supported Node.js execution framework was detected for this project.",
       );

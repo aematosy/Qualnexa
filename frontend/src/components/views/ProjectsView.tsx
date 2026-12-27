@@ -35,7 +35,7 @@ const HOSTED_STEPS = [
 ];
 
 const STEPS = HOSTED ? HOSTED_STEPS : [
-  { icon: <FolderPlus size={18} />, title: "Point to a folder", text: "Playwright, Pytest, Karate and Serenity are recognized. Anything else runs with your command." },
+  { icon: <FolderPlus size={18} />, title: "Point to a folder", text: "Cypress, Playwright, Selenium, REST Assured, Appium, Serenity, Karate, Pytest and others are recognized. Anything else runs with its own command." },
   { icon: <Play size={18} />, title: "Run what you need", text: "Everything, a file, a tag or a single test, with the log in front of you." },
   { icon: <Activity size={18} />, title: "Read one report", text: "Results look the same whatever the framework, and stay in the history." },
 ];

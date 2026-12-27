@@ -2,10 +2,6 @@ import {
   readFile,
 } from "node:fs/promises";
 
-import {
-  resolve,
-} from "node:path";
-
 import type {
   FrameworkAdapter,
   ProjectWorkspace,
@@ -18,6 +14,10 @@ import type {
 } from "../../core/project/model.js";
 
 import {
+  usesPytest,
+} from "../python-project.js";
+
+import {
   parsePytestFile,
 } from "./pytest-test-parser.js";
 
@@ -26,7 +26,6 @@ import {
 } from "../../core/inspection/file-finder.js";
 
 import {
-  readTextIfExists,
   projectPath,
 } from "../../core/inspection/file-utils.js";
 
@@ -106,34 +105,10 @@ const descriptor: FrameworkDescriptor = {
 export class PytestFrameworkAdapter
   implements FrameworkAdapter {
 
-  async supports(
+  supports(
     workspace: ProjectWorkspace,
   ): Promise<boolean> {
-
-    const pyproject =
-      await readTextIfExists(
-        resolve(
-          workspace.root,
-          "pyproject.toml",
-        ),
-      );
-
-    const requirements =
-      await readTextIfExists(
-        resolve(
-          workspace.root,
-          "requirements.txt",
-        ),
-      );
-
-    return Boolean(
-      pyproject
-        ?.toLowerCase()
-        .includes("pytest") ||
-      requirements
-        ?.toLowerCase()
-        .includes("pytest"),
-    );
+    return usesPytest(workspace.root);
   }
 
   async inspect(

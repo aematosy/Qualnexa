@@ -67,6 +67,7 @@ const LANGUAGE_LABEL: Record<HighlightLanguage, string> = {
   typescript: "TypeScript",
   javascript: "JavaScript",
   python: "Python",
+  java: "Java",
   text: "Source",
 };
 

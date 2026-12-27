@@ -212,3 +212,17 @@ La página de un proyecto SHALL mostrar la fecha de su última inspección, cuan
 
 - **WHEN** el usuario pulsa "Re-scan" y la carpeta del proyecto ya no existe
 - **THEN** la interfaz muestra el error y el catálogo anterior sigue visible
+
+### Requirement: Proyectos de cualquier tipo
+
+El sistema SHALL reconocer proyectos de Cypress, Playwright, WebdriverIO, Jest, Vitest, Mocha, Cucumber, Serenity, Karate, Pytest, JUnit y TestNG, y nombrar la librería que usan cuando es Selenium, REST Assured, Appium o Selenide. Los demás SHALL registrarse con los comandos de test que declaran. Solo una carpeta sin tests ni comandos para ellos MUST rechazarse, diciendo qué se buscó.
+
+#### Scenario: Proyecto de REST Assured
+
+- **WHEN** se registra un proyecto Maven con REST Assured y JUnit 5
+- **THEN** se muestra como "REST Assured (JUnit 5)", con sus clases, tests y etiquetas
+
+#### Scenario: Carpeta sin tests
+
+- **WHEN** se elige una carpeta sin herramienta de tests ni comando para ejecutarlos
+- **THEN** no se registra y el mensaje lo explica

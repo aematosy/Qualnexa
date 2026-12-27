@@ -11,10 +11,16 @@ import { findExecutable } from "../../environment/find-executable.js";
 import { nodeFolderFor } from "../../environment/installed-runtimes.js";
 import { probeCommand } from "../../environment/tool-probe.js";
 import { installNode } from "../../environment/toolchain/tools.js";
+import { COMMANDS } from "../frameworks/command-framework-adapter.js";
 import { browsersOf } from "./playwright-browsers.js";
 
 const isWindows = process.platform === "win32";
 const CONFIGURATIONS = ["ts", "js", "mjs", "cjs", "mts", "cts"].map((extension) => `playwright.config.${extension}`);
+
+/** The program of each tool: when it is there, so are the dependencies of the project. */
+const PROGRAMS: Record<string, string> = {
+  playwright: "playwright", cypress: "cypress", webdriverio: "wdio", jest: "jest", vitest: "vitest", mocha: "mocha", cucumber: "cucumber-js", [COMMANDS]: "",
+};
 
 /** Node.js in the version of the project, its dependencies and the browsers it uses. */
 export class NodeEnvironmentPreparer implements EnvironmentPreparer {
@@ -29,20 +35,30 @@ export class NodeEnvironmentPreparer implements EnvironmentPreparer {
     const manager = tool.type.toLowerCase();
     if (manager !== "npm" && !findExecutable(manager, environment().PATH)) path.push(await this.manager(manager, tool, environment(), context));
 
-    if (context.customCommand || !project.frameworks.some((item) => item.id === "playwright")) return { path };
+    if (context.customCommand || project.frameworks.every((item) => !(item.id in PROGRAMS))) return { path };
+    const uses = (id: string) => project.frameworks.some((item) => item.id === id);
+    const program = project.frameworks.map((item) => PROGRAMS[item.id]).find((name) => name !== undefined) ?? "";
+    // Of a project with only commands it is not known what they need.
+    if (uses(COMMANDS) && !existsSync(join(folder, "package.json"))) return { path };
 
-    if (!hasPlaywright(folder)) {
+    if (!hasProgram(folder, program)) {
       context.log("Installing the dependencies of the project.");
       await context.run({ ...installCommand(manager, folder), workingDirectory: folder, environment: environment() });
     }
 
     const [executable, prefix]: [string, string[]] = manager === "npm" ? ["npx", ["--no-install"]] : [manager, [manager === "yarn" ? "run" : "exec"]];
-    try {
-      // It answers at once when it has them.
-      await context.run({ executable, arguments: [...prefix, "playwright", "install", ...await browsersOf(folder, CONFIGURATIONS)], workingDirectory: folder, environment: environment() });
-    } catch {
-      context.signal.throwIfAborted();
-      context.log("The browsers could not be checked. Running anyway.");
+    // They answer at once when they have what they need.
+    const installs = [
+      ...(uses("playwright") ? [["playwright", "install", ...await browsersOf(folder, CONFIGURATIONS)]] : []),
+      ...(uses("cypress") ? [["cypress", "install"]] : []),
+    ];
+    for (const install of installs) {
+      try {
+        await context.run({ executable, arguments: [...prefix, ...install], workingDirectory: folder, environment: environment() });
+      } catch {
+        context.signal.throwIfAborted();
+        context.log(`The browsers of ${install[0] === "cypress" ? "Cypress" : "Playwright"} could not be checked. Running anyway.`);
+      }
     }
     return { path };
   }
@@ -90,9 +106,9 @@ export class NodeEnvironmentPreparer implements EnvironmentPreparer {
 }
 
 /** Also from a folder above, as in a repository with several packages. */
-function hasPlaywright(folder: string): boolean {
+function hasProgram(folder: string, program: string): boolean {
   for (let current = folder; ; current = dirname(current)) {
-    if (existsSync(join(current, "node_modules", ".bin", isWindows ? "playwright.cmd" : "playwright"))) return true;
+    if (existsSync(join(current, "node_modules", ...(program ? [".bin", isWindows ? `${program}.cmd` : program] : [])))) return true;
     if (dirname(current) === current) return false;
   }
 }

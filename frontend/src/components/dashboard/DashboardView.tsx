@@ -254,7 +254,7 @@ function FirstSteps({ data, nav }: { data: DashboardOverview; nav: DashboardNavi
     <section className="panel mb-5 grid items-center gap-8 rounded-panel p-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div>
       <h2 className="text-[22px] font-semibold tracking-[-0.02em]">{!registered ? "Start with a project" : HOSTED ? "Get your first results" : "Run your first tests"}</h2>
-      <p className="mt-1.5 max-w-xl text-[14px] leading-6 text-[var(--text-tertiary)]">{HOSTED ? "Connect the computer where your tests are to run them from here, or send the results of your pipelines. This page fills with them." : registered ? "Choose everything, a file, a tag or one test. This page fills with its real results." : "Point Qualnexa at a folder with Playwright, Pytest, Karate or Serenity tests, or at any project you run with a command."}</p>
+      <p className="mt-1.5 max-w-xl text-[14px] leading-6 text-[var(--text-tertiary)]">{HOSTED ? "Connect the computer where your tests are to run them from here, or send the results of your pipelines. This page fills with them." : registered ? "Choose everything, a file, a tag or one test. This page fills with its real results." : "Point Qualnexa at a folder with tests: Cypress, Playwright, Selenium, REST Assured, Appium, Serenity, Karate, Pytest or any project with a command for them."}</p>
       {HOSTED && registered ? <a href={formatRoute({ view: "SECTION", section: "PROJECTS" })} className="qn-btn qn-btn-primary mt-4">See projects</a> : <button type="button" onClick={registered ? nav.onGoToProjects : nav.onAddProject} className="qn-btn qn-btn-primary mt-4">{registered ? <><Play size={14} />Choose tests</> : <><Plus size={15} />Add project</>}</button>}
       </div>
       <PipelineArt />

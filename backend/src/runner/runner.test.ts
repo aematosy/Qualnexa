@@ -581,7 +581,7 @@ test("a folder is chosen in a window of the computer, and its project is added",
   mkdirSync(join(base, "notes"));
   const without = await choose(join(base, "notes"));
   assert.equal(without.status, "FAILED");
-  assert.match(without.message ?? "", /No known test framework was found in notes/);
+  assert.match(without.message ?? "", /No tests were found in notes/);
   assert.match((await choose(Object.assign(new Error("EPERM"), { code: "EPERM" }))).message ?? "", /outside Desktop/);
 
   mkdirSync(join(base, "all"));
@@ -601,8 +601,9 @@ test("a window is not asked of a computer that cannot open it", async () => {
 test("a computer says what it has installed and shows a test when asked, with no path of it", async () => {
   const { project } = await working();
   const [runner] = await runners.list();
-  const tools = await app.inject(`/api/runners/${runner?.id}/tools`);
-  assert.equal(tools.statusCode, 200, tools.body);
+  // The computer shares its projects a moment before it asks for work.
+  let tools = await app.inject(`/api/runners/${runner?.id}/tools`);
+  await until(async () => (tools.statusCode === 200 ? tools : tools = await app.inject(`/api/runners/${runner?.id}/tools`)).statusCode === 200, "what it has installed");
   assert.ok(tools.json<{ runtimes: { type: string }[] }>().runtimes.some((item) => item.type === "NODE"));
   assert.ok(!tools.body.includes(process.execPath), "no path");
 

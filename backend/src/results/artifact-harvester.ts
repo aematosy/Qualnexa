@@ -71,7 +71,11 @@ const INCREMENTAL_REPORTS = new Set(["htmlcov"]);
 function executionReportSources(
   frameworkId: string,
 ): string[] {
-  return frameworkId === "serenity" ? ["serenity"] : [];
+  switch (frameworkId) {
+    case "serenity": return ["serenity"];
+    case "commands": return ["robot"];
+    default: return [];
+  }
 }
 
 function patternsForFramework(
@@ -122,6 +126,10 @@ function patternsForFramework(
         join("cypress", "screenshots"),
         join("cypress", "videos"),
         join("cypress", "results"),
+        join("cypress", "reports"),
+        join("reports", "html"),
+        "mochawesome-report",
+        "allure-report",
       ];
 
     case "pytest":
@@ -129,6 +137,16 @@ function patternsForFramework(
         "htmlcov",
         "report.html",
       ];
+
+    // The reports that these projects usually make by themselves.
+    case "junit":
+    case "testng":
+      return isGradle
+        ? [join("build", "reports", "tests"), "test-output"]
+        : ["test-output", join("target", "extent-reports"), join("target", "site", "allure-maven-plugin"), "reports", "screenshots"];
+
+    case "webdriverio":
+      return ["allure-report", "mochawesome-report", "reports", "screenshots", "errorShots"];
 
     default:
       return [];
@@ -231,7 +249,13 @@ export async function harvestArtifacts(
       }
     }
 
+    // Its screenshots and videos go with the reports that the project makes, not instead of them.
+    const evidence = frameworkId === "cypress" && options.reportsDirectory
+      ? [{ source: join(options.reportsDirectory, "cypress"), destination: "cypress" }]
+      : [];
+
     sources.push(
+      ...evidence,
       ...(present.length > 0
         ? present
         : patternsForFramework(frameworkId, buildToolType)

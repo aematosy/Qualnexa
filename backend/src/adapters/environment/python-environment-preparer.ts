@@ -15,6 +15,7 @@ import { probeCommand } from "../../environment/tool-probe.js";
 import { installUv } from "../../environment/toolchain/tools.js";
 import { resolvePythonInterpreter } from "../execution/python/python-build-command-adapter.js";
 import { PYTEST_FRAMEWORK_ID } from "../execution/python/python-execution-recipe-provider.js";
+import { COMMANDS } from "../frameworks/command-framework-adapter.js";
 import { browsersOf } from "./playwright-browsers.js";
 
 /** For projects that name none: recent, and with packages already built for it. */
@@ -23,10 +24,23 @@ const REQUIREMENTS = /^(requirements([-_.](dev|test|tests|testing))?|(dev|test)[
 const DEFINITIONS = ["pyproject.toml", "uv.lock", "poetry.lock", "setup.py", "setup.cfg", ".python-version"];
 const CONFIGURATIONS = ["pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg", "conftest.py"];
 
+/** What is installed for each one when the project forgot to say it. */
+const PACKAGES: Record<string, string> = { robot: "robotframework" };
+
+/** The module with which its tests are run. */
+function moduleOf(project: ProjectManifest): string | undefined {
+  if (project.frameworks.some((item) => item.id === PYTEST_FRAMEWORK_ID)) return "pytest";
+  if (!project.frameworks.some((item) => item.id === COMMANDS)) return undefined;
+  const command = project.testCatalog.containers.flatMap((container) => container.tests).find((test) => test.id.startsWith("python -m "))?.id;
+  return command?.split(" ")[2];
+}
+
 /** An environment of its own per project, outside its folder, with its Python and its packages. */
 export class PythonEnvironmentPreparer implements EnvironmentPreparer {
   async prepare(project: ProjectManifest, _plan: ExecutionPlan, context: PreparationContext): Promise<PreparedEnvironment | undefined> {
-    if (context.customCommand || !project.frameworks.some((item) => item.id === PYTEST_FRAMEWORK_ID)) return undefined;
+    if (context.customCommand) return undefined;
+    const module = moduleOf(project);
+    if (!module) return undefined;
 
     const folder = project.source.location;
     const files = await readdir(folder);
@@ -37,19 +51,19 @@ export class PythonEnvironmentPreparer implements EnvironmentPreparer {
     const own = resolvePythonInterpreter(folder);
     const usable = own.startsWith(folder) || (requirements.length === 0 && definitions.length === 0);
     const chosen = chosenPython(project);
-    if (!chosen && usable && await canImport(own, "pytest", folder)) return undefined;
+    if (!chosen && usable && await canImport(own, module, folder)) return undefined;
 
     try {
-      return await this.environment(project, requirements, definitions, context);
+      return await this.environment(project, module, requirements, definitions, context);
     } catch (error) {
       context.signal.throwIfAborted();
-      if (chosen || !await canImport(own, "pytest", folder)) throw error;
+      if (chosen || !await canImport(own, module, folder)) throw error;
       context.log(`${error instanceof Error ? error.message : "The packages could not be installed."} Using the Python of this computer.`);
       return undefined;
     }
   }
 
-  private async environment(project: ProjectManifest, requirements: string[], definitions: string[], context: PreparationContext): Promise<PreparedEnvironment> {
+  private async environment(project: ProjectManifest, module: string, requirements: string[], definitions: string[], context: PreparationContext): Promise<PreparedEnvironment> {
     const folder = project.source.location;
     const root = toolsDirectory();
     const chosen = chosenPython(project);
@@ -100,7 +114,7 @@ export class PythonEnvironmentPreparer implements EnvironmentPreparer {
       if (packaged && requirements.length === 0) await run("pip", "install", "--editable", ".");
     }
 
-    if (!await canImport(python, "pytest", folder)) await run("pip", "install", "pytest");
+    if (!await canImport(python, module, folder)) await run("pip", "install", PACKAGES[module] ?? module);
     if (await canImport(python, "playwright", folder)) {
       try {
         await context.run({ executable: python, arguments: ["-m", "playwright", "install", ...await browsersOf(folder, CONFIGURATIONS)], workingDirectory: folder, environment });

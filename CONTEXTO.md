@@ -3,7 +3,7 @@
 > Documento vivo y versionado. Se lee al **empezar cada sesión** y se actualiza al **terminar cada cambio**.
 > Reglas permanentes del proyecto: [`CLAUDE.md`](CLAUDE.md). Comportamiento acordado del sistema: [`openspec/specs/`](openspec/specs).
 
-**Última actualización:** 2026-12-26 · **Rama principal:** `main`, que es lo que se publica en Render. Los cambios se hacen en una rama aparte y pasan a `main` cuando están probados y el usuario lo aprueba.
+**Última actualización:** 2026-12-27 · **Rama principal:** `main`, que es lo que se publica en Render. Los cambios se hacen en una rama aparte y pasan a `main` cuando están probados y el usuario lo aprueba.
 
 ---
 
@@ -49,7 +49,7 @@ Cambios solo de tooling o documentación: `skip_specs: true` en el `.openspec.ya
 | Frontend | `frontend/` React 19 + Vite + Tailwind | Casi todo en `App.tsx` + `components/` (Dashboard en `components/dashboard/`, gráficos SVG propios). Proxy `/api` → `127.0.0.1:8080`. Sidebar completo (Dashboard, Projects, Executions, Environments, History, Reports + detalle, Settings), traído de la rama `feature/execution-lifecycle-runs-fix`. |
 | API | `backend/src/api/*-routes.ts` (Fastify + zod) | Auth en `server.ts` (en memoria). Rutas de proyectos/ejecuciones sin auth. |
 | Dominio | `backend/src/core/{project,inspection,execution}` | `ExecutionPlanner`, `ExecutionService`, `execution-outcome.ts` (clasificación de estados). |
-| Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Playwright, Pytest. Ejecución: Maven, Gradle, Custom Command. |
+| Adapters | `backend/src/adapters/{runtimes,build-tools,frameworks,execution}` | Discovery: Serenity, Karate, Cucumber, JUnit/TestNG (Selenium, REST Assured, Appium), Playwright, Cypress, WebdriverIO, Jest, Vitest, Mocha, Cucumber.js, Pytest y, para el resto, los comandos del proyecto. Ejecución: Maven, Gradle, Node, Python, comandos del proyecto, Custom Command. |
 | Proceso | `backend/src/infrastructure/process/node-process-executor.ts` | `spawn` sin shell, grupo de procesos, timeout y kill de árbol. |
 | Resultados | `backend/src/results/` | JUnit XML, detalle de Karate y reportes en ZIP (`report-archive.ts`; se abren con `api/report-routes.ts`). JUnit (surefire/failsafe/Gradle). Artifacts → almacén de archivos. |
 | Entorno | `backend/src/environment/` | Doctor, discovery y selección de JDK. |
@@ -243,6 +243,16 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 | 2026-12-26 | Qualnexa prepara las herramientas que faltan, pedido del usuario: usa lo instalado si sirve y descarga el resto de su sitio oficial, con la suma comprobada, a `~/.qualnexa/tools`; nunca instala en el equipo. Un `EnvironmentPreparer` por ecosistema, al ejecutar y no en el plan. Sustituye el orden de la JDK del 2026-12-05: la versión exacta se descarga antes de usar una superior. |
 
 ## 9. Bitácora (versionada)
+
+### 1.30.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`)
+
+- **Cualquier tipo de proyecto.** Antes solo Serenity, Karate, Playwright y Pytest; el resto se rechazaba. Ahora también Cypress, WebdriverIO/Appium, Jest, Vitest, Mocha, Cucumber.js (`js-framework-adapter.ts`), JUnit y TestNG con Selenium, REST Assured o Appium y Cucumber sin Serenity (`java-framework-adapter.ts`). Pytest se reconoce también por `conftest.py`, `requirements-*.txt` y similares.
+- **Cypress no sabe ejecutar un solo test:** `node-scripts.ts` le da un archivo de soporte temporal que carga el del proyecto y registra solo los elegidos. Se usa su API, no otro reporter: cambiarlo rompía el reporte del proyecto.
+- **Etiquetas en Java:** se nombran los tests que las tienen, así vale igual en JUnit 4, 5 y TestNG, con Maven y Gradle.
+- **Proyectos desconocidos** (`command-framework-adapter.ts`, id `commands`): se ejecutan con sus propios comandos (npm, Robot Framework, Behave, .NET, Go, Ruby, PHP). El equipo solo acepta un comando leído del proyecto. Sin JUnit XML queda `NO_RESULTS`.
+- **Comprobado en macOS** con el motor y copias: `cypress-e2e`, `restful-booker-restassured`, y muestras de Jest, Vitest, Mocha, WebdriverIO con Chrome, Cucumber.js, TestNG, JUnit 5 con Gradle, Robot y npm. Sin probar: Appium con un dispositivo, Behave, .NET, Go, Ruby, PHP, Windows y Linux.
+- **Limitaciones:** Appium necesita su servidor y un dispositivo; .NET, Go, Ruby y PHP usan lo instalado y no se preparan. Los tests generados en bucles no salen en la lista, pero se ejecutan con su archivo. En este Mac, Java no confía en el certificado de la red (`PKIX path building failed`): los proyectos de API en Java fallan también desde la terminal.
+- Agent y motor 0.5.0.
 
 ### 1.29.1 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)
 

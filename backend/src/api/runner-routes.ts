@@ -65,7 +65,7 @@ const answerSchema = z.object({
     checkedAt: z.iso.datetime(),
   }).optional(),
   source: z.object({
-    path: text(1_000), language: z.enum(["gherkin", "typescript", "javascript", "python", "text"]), startLine: amount, endLine: amount, code: text(500_000),
+    path: text(1_000), language: z.enum(["gherkin", "typescript", "javascript", "python", "java", "text"]), startLine: amount, endLine: amount, code: text(500_000),
     background: z.object({ startLine: amount, code: text(100_000) }).optional(),
     examples: z.array(z.object({
       line: amount, name: text(500).optional(), header: z.array(text(5_000)).max(200),

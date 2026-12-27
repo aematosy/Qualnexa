@@ -11,9 +11,9 @@ import { HeroBoard } from "./HeroBoard";
 import "./landing.css";
 
 /** Frameworks with their own adapter (discovery, command, results). */
-const ADAPTERS = ["Playwright", "Pytest", "Karate", "Serenity BDD", "Cucumber"];
-/** Run as a custom command; results are read from JUnit XML. */
-const VIA_COMMAND = ["Cypress", "Selenium", "JUnit", "TestNG", "Maven", "Gradle", "npm", "any other command"];
+const ADAPTERS = ["Playwright", "Cypress", "Selenium", "REST Assured", "Appium", "Serenity BDD", "Karate", "Cucumber", "Pytest", "WebdriverIO", "JUnit", "TestNG"];
+/** Run with the command that the project has, or the one that is configured; results are read from JUnit XML. */
+const VIA_COMMAND = ["Robot Framework", "Behave", ".NET", "Go", "Ruby", "PHP", "npm scripts", "any other command"];
 
 interface Chapter { id: string; title: string; text: string; items: { title: string; text: string }[] }
 
@@ -90,7 +90,7 @@ const COPY = HOSTED
   ? {
       title: "All your test automation, understood in one place.",
       intro: "Qualnexa sits on top of the frameworks your teams already use. Your pipelines send their results, and you learn whether quality is getting better.",
-      first: { lead: "Works with your frameworks:", rest: `${[...ADAPTERS, "Cypress", "Selenium", "JUnit", "TestNG"].join(", ")}.` },
+      first: { lead: "Works with your frameworks:", rest: `${ADAPTERS.join(", ")}.` },
       second: { lead: "Reads what they already write:", rest: "JUnit XML, Allure, Cucumber JSON and Playwright JSON." },
       closing: "Connect the first pipeline and see its results here.",
     }
@@ -98,11 +98,11 @@ const COPY = HOSTED
       title: "All your test automation, run and understood in one place.",
       intro: "Qualnexa sits on top of the frameworks your teams already use. Run them from one screen, follow them live, and learn whether quality is getting better.",
       first: { lead: "Finds and runs the tests by itself:", rest: `${ADAPTERS.join(", ")}.` },
-      second: { lead: "Runs with your own command", rest: `and reads its JUnit XML: ${VIA_COMMAND.join(", ")}.` },
+      second: { lead: "Runs with the command of the project", rest: `and reads its JUnit XML: ${VIA_COMMAND.join(", ")}.` },
       closing: "Bring the first project and see its tests in a minute.",
     };
 
-const BELT = [...ADAPTERS, "Cypress", "Selenium", "JUnit", "TestNG", "Maven", "Gradle"];
+const BELT = [...ADAPTERS, "Maven", "Gradle"];
 
 /** What accompanies each chapter, in the same order. */
 const VISUALS = [<ConnectVisual key="connect" hosted={HOSTED} />, <TimelineVisual key="timeline" />, <AlertVisual key="alert" />];

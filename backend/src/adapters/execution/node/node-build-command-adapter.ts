@@ -37,8 +37,12 @@ implements BuildCommandAdapter {
     invocation: BuildInvocation,
   ): ProcessSpecification {
 
+    // A script of Qualnexa: npx only runs programs of packages.
+    const resolved = resolvePackageManager(project);
     const manager =
-      resolvePackageManager(project);
+      resolved.executable === "npx" && invocation.arguments[0] === "node"
+        ? { executable: "node", baseArguments: [] }
+        : resolved;
 
     return {
       executable:
@@ -46,7 +50,7 @@ implements BuildCommandAdapter {
 
       arguments: [
         ...manager.baseArguments,
-        ...invocation.arguments,
+        ...(manager.executable === "node" ? invocation.arguments.slice(1) : invocation.arguments),
       ],
 
       workingDirectory:

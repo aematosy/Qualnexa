@@ -34,6 +34,8 @@ allprojects {
     afterEvaluate { project ->
         project.tasks.withType(Test).configureEach { task ->
             chosen.each { name, value -> task.systemProperty(name, value) }
+            // In a project with modules, only some have the chosen tests.
+            task.filter.failOnNoMatchingTests = false
             task.outputs.upToDateWhen { false }
             task.outputs.cacheIf { false }
         }
@@ -105,10 +107,13 @@ implements BuildCommandAdapter {
       (
         invocation.testClassFilter ?? []
       ).flatMap(
-        (className) => [
-          "--tests",
-          `*${className}`,
-        ],
+        (className) => {
+          // `Class#one+other`, as Maven writes it, is one filter for each method.
+          const [name = "", methods] = className.split("#");
+          return (methods?.split("+") ?? [""]).flatMap(
+            (method) => ["--tests", `*${name}${method && `.${method}`}`],
+          );
+        },
       );
 
     return {

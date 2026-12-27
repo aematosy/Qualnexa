@@ -143,12 +143,74 @@ import {
 } from "./config/tools-dir.js";
 
 import type {
+  FrameworkAdapter,
+} from "./core/inspection/contracts.js";
+
+import type {
   ProcessExecutor,
 } from "./core/execution/contracts.js";
 
 import {
   NodeProcessExecutor,
 } from "./infrastructure/process/node-process-executor.js";
+
+import {
+  JavaFrameworkAdapter,
+  CucumberFrameworkAdapter,
+} from "./adapters/frameworks/java-framework-adapter.js";
+
+import {
+  JsFrameworkAdapter,
+} from "./adapters/frameworks/js-framework-adapter.js";
+
+import {
+  CommandFrameworkAdapter,
+} from "./adapters/frameworks/command-framework-adapter.js";
+
+import {
+  OtherBuildToolDetector,
+  OtherRuntimeDetector,
+} from "./adapters/other-tools-detector.js";
+
+import {
+  CommandBuildCommandAdapter,
+  CommandExecutionRecipeProvider,
+} from "./adapters/execution/commands/command-execution.js";
+
+import {
+  JavaSelectionStrategy,
+} from "./adapters/execution/java/java-selection-strategy.js";
+
+import {
+  JavaResultLinker,
+} from "./results/catalog-links/java-result-linker.js";
+
+import {
+  JsResultLinker,
+} from "./results/catalog-links/js-result-linker.js";
+
+/** Every tool that Qualnexa knows how to read. A project of any other kind is run with its own commands. */
+function frameworkAdapters(): FrameworkAdapter[] {
+  const known: FrameworkAdapter[] = [
+    new SerenityFrameworkAdapter(),
+    new KarateFrameworkAdapter(),
+    new CucumberFrameworkAdapter(),
+    new JavaFrameworkAdapter(),
+    new PlaywrightFrameworkAdapter(),
+    ...(["cypress", "webdriverio", "jest", "vitest", "mocha", "cucumber"] as const).map((id) => new JsFrameworkAdapter(id)),
+    new PytestFrameworkAdapter(),
+  ];
+  return [...known, new CommandFrameworkAdapter(known)];
+}
+
+/** One for each tool of the Java projects, with the way each one chooses its tests. */
+const javaStrategies = () => [
+  new KarateSelectionStrategy(),
+  new JavaSelectionStrategy("junit"),
+  new JavaSelectionStrategy("testng"),
+  new CucumberSelectionStrategy("serenity"),
+  new CucumberSelectionStrategy("cucumber"),
+];
 
 /** Reads a project: its framework, tools, tests and environments. */
 export function createInspectionService(): ProjectInspectionService {
@@ -162,6 +224,7 @@ export function createInspectionService(): ProjectInspectionService {
       new JavaRuntimeDetector(),
       new NodeRuntimeDetector(),
       new PythonRuntimeDetector(),
+      new OtherRuntimeDetector(),
     ],
 
     [
@@ -169,14 +232,10 @@ export function createInspectionService(): ProjectInspectionService {
       new GradleBuildToolDetector(),
       new NodeBuildToolDetector(),
       new PythonBuildToolDetector(),
+      new OtherBuildToolDetector(),
     ],
 
-    [
-      new SerenityFrameworkAdapter(),
-      new KarateFrameworkAdapter(),
-      new PlaywrightFrameworkAdapter(),
-      new PytestFrameworkAdapter(),
-    ],
+    frameworkAdapters(),
 
     [
       new MavenExecutionProfileDetector(
@@ -193,27 +252,18 @@ export function createInspectionService(): ProjectInspectionService {
 export function createExecutionService(executor: ProcessExecutor = new NodeProcessExecutor()): ExecutionService {
   return new ExecutionService(
     [
-      new MavenExecutionRecipeProvider(
-        [
-          new KarateSelectionStrategy(),
-          new CucumberSelectionStrategy("serenity"),
-          new CucumberSelectionStrategy("cucumber"),
-        ],
-      ),
+      // Before the others: such a project may also have a pom.xml or a package.json.
+      new CommandExecutionRecipeProvider(),
+      new MavenExecutionRecipeProvider(javaStrategies()),
 
-      new GradleExecutionRecipeProvider(
-        [
-          new KarateSelectionStrategy(),
-          new CucumberSelectionStrategy("serenity"),
-          new CucumberSelectionStrategy("cucumber"),
-        ],
-      ),
+      new GradleExecutionRecipeProvider(javaStrategies()),
 
       new NodeExecutionRecipeProvider(),
       new PythonExecutionRecipeProvider(),
     ],
 
     [
+      new CommandBuildCommandAdapter(),
       new MavenBuildCommandAdapter(),
       new GradleBuildCommandAdapter(),
       new NodeBuildCommandAdapter(),
@@ -227,6 +277,8 @@ export function createExecutionService(executor: ProcessExecutor = new NodeProce
       new PlaywrightResultLinker(),
       new KarateResultLinker(),
       new CucumberResultLinker(),
+      new JavaResultLinker(),
+      new JsResultLinker(),
     ],
 
     undefined,

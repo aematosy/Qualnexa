@@ -1,6 +1,6 @@
 [package]
 name = "qualnexa-agent"
-version = "0.4.1"
+version = "0.5.0"
 description = "Runs the tests of this computer for Qualnexa"
 edition = "2024"
 publish = false
