@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.30.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia la web)
+### 1.30.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - **Reportes con estilos de internet** (`report-routes.ts`): ExtentReports salía sin diseño porque la política de la página bloqueaba sus CDN. Se permiten estilos, scripts, fuentes e imágenes de una lista de bibliotecas públicas; `connect-src` sigue cerrado y la página sigue aislada de la sesión.
 
