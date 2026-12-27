@@ -1,14 +1,14 @@
-# Agent ↔ engine, version 1
+# Agent ↔ engine, version 2
 
 The Agent (Tauri) starts `node engine.mjs ipc` and speaks to it by its standard input and output. No port is opened. The two sides are `agent/app/src-tauri/src/ipc.rs` and `backend/src/runner/ipc-protocol.ts`; a change that one of them would not understand raises `protocolVersion` in both.
 
 - One JSON per line, in UTF-8, ending in `\n`.
 - The standard output of the engine has only messages. Its log goes to the standard error, which the Agent keeps in `engine.log`.
-- The Agent asks one thing at a time. Each answer has in `replyTo` the `messageId` it answers.
+- Each answer has in `replyTo` the `messageId` it answers. What the engine says without being asked has none.
 
 | Field | | |
 |---|---|---|
-| `protocolVersion` | number | `1` |
+| `protocolVersion` | number | `2` |
 | `messageId` | text | Unique for the one that sends it |
 | `type` | text | One of those below |
 | `timestamp` | text | ISO 8601, UTC |
@@ -21,10 +21,12 @@ The Agent (Tauri) starts `node engine.mjs ipc` and speaks to it by its standard 
 |---|---|---|
 | `hello` | `{ agentVersion }` | `ready`. It is the first message |
 | `version` | | `version` |
-| `discover` | `{ root, path }` | `discovery.started`, then `discovery.completed` or `error` |
+| `work.start` | `{ server, token, directory }` | Nothing, or `error`. Then `work.state` each time it changes |
+| `work.stop` | | Nothing |
+| `folder.chosen` | `{ id, path?, problem? }` | Nothing. It is the answer to `folder.needed`; without `path`, the person closed the window |
 | `shutdown` | | `shutdown.complete`, and the engine ends |
 
-`root` is the authorised folder; `path` is it or a folder inside it. Both are real paths.
+`token` is the credential of this computer: the engine keeps it only in memory, and it is in no file, argument, environment nor log. The same one again changes nothing; another one replaces it. `directory` is where the engine keeps the folders that were chosen (`config.json`) and what it runs. `path` is a real path, and the engine checks it again.
 
 ## Engine → Agent
 
@@ -32,8 +34,8 @@ The Agent (Tauri) starts `node engine.mjs ipc` and speaks to it by its standard 
 |---|---|
 | `ready` | `{ engineVersion }` |
 | `version` | `{ engineVersion, nodeVersion, os, arch }` |
-| `discovery.started` | `{ path }` |
-| `discovery.completed` | `{ project: { name, path, frameworks: [{ id, name, version? }], runtimes: [{ type, version? }], buildTools: [{ type, version? }], tests: { total, groups: [{ framework, container, containers, test, tests }] } } }` |
+| `work.state` | `{ status: WORKING or STOPPED, projects: [name], running?, message? }` |
+| `folder.needed` | `{ id }` |
 | `error` | `{ code, message }` |
 | `shutdown.complete` | |
 
@@ -43,21 +45,17 @@ The Agent (Tauri) starts `node engine.mjs ipc` and speaks to it by its standard 
 | `INVALID_MESSAGE` | It is not JSON, or something is missing |
 | `UNKNOWN_TYPE` | The engine does not know that type |
 | `NOT_READY` | Something came before `hello` |
-| `BUSY` | Another folder is being read |
-| `FOLDER_NOT_FOUND`, `NOT_A_FOLDER` | The folder cannot be read, or it is a file |
-| `FOLDER_NOT_ALLOWED` | It is outside of `root`, it is not a real path, or a link inside leads out |
-| `NO_FRAMEWORK` | Nothing known was found |
-| `DISCOVERY_FAILED` | The discovery failed |
+| `CANNOT_WORK` | The address or the folder of `work.start` cannot be used |
 
 ## Example
 
 ```json
-{"protocolVersion":1,"messageId":"agent-1","type":"hello","timestamp":"2026-12-26T22:28:44.400Z","payload":{"agentVersion":"0.1.0"}}
-{"protocolVersion":1,"messageId":"d58b0825","type":"ready","timestamp":"2026-12-26T22:28:44.417Z","replyTo":"agent-1","payload":{"engineVersion":"0.2.0"}}
+{"protocolVersion":2,"messageId":"agent-1","type":"hello","timestamp":"2026-12-26T22:28:44.400Z","payload":{"agentVersion":"0.3.0"}}
+{"protocolVersion":2,"messageId":"d58b0825","type":"ready","timestamp":"2026-12-26T22:28:44.417Z","replyTo":"agent-1","payload":{"engineVersion":"0.3.0"}}
 ```
 
 ## Beginning and end
 
-- The Agent waits 30 s for `ready`, 120 s for a discovery and 5 s for the engine to end; then it ends it.
-- When the input of the engine is closed, the engine ends. So it never stays after the Agent, also when the Agent is killed.
+- The Agent waits 30 s for `ready` and 9 s for the engine to end; then it ends it.
+- With `shutdown`, or when its input is closed, the engine cancels what it runs, tells Qualnexa and ends. So it never stays after the Agent, also when the Agent is killed.
 - When the output is closed, has something that is not a message, or has another version, the Agent shows the problem and offers Retry.

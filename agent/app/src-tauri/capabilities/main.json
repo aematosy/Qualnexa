@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The window reads the state and asks for five things. It gives no path nor address, opens no dialog and reads no file by itself.",
+  "description": "The window reads the state and asks for six things. It gives no path nor address, opens no dialog and reads no file by itself.",
   "windows": [
     "main"
   ],

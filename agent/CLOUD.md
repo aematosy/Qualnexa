@@ -19,7 +19,7 @@ The credential never travels in an address nor in an answer. The `pairingId` onl
 | `POST heartbeat` | an allowed credential | device, `protocol`, `engine`, `at` | `{status, nextMs}` |
 | `POST goodbye` | an allowed credential | | `{ok}` |
 
-The device is `deviceId`, `name`, `platform`, `arch`, `agentVersion` and `engineVersion`. `deviceId` is random, is made the first time and does not change with the name of the computer. No folder, path nor project is sent.
+The device is `deviceId`, `name`, `platform`, `arch`, `agentVersion` and `engineVersion`. `deviceId` is random, is made the first time and does not change with the name of the computer. No folder, path nor project is sent with it.
 
 For the page: `GET /api/runners/pairings/:id` and `POST …/allow` and `…/deny`, only for administrators; `GET /api/runners?revoked=true` and `DELETE /api/runners/:id`.
 
@@ -30,6 +30,14 @@ For the page: `GET /api/runners/pairings/:id` and `POST …/allow` and `…/deny
 - Presence is in the memory of the server. The database only keeps when it left, so it can go on sleeping.
 - When Qualnexa does not answer, the Agent tries again after 2, 4, 8… up to 60 seconds, each one shortened at random up to half.
 - One thread does everything, so there is never a second heartbeat.
+
+## Work
+
+The Agent gives the credential to its engine ([`IPC.md`](IPC.md)), which uses the same routes as the computers without an Agent: `projects`, `next` (waits up to 25 s), `folder`, `executions/:id/events` and `executions/:id/result`.
+
+- A folder is asked for on the web and chosen in the window of the system. Its path stays on the computer; the names of the projects and of their tests are sent.
+- An engine that dies (`ERROR` in the heartbeat) ends its run in `ERROR` at once. An Agent that is closed cancels it, and `goodbye` ends whatever was left. Nothing is resumed.
+- What waits in the queue goes on waiting.
 
 ## Errors
 

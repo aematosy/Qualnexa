@@ -1,7 +1,7 @@
 /** What the window shows for each state of the Agent. Only what the engine and Qualnexa said; nothing is guessed. */
 /** Its title and what it means for the person. */
 const CLOUD = {
-  disconnected: ["Not connected", "Connect this computer to see it in Qualnexa."],
+  disconnected: ["Not connected", "Connect this computer to run its tests from Qualnexa."],
   pairing: ["Press Allow in your browser", "Qualnexa is asking there for your permission."],
   expired: ["Pairing expired", "Nobody pressed Allow in time. Ask again."],
   online: ["Connected", "You can close this window. Go on in Qualnexa."],

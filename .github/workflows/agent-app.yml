@@ -81,6 +81,8 @@ jobs:
           (cd ../../frontend && npm ci --no-audit --no-fund && npm run build)
           cargo build --locked --example link --manifest-path src-tauri/Cargo.toml
           bash "$RUNNER_TEMP/desktop.sh" node ../../e2e/agent_pairing_e2e.mjs
+      - name: Run projects of this computer from a published Qualnexa
+        run: bash "$RUNNER_TEMP/desktop.sh" node ../../e2e/agent_dispatch_e2e.mjs src-tauri/engine
       - name: Use its window
         if: runner.os == 'Linux'
         run: |

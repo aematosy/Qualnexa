@@ -10,11 +10,14 @@ pub mod engine;
 mod files;
 mod folder;
 pub mod ipc;
+#[cfg(target_os = "macos")]
+mod panel;
 mod terminal;
 #[cfg(not(target_os = "linux"))]
 mod tray;
 pub mod vault;
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -22,6 +25,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+#[cfg(not(target_os = "macos"))]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -102,18 +106,16 @@ fn choose_folder(app: &AppHandle, id: String) {
     if OPEN.swap(true, Ordering::SeqCst) {
         return;
     }
-    #[cfg(target_os = "macos")]
-    let _ = app.run_on_main_thread(|| {
-        if let Some(here) = objc2::MainThreadMarker::new() {
-            #[allow(deprecated)] // The new way does not come to the front from the background.
-            objc2_app_kit::NSApplication::sharedApplication(here).activateIgnoringOtherApps(true);
-        }
-    });
     let agent = app.state::<Arc<Agent>>().inner().clone();
-    app.dialog().file().set_title("Choose the folder of your tests").pick_folder(move |folder| {
+    let answer = move |folder: Option<PathBuf>| {
         OPEN.store(false, Ordering::SeqCst);
-        thread::spawn(move || agent.chosen(&id, folder.and_then(|folder| folder.into_path().ok())));
-    });
+        thread::spawn(move || agent.chosen(&id, folder));
+    };
+    const TITLE: &str = "Choose the folder of your tests";
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(move || panel::open(TITLE, answer));
+    #[cfg(not(target_os = "macos"))]
+    app.dialog().file().set_title(TITLE).pick_folder(move |folder| answer(folder.and_then(|folder| folder.into_path().ok())));
 }
 
 fn health_of(state: &State) -> EngineHealth {
@@ -137,10 +139,12 @@ fn stay_awake() {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default();
+    #[cfg(not(target_os = "macos"))]
+    let app = app.plugin(tauri_plugin_dialog::init());
+    app
         // Two Agents would be the same computer twice. Opening it again shows its window.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![get_state, retry_engine, connect, cancel_connect, open_qualnexa, quit])
         .on_window_event(|window, event| {

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-App de escritorio de Qualnexa: una ventana alrededor del motor que lo lanza, autoriza una carpeta y muestra lo que el motor descubre en ella.
+App de escritorio de Qualnexa: conecta el equipo, sigue en segundo plano y vigila el motor, que ejecuta lo que se pide desde la web.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ Al abrirse, la app SHALL lanzar el motor que lleva dentro, comprobar la versión
 #### Scenario: Motor listo
 
 - **WHEN** se abre la app
-- **THEN** muestra el motor listo y su versión, y permite elegir una carpeta
+- **THEN** muestra el motor listo y su versión
 
 #### Scenario: Motor incompatible
 
@@ -36,31 +36,17 @@ El motor MUST terminar con la app, tanto si se cierra como si se mata, también 
 
 ### Requirement: Carpeta autorizada
 
-Solo SHALL autorizarse la carpeta que la persona elige en la ventana del sistema, guardada con su ruta real. La página MUST NOT poder indicar rutas. SHALL rechazarse lo que no exista, no sea carpeta, sea el disco entero o contenga la carpeta personal, y MUST NOT leerse nada fuera de ella, tampoco por enlaces. Si después desaparece o pasa a ser un enlace, deja de estar autorizada.
+Cuando se pide en Qualnexa, la app SHALL abrir la ventana del sistema para elegir una carpeta, sin mostrar la suya. Ni la web ni la página MUST poder indicar rutas. SHALL rechazarse lo que no exista, no sea carpeta, sea el disco entero o contenga la carpeta personal, y MUST NOT leerse nada fuera de lo elegido, tampoco por enlaces.
 
 #### Scenario: Cancelar
 
 - **WHEN** la persona cierra la ventana del sistema sin elegir
-- **THEN** no cambia nada
+- **THEN** no cambia nada y la web lo dice
 
 #### Scenario: Enlace que sale
 
 - **WHEN** la carpeta contiene un enlace que lleva fuera de ella
-- **THEN** se rechaza y se dice cuál es
-
-### Requirement: Mostrar lo descubierto
-
-La app SHALL mostrar proyecto, ruta, framework, runtime, build tool y número de tests tal como los da el motor. Lo que no se detecte MUST decirse, sin inventar valores.
-
-#### Scenario: Proyecto real
-
-- **WHEN** se elige la carpeta de un proyecto de Playwright
-- **THEN** muestra Playwright y cuántos tests y specs tiene
-
-#### Scenario: Sin framework
-
-- **WHEN** la carpeta no tiene un framework conocido
-- **THEN** muestra ese motivo y permite elegir otra
+- **THEN** se rechaza y la web dice cuál es
 
 ### Requirement: Conectar con Allow
 
@@ -102,3 +88,26 @@ Cuando Qualnexa ya no reconoce la credencial, la app MUST borrarla, dejar de env
 
 - **WHEN** se desconecta en la web y se vuelve a abrir la app
 - **THEN** sigue sin conectar hasta otro Allow
+
+### Requirement: Seguir en segundo plano
+
+Tras un Allow, la app SHALL cerrar su ventana sola y seguir trabajando. Cerrar la ventana con el equipo conectado SHALL esconderla, y volver a abrir la app, mostrarla. Quit MUST terminar la app y el motor. Sin conexión permitida, cerrar la ventana SHALL terminarla.
+
+#### Scenario: Recién permitido
+
+- **WHEN** un administrador pulsa Allow
+- **THEN** la ventana se cierra sola y el equipo sigue en línea
+
+#### Scenario: Salir
+
+- **WHEN** la persona pulsa Quit con una ejecución en curso
+- **THEN** esa ejecución se cancela, el equipo queda desconectado y no queda ningún proceso
+
+### Requirement: Trabajo del motor
+
+La app SHALL dar la credencial al motor solo mientras Qualnexa la acepta, por un canal que no quede en disco, argumentos ni entorno. SHALL mostrar los proyectos y lo que se está ejecutando. Al revocarse el equipo, el motor MUST dejar de trabajar.
+
+#### Scenario: Reintentar
+
+- **WHEN** el motor muere y la persona pulsa Retry
+- **THEN** otro motor sigue trabajando con las mismas carpetas y sin otro Allow

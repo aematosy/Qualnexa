@@ -2825,6 +2825,7 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 name = "qualnexa-agent"
 version = "0.3.0"
 dependencies = [
+ "block2",
  "dunce",
  "getrandom 0.4.4",
  "humantime",
