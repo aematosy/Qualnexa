@@ -251,6 +251,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - Presencia por heartbeat (20 s, límite 60 s), en memoria para no despertar la base. El estado del motor va aparte.
 - Settings → Computers pasa a tabla. Los equipos revocados con Agent siguen visibles.
 - Corregido: un token que se buscaba justo mientras se desconectaba su equipo podía seguir valiendo hasta reiniciar.
+- Probado con la ventana real en macOS arm64 (a mano) y en Linux (`e2e/agent_window_e2e.mjs`), y con el almacén seguro de los cuatro sistemas (`e2e/agent_pairing_e2e.mjs`). Change archivado `agent-pairing`.
 - Pendiente: probarlo contra Render, que exige publicar el servidor. El Agent todavía no ejecuta desde la nube.
 
 ### 1.26.0 — 2026-12-26 (rama `feat/qualnexa-agent-tauri`, sin publicar)
