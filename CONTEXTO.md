@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.30.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`)
+### 1.30.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27)
 
 - **Cualquier tipo de proyecto.** Antes solo Serenity, Karate, Playwright y Pytest; el resto se rechazaba. Ahora también Cypress, WebdriverIO/Appium, Jest, Vitest, Mocha, Cucumber.js (`js-framework-adapter.ts`), JUnit y TestNG con Selenium, REST Assured o Appium y Cucumber sin Serenity (`java-framework-adapter.ts`). Pytest se reconoce también por `conftest.py`, `requirements-*.txt` y similares.
 - **Cypress no sabe ejecutar un solo test:** `node-scripts.ts` le da un archivo de soporte temporal que carga el del proyecto y registra solo los elegidos. Se usa su API, no otro reporter: cambiarlo rompía el reporte del proyecto.
