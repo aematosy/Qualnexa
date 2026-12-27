@@ -3,7 +3,6 @@ import {
   useEffect,
   useMemo,
   useState,
-  type ReactNode,
 } from "react";
 
 import {
@@ -13,9 +12,7 @@ import {
   Mail,
   Save,
   Send,
-  ShieldCheck,
   TriangleAlert,
-  Users,
   Zap,
 } from "lucide-react";
 
@@ -41,19 +38,17 @@ import {
 } from "./AnalystPanel";
 
 import {
-  GitHubMark,
-  GoogleMark,
-} from "../auth/brand-icons";
-
-import {
   Button,
-  CopyField,
   Panel,
   SettingControl,
   StatusChip,
   type Draft,
   type SettingView,
 } from "./settings-ui";
+
+import {
+  SignInSettings,
+} from "./SignInSettings";
 
 /** GitHub's own form, already filled in with the least that is needed. */
 const GITHUB_KEY_PAGE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: "Qualnexa", description: "Runs the tests from Qualnexa", contents: "read", actions: "write", expires_in: "90" })}`;
@@ -120,7 +115,7 @@ function useConfig() {
     }
   }, [draft]);
 
-  return { snapshot, error, draft, change, save, saving, saved, reload: load };
+  return { snapshot, error, draft, change, save, saving, saved };
 }
 
 function SaveBar({ keys, draft, saving, saved, onSave, onDiscard }: { keys: string[]; draft: Draft; saving: boolean; saved: boolean; onSave: () => void; onDiscard: () => void }) {
@@ -147,16 +142,12 @@ function TestOutcome({ result }: { result: TestResult }) {
 
 /** Settings → AI, Email and Sign-in & access: real configuration (ADMIN). */
 export function ConfigSettings({ section, currentEmail }: { section: ConfigSection; currentEmail: string }) {
-  const { snapshot, error, draft, change, save, saving, saved, reload } = useConfig();
+  const { snapshot, error, draft, change, save, saving, saved } = useConfig();
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<TestResult>(null);
 
   const byKey = useMemo(() => new Map((snapshot?.settings ?? []).map((setting) => [setting.key, setting])), [snapshot]);
   const setting = (key: string) => byKey.get(key) as SettingView;
-  const valueOf = (key: string): string | undefined => {
-    if (key in draft) { const value = draft[key]; return typeof value === "string" ? value : undefined; }
-    return byKey.get(key)?.value;
-  };
   const control = (key: string, label?: string) => byKey.has(key) ? <SettingControl key={key} setting={setting(key)} draft={draft} onChange={change} labelOverride={label} /> : null;
   const discard = (keys: string[]) => keys.forEach((key) => change(key, undefined));
 
@@ -321,56 +312,20 @@ export function ConfigSettings({ section, currentEmail }: { section: ConfigSecti
     );
   }
 
-  const oauthKeys = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"];
-  const accessKeys = ["QUALNEXA_ALLOWED_DOMAINS", "QUALNEXA_OPEN_SIGNUP", "QUALNEXA_SESSION_DAYS"];
-  const configured = (id: string, secret: string) => Boolean(valueOf(id) && setting(secret)?.set);
-
-  const providerCard = (title: string, mark: ReactNode, idKey: string, secretKey: string, callback: string, consoleUrl: string, consoleLabel: string, steps: string[]) => (
-    <div className="rounded-control border border-[var(--hairline)] p-4">
-      <div className="mb-3 flex items-center gap-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-control border border-[var(--hairline)] bg-[var(--surface)]">{mark}</span>
-        <span className="text-[13.5px] font-semibold">{title}</span>
-        <span className="ml-auto">{configured(idKey, secretKey) ? <StatusChip tone="ok">Enabled</StatusChip> : <StatusChip tone="off">Off</StatusChip>}</span>
-      </div>
-      <div className="space-y-3">
-        {!configured(idKey, secretKey) && <ol className="list-decimal space-y-1 pl-4 text-[12px] leading-5 text-[var(--text-secondary)]">{steps.map((step) => <li key={step}>{step}</li>)}</ol>}
-        <CopyField label="Application address" value={snapshot.frontendUrl} />
-        <CopyField label="Callback URL to register" value={callback} />
-        {control(idKey, "Client ID")}
-        {control(secretKey, "Client secret")}
-        <a href={consoleUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--accent-strong)]">{consoleLabel}<ExternalLink size={11} /></a>
-      </div>
-    </div>
-  );
-
   return (
-    <div className="space-y-4">
+    <div>
       {errorBanner}
-      <Panel
-        icon={<ShieldCheck size={17} />}
-        title="Sign-in methods"
-        description="Add Google or GitHub so people create their account and sign in with one they already have. No email is sent. Who has a password keeps using it."
-        actions={<SaveBar keys={oauthKeys} draft={draft} saving={saving} saved={saved} onSave={() => void save(oauthKeys).then(() => void reload())} onDiscard={() => discard(oauthKeys)} />}
-      >
-        <div className="grid gap-4 lg:grid-cols-2">
-          {providerCard("Google", <GoogleMark />, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", snapshot.oauth.google, "https://console.cloud.google.com/apis/credentials", "Google Cloud credentials", ["Open Google Cloud credentials and create or choose a project.", "In the consent screen choose External, and publish the app: in testing, only the people you list can enter.", "Create an OAuth client ID of type Web application, with the callback below as authorized redirect URI.", "Paste its ID and secret here, and save."])}
-          {providerCard("GitHub", <GitHubMark />, "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", snapshot.oauth.github, "https://github.com/settings/developers", "GitHub OAuth apps", ["Open GitHub OAuth apps and choose New OAuth app.", "Use the two addresses below as homepage and callback.", "Register it, and generate a client secret.", "Paste its ID and secret here, and save."])}
-        </div>
-        <p className="mt-3 text-[11.5px] text-[var(--text-quaternary)]">Open Qualnexa at <code className="font-mono">{snapshot.frontendUrl}</code> when signing in with a provider: the callback must come back to the same address.</p>
-      </Panel>
-
-      <Panel
-        icon={<Users size={17} />}
-        title="Who can join"
-        description="Invited people can always create an account. Without an invitation, only verified emails of these domains, or anyone if sign-up is open. Each one gets a space of their own: they never see your projects."
-        actions={<SaveBar keys={accessKeys} draft={draft} saving={saving} saved={saved} onSave={() => void save(accessKeys)} onDiscard={() => discard(accessKeys)} />}
-      >
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="md:col-span-2">{control("QUALNEXA_ALLOWED_DOMAINS")}</div>
-          {control("QUALNEXA_SESSION_DAYS")}
-          <div className="md:col-span-3">{control("QUALNEXA_OPEN_SIGNUP")}</div>
-        </div>
-      </Panel>
+      <SignInSettings
+        settings={byKey}
+        draft={draft}
+        saving={saving}
+        home={snapshot.frontendUrl}
+        callbacks={snapshot.oauth}
+        control={control}
+        onSave={save}
+        onDiscard={discard}
+        onToggleSignup={(open) => change("QUALNEXA_OPEN_SIGNUP", open)}
+      />
     </div>
   );
 }

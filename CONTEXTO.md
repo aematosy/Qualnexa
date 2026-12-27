@@ -244,6 +244,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.34.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+
+- **Settings → Sign-in rediseñado** (`SignInSettings.tsx`): un proveedor a la vez, en tres pasos (crear la app, pegar ID y secret, comprobar con la propia cuenta). Los campos llevan el nombre que les da cada proveedor (GitHub ahora dice "Redirect URI") y la dirección se ve completa. Avisa si el ID no parece de ese proveedor y no deja guardar solo uno de los dos.
+- **Menú de Settings** con iconos y resaltado que se desliza; **Appearance** con una vista de cada tema.
+
 ### 1.34.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **Entrada con Google y GitHub** (spec `team-accounts`): botones principales en login, registro e invitación. La identidad es el identificador del proveedor: una cuenta en uso ya no se une sola por email, se conecta en Settings → Profile. Con registro abierto y un proveedor configurado, no se crean cuentas con contraseña.

@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Activity, Bell, Bot, Cloud, Contrast, FolderLock, Gauge, Info, KeyRound, Laptop, Mail, Play, SlidersHorizontal, UserRound, UsersRound, Wrench, Workflow, type LucideIcon } from "lucide-react";
 
 import type { Session } from "../auth/AuthGate";
 import type { DoctorReport } from "../../types/environment";
 import { HOSTED } from "../../lib/platform";
 import { formatRoute, type SettingsTab } from "../../lib/app-route";
 import { formatBytes, formatDateTime } from "../../lib/execution-format";
-import { useTheme, type ThemeMode } from "../../theme";
+import { useTheme } from "../../theme";
 import { ComputersSettings } from "../settings/ComputersSettings";
 import { ConfigSettings } from "../settings/ConfigSettings";
 import { NotificationsSettings } from "../settings/NotificationsSettings";
 import { ProfileSettings } from "../settings/ProfileSettings";
+import { AppearanceSettings } from "../settings/AppearanceSettings";
 import { ActivitySettings } from "../settings/ActivitySettings";
 import { TeamSettings } from "../settings/TeamSettings";
 import { UsageSettings } from "../settings/UsageSettings";
-import { Alert, PageHeader, RefreshButton, RowsSkeleton, Section, Segmented } from "../ui";
+import { Alert, PageHeader, RefreshButton, RowsSkeleton, Section } from "../ui";
 
 interface SettingsSummary {
   general: { workspaceName: string; description: string; timezone: string; language: string; dateTimeFormat: string; frontendUrl: string; backendUrl: string; backendStatus: string; version: string };
@@ -44,6 +46,13 @@ const GROUPS: { title: string; admin?: boolean; owner?: boolean; tabs: { id: Set
   { title: "This Qualnexa", owner: true, tabs: [{ id: "EMAIL", label: "Email" }, { id: "SIGN_IN", label: "Sign-in and access" }, { id: "LIMITS", label: "Limits" }, { id: "STORAGE", label: "Storage" }] },
   HOSTED ? { title: "Server", tabs: [{ id: "ABOUT", label: "About" }] } : { title: "Server", tabs: [{ id: "GENERAL", label: "General" }, { id: "EXECUTION", label: "Execution" }, { id: "RUNTIMES", label: "Runtimes and tools" }, { id: "PROJECT_ACCESS", label: "Project access" }, { id: "ABOUT", label: "About" }] },
 ];
+
+const ICONS: Record<SettingsTab, LucideIcon> = {
+  PROFILE: UserRound, APPEARANCE: Contrast,
+  TEAM: UsersRound, COMPUTERS: Laptop, GITHUB: Workflow, NOTIFICATIONS: Bell, AI: Bot, USAGE: Gauge, ACTIVITY: Activity,
+  EMAIL: Mail, SIGN_IN: KeyRound, LIMITS: SlidersHorizontal, STORAGE: Cloud,
+  GENERAL: SlidersHorizontal, EXECUTION: Play, RUNTIMES: Wrench, PROJECT_ACCESS: FolderLock, ABOUT: Info,
+};
 
 function Rows({ rows }: { rows: [label: string, value: ReactNode][] }) {
   return (
@@ -172,18 +181,37 @@ export function SettingsView({ session, tab: requested, onOpenReport, onChooseFo
   const closed = (!admin && ADMIN_TABS.includes(requested)) || (!owner && OWNER_TABS.includes(requested));
   const tab = closed ? "PROFILE" : requested;
 
+  // The highlight slides to the chosen entry.
+  const nav = useRef<HTMLElement>(null);
+  const [mark, setMark] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const entry = nav.current?.querySelector<HTMLElement>("[aria-current=page]");
+      if (entry) setMark({ x: entry.offsetLeft, y: entry.offsetTop, width: entry.offsetWidth, height: entry.offsetHeight });
+    };
+    place();
+    // On a phone the menu is a row: the chosen entry comes into view.
+    const chosen = nav.current?.querySelector<HTMLElement>("[aria-current=page]");
+    if (chosen) nav.current?.scrollTo({ left: chosen.offsetLeft - 12 });
+    const watch = new ResizeObserver(place);
+    if (nav.current) watch.observe(nav.current);
+    return () => watch.disconnect();
+  }, [tab]);
+
   return (
     <div className="qn-page">
       <PageHeader title="Settings" />
-      <div className="grid items-start gap-6 lg:grid-cols-[190px_minmax(0,860px)]">
-        <nav aria-label="Settings" className="flex gap-x-6 overflow-x-auto lg:sticky lg:top-6 lg:block">
+      <div className="grid items-start gap-6 lg:grid-cols-[200px_minmax(0,860px)]">
+        <nav ref={nav} aria-label="Settings" className="relative flex gap-x-6 overflow-x-auto lg:sticky lg:top-6 lg:block">
+          {mark && <span aria-hidden className="absolute left-0 top-0 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)] transition-[transform,width] duration-300" style={{ width: mark.width, height: mark.height, transform: `translate(${mark.x}px, ${mark.y}px)`, transitionTimingFunction: "var(--ease)" }} />}
           {GROUPS.filter((group) => (admin || !group.admin) && (owner || !group.owner)).map((group) => (
             <div key={group.title} className="shrink-0 pb-4">
               <div className="px-2.5 pb-1 text-[11.5px] text-[var(--text-quaternary)]">{group.title}</div>
-              {group.tabs.map((item) => (
-                <a key={item.id} href={formatRoute({ view: "SETTINGS", tab: item.id })} aria-current={tab === item.id ? "page" : undefined}
-                  className={`block whitespace-nowrap rounded-control px-2.5 py-1.5 text-[13px] transition-colors ${tab === item.id ? "bg-[var(--fill-secondary)] font-semibold" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}>{item.label}</a>
-              ))}
+              {group.tabs.map((item) => {
+                const Icon = ICONS[item.id];
+                return <a key={item.id} href={formatRoute({ view: "SETTINGS", tab: item.id })} aria-current={tab === item.id ? "page" : undefined}
+                  className={`relative flex items-center gap-2.5 whitespace-nowrap rounded-control px-2.5 py-1.5 text-[13px] transition-colors ${tab === item.id ? "font-semibold text-[var(--accent-strong)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)] hover:text-[var(--text-primary)]"}`}><Icon size={15} strokeWidth={1.8} className="shrink-0" />{item.label}</a>;
+              })}
             </div>
           ))}
         </nav>
@@ -199,9 +227,7 @@ export function SettingsView({ session, tab: requested, onOpenReport, onChooseFo
               : tab === "NOTIFICATIONS" ? <NotificationsSettings onOpenReport={onOpenReport} />
                 : tab === "AI" || tab === "EMAIL" || tab === "SIGN_IN" || tab === "STORAGE" ? <ConfigSettings section={tab === "AI" ? "ai" : tab === "EMAIL" ? "email" : tab === "STORAGE" ? "storage" : "signin"} currentEmail={session.user.email} />
                   : tab === "APPEARANCE" ? (
-                    <Section title="Appearance" description="Saved in this browser">
-                      <Segmented<ThemeMode> label="Theme" value={theme} onChange={setTheme} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
-                    </Section>
+                    <AppearanceSettings value={theme} onChange={setTheme} />
                   ) : HOSTED ? <HostedAbout /> : <ServerSettings tab={tab} />}
         </div>
       </div>
