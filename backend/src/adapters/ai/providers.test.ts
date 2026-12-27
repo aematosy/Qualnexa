@@ -196,3 +196,23 @@ test("Gemini is asked to reason little, and asked again without it if the model 
   await ask();
   assert.deepEqual(bodies.map((body) => body.reasoning_effort), ["low", undefined, undefined]);
 });
+
+test("in a chat Gemini reasons as little as its model allows", async () => {
+  const seen: unknown[] = [];
+  const provider = (accepted: string[]) => new OpenAiCompatibleProvider("gemini", "gemini-x", "https://example.test", {
+    apiKey: "k", reasoning: "low",
+    fetch: (async (_url: unknown, init: RequestInit) => {
+      const { reasoning_effort: effort } = JSON.parse(String(init.body)) as { reasoning_effort?: string };
+      seen.push(effort);
+      const ok = accepted.includes(effort ?? "");
+      return new Response(JSON.stringify(ok ? { choices: [{ message: { content: "OK" }, finish_reason: "stop" }] } : [{ error: { message: "Invalid value" } }]), { status: ok ? 200 : 400, headers: { "content-type": "application/json" } });
+    }) as typeof fetch,
+  });
+  const ask = (from: OpenAiCompatibleProvider, quick: boolean) => from.complete({ system: "s", quick, messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] });
+  await ask(provider(["minimal"]), true);
+  const strict = provider(["low"]);
+  await ask(strict, true);
+  await ask(strict, true);
+  await ask(strict, false);
+  assert.deepEqual(seen, ["minimal", "minimal", "low", "low", "low"]);
+});

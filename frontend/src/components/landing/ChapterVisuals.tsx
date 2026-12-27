@@ -32,7 +32,7 @@ export function ConnectVisual({ hosted }: { hosted: boolean }) {
   return (
     <div className="ql-show" aria-hidden>
       <div className="ql-steps">{steps.map((step, index) => <div key={step} className="ql-card ql-step">{step}<i style={at(0.2 + index * 1.1)} /></div>)}</div>
-      <div className="ql-card ql-code">{code.map((line, index) => <span key={line} style={at(0.5 + index * 0.38)}>{line}</span>)}</div>
+      <div className="ql-card ql-code">{code.map((line, index) => <span key={line} style={at(0.2 + index * 0.09)}>{line}</span>)}</div>
     </div>
   );
 }
@@ -50,7 +50,7 @@ export function TimelineVisual() {
       {LANES.map((lane, row) => (
         <div key={lane.name} className="ql-card ql-lane">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4"><b>{lane.name}</b><small>{lane.text}</small></div>
-          <div className="ql-runs">{Array.from({ length: 12 }, (_, index) => <span key={index} style={at(0.2 + index * 0.14 + row * 0.3, lane.failed.includes(index) ? RED : GREEN)} />)}</div>
+          <div className="ql-runs">{Array.from({ length: 12 }, (_, index) => <span key={index} style={at(0.15 + index * 0.05 + row * 0.12, lane.failed.includes(index) ? RED : GREEN)} />)}</div>
         </div>
       ))}
     </div>
@@ -75,7 +75,7 @@ export function AlertVisual() {
             return <g key={x}><path d={path} className="ql-wire" vectorEffect="non-scaling-stroke" /><path d={path} pathLength={100} className="ql-packet" style={{ animationDelay: `${index * 0.3}s` }} /></g>;
           })}
         </svg>
-        <div className="ql-targets">{TARGETS.map(({ name, icon: Icon }, index) => <div key={name} className="ql-card ql-target" style={at(1.3 + index * 0.3)}><Icon />{name}</div>)}</div>
+        <div className="ql-targets">{TARGETS.map(({ name, icon: Icon }, index) => <div key={name} className="ql-card ql-target" style={at(1.4 + index * 0.3)}><Icon />{name}</div>)}</div>
       </div>
     </div>
   );

@@ -42,9 +42,33 @@ function Steps({ steps, live }: { steps: AgentStep[]; live: boolean }) {
   );
 }
 
+const PATIENCE = 20;
+
+/** What it is doing and, when it takes a while, for how long. */
+function Waiting({ turn }: { turn: AiTurn }) {
+  const [seconds, setSeconds] = useState(0);
+  const last = turn.steps.at(-1);
+
+  useEffect(() => {
+    // Since it is seen: the clock of the server may differ.
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div>
+      <p className="qc-thinking"><span role="status">{last ? DOING[last.tool]?.[0] ?? "Working" : "Reading your results"}</span>{seconds >= 4 && <span className="tabular-nums"> · {seconds} s</span>}</p>
+      {seconds >= PATIENCE && <p className="mt-1 text-[12.5px] text-[var(--text-tertiary)]">{turn.model} is slow to answer now. You can wait, or stop it and choose another AI.</p>}
+    </div>
+  );
+}
+
+const tookOf = (turn: AiTurn) => (turn.finishedAt ? Math.max(1, Math.round((Date.parse(turn.finishedAt) - Date.parse(turn.startedAt)) / 1000)) : undefined);
+
 function Turn({ turn, onRetry }: { turn: AiTurn; onRetry?: (() => void) | undefined }) {
   const running = turn.status === "RUNNING";
-  const last = turn.steps.at(-1);
+  const took = tookOf(turn);
   return (
     <article className="qc-turn">
       <div className="qc-question">
@@ -56,10 +80,10 @@ function Turn({ turn, onRetry }: { turn: AiTurn; onRetry?: (() => void) | undefi
         <div className="min-w-0 flex-1">
           <Steps steps={turn.steps} live={running} />
           {turn.answer && <div className="qc-answer" data-writing={running}><Markdown text={turn.answer} /></div>}
-          {running && !turn.answer && <p className="qc-thinking" role="status">{last ? DOING[last.tool]?.[0] ?? "Working" : "Thinking"}</p>}
+          {running && !turn.answer && <Waiting turn={turn} />}
           {turn.status === "FAILED" && <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--badge-red-text)]"><TriangleAlert size={14} className="shrink-0" /><span className="min-w-0 flex-1 break-words">{turn.error}</span>{onRetry && <button type="button" onClick={onRetry} className="qn-btn qn-btn-secondary qn-btn-sm">Try again</button>}</div>}
           {!running && (turn.answer || turn.status === "STOPPED") && (
-            <footer className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[var(--text-quaternary)]">{turn.answer && <CopyButton value={turn.answer} label="Copy the answer" />}{turn.status === "STOPPED" && <span>You stopped it ·</span>}<span>{turn.model}</span></footer>
+            <footer className="mt-2 flex items-center gap-1.5 text-[11.5px] text-[var(--text-quaternary)]">{turn.answer && <CopyButton value={turn.answer} label="Copy the answer" />}{turn.status === "STOPPED" && <span>You stopped it ·</span>}<span>{turn.model}{took ? ` · ${took} s` : ""}</span></footer>
           )}
         </div>
       </div>

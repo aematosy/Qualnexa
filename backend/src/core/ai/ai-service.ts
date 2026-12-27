@@ -69,6 +69,7 @@ import {
 
 import {
   CHAT_TOOLS,
+  chatSnapshot,
   compareWithLastPassed,
   INVESTIGATION_TOOLS,
   SKILLS,
@@ -547,8 +548,10 @@ export class AiService {
     const asked: AiMessage[] = [...conversation.messages, { role: "user", content: [{ type: "text", text }] }];
 
     try {
+      const [snapshot, teamRules] = await Promise.all([chatSnapshot(turn.about?.executionId), this.teamRules()]);
       const result = await runAgent(provider, {
-        system: [ASSISTANT_SYSTEM, "Open the skill of the tool or of the kind of question before explaining a failure.", guidanceText({ skills: [], teamRules: await this.teamRules() })].filter(Boolean).join("\n\n"),
+        quick: true,
+        system: [ASSISTANT_SYSTEM, "Open the skill of the tool or of the kind of question before explaining a failure.", guidanceText({ skills: [], teamRules }), snapshot].filter(Boolean).join("\n\n"),
         messages: asked,
         tools: [...CHAT_TOOLS, skillTool([])],
         signal: live?.stop.signal,

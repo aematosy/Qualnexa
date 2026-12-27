@@ -139,6 +139,14 @@ El asistente SHALL responder preguntas sobre los resultados usando únicamente h
 - **WHEN** se pregunta qué falló en las últimas ejecuciones
 - **THEN** el asistente consulta las ejecuciones y sus fallos con herramientas y responde citando proyectos y tests reales
 
+### Requirement: Respuesta rápida en el chat
+
+Cada pregunta del chat SHALL llegar al modelo con la calidad de los últimos 7 días, las últimas ejecuciones y, si la pregunta es de una ejecución, sus datos. Al modelo se le SHALL pedir el menor razonamiento que admita y MUST repetirse la petición con más si lo rechaza. Mientras espera, el chat SHALL mostrar los segundos y, si tarda, avisar.
+
+#### Scenario: El modelo no admite razonar tan poco
+- **WHEN** el modelo rechaza el nivel mínimo
+- **THEN** se le pregunta con el nivel bajo, sin error para la persona
+
 ### Requirement: Secretos fuera del proveedor
 
 Antes de enviar logs, mensajes o código al proveedor, el sistema SHALL ocultar los valores que parecen secretos (contraseñas, tokens, cabeceras `Authorization`, claves de API).

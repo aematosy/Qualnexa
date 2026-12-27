@@ -34,6 +34,8 @@ export interface AiCompletionRequest {
   /** JSON Schema the final answer must follow (structured output). */
   responseSchema?: Record<string, unknown> | undefined;
   maxTokens?: number | undefined;
+  /** Someone is waiting in a chat: reason as little as the model allows. */
+  quick?: boolean | undefined;
   /** Asks for the answer as it is written; gets each new piece of text. */
   onText?: ((piece: string) => void) | undefined;
   /** Someone stopped waiting for the answer. */

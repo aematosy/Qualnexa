@@ -75,7 +75,7 @@ const HOSTED_CHAPTERS: Chapter[] = [
   {
     id: "team",
     title: "Share",
-    text: "One private space for the team, open from any browser. Only invited people can enter.",
+    text: "One place for the whole team, open from any browser. Only invited people can enter.",
     items: [
       { title: "Your team", text: "Administrators invite people and choose what each one can manage." },
       { title: "Your alerts", text: "Slack, Microsoft Teams or email when a run fails, a test regresses or the pass rate drops." },
@@ -220,12 +220,12 @@ export function LandingPage() {
             <div className="ql-wrap ql-split" data-flip={index % 2 === 1}>
               <div>
                 <h2 className="ql-heading ql-reveal">{chapter.title}</h2>
-                <p className="ql-lead ql-reveal mt-[0.9em] max-w-[34em] text-[var(--text-tertiary)]" style={wait(90)}>{chapter.text}</p>
+                <p className="ql-lead ql-reveal mt-[0.9em] max-w-[34em] text-[var(--text-tertiary)]" style={wait(40)}>{chapter.text}</p>
                 <dl className="ql-list mt-[clamp(28px,3vw,56px)]">
-                  {chapter.items.map((item, position) => <div key={item.title} className="ql-reveal" style={wait(170 + position * 100)}><dt className="ql-item">{item.title}</dt><dd className="ql-body mt-1.5 max-w-[42em] text-[var(--text-tertiary)]">{item.text}</dd></div>)}
+                  {chapter.items.map((item, position) => <div key={item.title} className="ql-reveal" style={wait(80 + position * 50)}><dt className="ql-item">{item.title}</dt><dd className="ql-body mt-1.5 max-w-[42em] text-[var(--text-tertiary)]">{item.text}</dd></div>)}
                 </dl>
               </div>
-              <div className="ql-reveal" style={wait(200)}>{VISUALS[index]}</div>
+              <div className="ql-reveal" style={wait(60)}>{VISUALS[index]}</div>
             </div>
           </OnScreen>
         ))}

@@ -189,6 +189,12 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 
   private reasoning: "low" | undefined;
+  /** Only some models of the provider reason this little. */
+  private minimal = true;
+
+  private effort(request: AiCompletionRequest): "minimal" | "low" | undefined {
+    return this.reasoning && request.quick && this.minimal ? "minimal" : this.reasoning;
+  }
 
   private get label(): string {
     return this.options.label ?? this.id;
@@ -200,8 +206,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
     } catch (error) {
       // Not every model of the provider lets this be chosen.
       if (!(error instanceof ReasoningRejected)) throw error;
-      this.reasoning = undefined;
-      return this.answer(request);
+      if (this.effort(request) === "minimal") this.minimal = false;
+      else this.reasoning = undefined;
+      return this.complete(request);
     }
   }
 
@@ -226,12 +233,13 @@ export class OpenAiCompatibleProvider implements AiProvider {
     const schema = request.responseSchema;
     const system = schema && format !== "json_schema" ? `${request.system}${schemaInstructions(schema)}` : request.system;
     const hasTools = Boolean(request.tools && request.tools.length > 0);
+    const effort = this.effort(request);
     const body = {
       ...(this.options.auth === "api-key" ? {} : { model: this.model }),
       messages: toChatMessages(system, request.messages, this.id),
       // The current models of OpenAI refuse the earlier name.
       [this.id === "openai" || this.id === "azure-openai" ? "max_completion_tokens" : "max_tokens"]: request.maxTokens ?? 8_000,
-      ...(this.reasoning ? { reasoning_effort: this.reasoning } : {}),
+      ...(effort ? { reasoning_effort: effort } : {}),
       ...(request.onText ? { stream: true, ...(this.id === "mistral" ? {} : { stream_options: { include_usage: true } }) } : {}),
       ...(hasTools
         ? { tools: (request.tools ?? []).map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } })) }
@@ -275,8 +283,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
       : (await response.json().catch(() => ({}))) as ChatResponse;
 
     if (!response.ok) {
-      const detail = (typeof payload.error === "object" ? payload.error?.message : undefined) ?? response.statusText;
-      if (this.reasoning && response.status === 400 && /reasoning|thinking/i.test(detail)) throw new ReasoningRejected(detail);
+      // Gemini may send its error inside a list.
+      const failure = (Array.isArray(payload) ? (payload as ChatResponse[])[0] : payload)?.error;
+      const detail = (typeof failure === "object" ? failure?.message : undefined) ?? response.statusText;
+      if (effort && response.status === 400 && (effort === "minimal" || /reasoning|thinking/i.test(detail))) throw new ReasoningRejected(detail);
       if (schema && isFormatRejection(response.status, detail)) throw new FormatRejected(`${this.label} does not accept structured output for ${this.model}: ${detail}`);
       if (hasTools && isToolRejection(response.status, detail)) {
         throw new AiResponseError(`The model ${this.model} of ${this.label} does not support tools, which Ask Qualnexa needs: choose another model in Settings → AI provider.`);

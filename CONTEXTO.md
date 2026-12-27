@@ -244,6 +244,11 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.32.5 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; sin cambios en el Agent)
+
+- **Chat más rápido:** `chatSnapshot` da al modelo los datos básicos con la pregunta (se ahorra la vuelta de pedirlos) y `quick` pide a Gemini `reasoning_effort: minimal`, que solo admite `gemini-4-helium`; si otro lo rechaza, `low`. El chat muestra los segundos mientras espera y al terminar. Sin medir con Gemini real.
+- **Portada:** cada capítulo ocupa una pantalla bajo la barra (`100svh`), con tamaños según el alto de la ventana. Los dibujos ya no se vacían en cada vuelta.
+
 ### 1.32.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **AI Insights vuelve a donde se estaba** (`lib/remembered.ts`): pestaña, proyecto, periodo, ejecución fallida, conversación y pregunta a medio escribir. Se guarda en `sessionStorage` (solo esa pestaña del navegador) y se borra al cerrar sesión. Un enlace a una ejecución manda hasta que se cambia de pestaña.

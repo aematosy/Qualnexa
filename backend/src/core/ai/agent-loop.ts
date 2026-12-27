@@ -87,6 +87,7 @@ export async function runAgent(
     /** The answer as it is written. Starts again when the model goes on to use more tools. */
     onDraft?: ((text: string) => void) | undefined;
     signal?: AbortSignal | undefined;
+    quick?: boolean | undefined;
     /** Counts here what is spent, also when it does not finish. */
     usage?: AiUsage | undefined;
   },
@@ -105,6 +106,7 @@ export async function runAgent(
     tools: options.tools.map((tool) => tool.definition),
     ...(onDraft ? { onText: (piece: string) => { draft += piece; onDraft(draft); } } : {}),
     ...(signal ? { signal } : {}),
+    ...(options.quick ? { quick: true } : {}),
   });
 
   if (provider.converse) {

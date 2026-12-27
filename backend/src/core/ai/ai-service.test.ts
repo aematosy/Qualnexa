@@ -284,6 +284,9 @@ test("a question about an execution carries which one it is", async () => {
   assert.equal(done?.turns[0]?.question, "Why did it fail?");
   assert.equal(done?.turns[0]?.about?.executionId, "exec-1");
   assert.match(JSON.stringify(requests[0]?.messages[0]), /About execution exec-1/);
+  // The model starts with the data, without asking for them first.
+  assert.match(requests[0]?.system ?? "", /Quality of the last 7 days[\s\S]*Latest executions[\s\S]*The execution of the question[\s\S]*exec-1/);
+  assert.equal(requests[0]?.quick, true);
   await assert.rejects(service.ask("And this?", { executionId: "nope" }), /not found/i);
 });
 
