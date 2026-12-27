@@ -77,7 +77,12 @@ Un `ADMIN` SHALL poder fijar cuántos días se conservan los archivos y cuántos
 
 ### Requirement: Reportes que se abren
 
-El sistema SHALL abrir en el navegador los reportes HTML de una ejecución, sueltos o dentro de un ZIP, a quien tenga sesión. La página MUST quedar aislada: sin acceso a la sesión, a la API ni al almacenamiento de Qualnexa. Su dirección SHALL servir solo para ese reporte y caducar.
+El sistema SHALL abrir en el navegador los reportes HTML de una ejecución, sueltos o dentro de un ZIP, a quien tenga sesión. La página MUST quedar aislada: sin acceso a la sesión, a la API ni al almacenamiento de Qualnexa. Su dirección SHALL servir solo para ese reporte y caducar. SHALL cargar estilos, scripts, fuentes e imágenes de bibliotecas públicas conocidas, y MUST NOT hacer peticiones a otros sitios.
+
+#### Scenario: Reporte con estilos de internet
+
+- **WHEN** se abre un reporte de ExtentReports, que enlaza sus estilos en jsDelivr
+- **THEN** se ve con su diseño
 
 #### Scenario: Reporte de Karate en un ZIP
 

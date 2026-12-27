@@ -12,14 +12,27 @@ const TYPES: Record<string, string> = {
   webm: "video/webm", mp4: "video/mp4", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", eot: "application/vnd.ms-fontobject", pdf: "application/pdf", zip: "application/zip",
 };
 
+/** Public libraries that report tools link to instead of including them: ExtentReports, Bootstrap, jQuery, charts and fonts. */
+const LIBRARIES = [
+  "cdn.jsdelivr.net", "cdnjs.cloudflare.com", "unpkg.com", "code.jquery.com", "ajax.googleapis.com",
+  "stackpath.bootstrapcdn.com", "maxcdn.bootstrapcdn.com", "netdna.bootstrapcdn.com", "use.fontawesome.com",
+  "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com",
+  "cdn.datatables.net", "code.highcharts.com", "cdn.plot.ly",
+].map((host) => `https://${host}`).join(" ");
+
 /**
  * A report is a page Qualnexa did not write. `sandbox` without
  * `allow-same-origin` gives it an origin of its own: its scripts run, but
- * they cannot use the session, the API or the storage of Qualnexa.
+ * they cannot use the session, the API or the storage of Qualnexa. It takes
+ * styles, scripts, fonts and images from the public libraries, and cannot
+ * send requests to any other place.
  */
-const POLICY = [
+export const POLICY = [
   "sandbox allow-scripts allow-popups allow-modals allow-downloads",
   "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'",
+  ...["script-src", "style-src"].map((kind) => `${kind} 'self' data: blob: 'unsafe-inline' 'unsafe-eval' ${LIBRARIES}`),
+  ...["font-src", "img-src"].map((kind) => `${kind} 'self' data: blob: ${LIBRARIES}`),
+  "connect-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

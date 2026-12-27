@@ -244,6 +244,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.30.4 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia la web)
+
+- **Reportes con estilos de internet** (`report-routes.ts`): ExtentReports salía sin diseño porque la política de la página bloqueaba sus CDN. Se permiten estilos, scripts, fuentes e imágenes de una lista de bibliotecas públicas; `connect-src` sigue cerrado y la página sigue aislada de la sesión.
+
 ### 1.30.3 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, solo cambia el Agent)
 
 - **La ventana de carpetas a veces no respondía al abrirse** (`panel.rs`): el Agent quedaba activo y su ventana sin foco, y macOS ignora que se vuelva a pedir. Al abrirse se comprueba y se recupera. El estado se reprodujo en una app de prueba; en el uso real lo confirma el usuario.

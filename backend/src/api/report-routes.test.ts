@@ -97,6 +97,9 @@ test("a report opens with a pass, in a page that cannot act as the visitor", asy
   const policy = String(page.headers["content-security-policy"]);
   assert.match(policy, /^sandbox allow-scripts/);
   assert.doesNotMatch(policy, /allow-same-origin/);
+  // The libraries of the reports are loaded; nothing is sent out.
+  assert.match(policy, /style-src [^;]*https:\/\/cdn\.jsdelivr\.net/);
+  assert.match(policy, /connect-src 'self' data: blob:;/);
 
   const at = (path: string) => address.replace("index.html", path);
   assert.match(String((await app.inject(at("res/app.js"))).headers["content-type"]), /javascript/);
