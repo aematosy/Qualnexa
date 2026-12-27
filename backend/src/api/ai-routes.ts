@@ -1,6 +1,11 @@
+import {
+  PassThrough,
+} from "node:stream";
+
 import type {
   FastifyInstance,
   FastifyReply,
+  FastifyRequest,
 } from "fastify";
 
 import {
@@ -34,7 +39,13 @@ const latestSchema = z.object({
   subjects: z.string().min(1).transform((value) => value.split(",").map((item) => item.trim()).filter(Boolean).slice(0, 200)),
 });
 
-const askSchema = z.object({ message: z.string().min(1).max(4_000) });
+const askSchema = z.object({
+  message: z.string().min(1).max(4_000),
+  provider: z.string().max(40).optional(),
+  executionId: z.string().min(1).max(100).optional(),
+});
+
+const LIVE_EVERY_MS = 60;
 
 function fail(reply: FastifyReply, error: unknown) {
   if (error instanceof AiNotConfiguredError) {
@@ -96,41 +107,106 @@ export async function aiRoutes(
     }
   });
 
-  app.get("/api/ai/conversations", async () => service.listConversations());
+  app.get("/api/ai/choices", async () => service.choices());
 
-  app.get("/api/ai/conversations/:id", async (request, reply) => {
+  app.get("/api/ai/conversations", async (request) => service.listConversations(request.account?.id));
+
+  const conversationRoute = "/api/ai/conversations/:id";
+  const idOf = (request: FastifyRequest) => (request.params as { id: string }).id;
+
+  app.get(conversationRoute, async (request, reply) => {
     try {
-      return strip(await service.getConversation((request.params as { id: string }).id));
+      return strip(await service.getConversation(idOf(request), request.account?.id));
     } catch (error) {
       return fail(reply, error);
     }
   });
 
-  app.post("/api/ai/conversations", async (request, reply) => {
-    const parsed = askSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ message: "message is required (max 4000 characters)." });
-
+  app.delete(conversationRoute, async (request, reply) => {
     try {
-      return reply.code(202).send(strip(await service.ask(parsed.data.message)));
+      await service.deleteConversation(idOf(request), request.account?.id);
+      return reply.code(204).send();
     } catch (error) {
       return fail(reply, error);
     }
   });
 
-  app.post("/api/ai/conversations/:id/messages", async (request, reply) => {
+  const ask = async (request: FastifyRequest, reply: FastifyReply, conversationId?: string) => {
     const parsed = askSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ message: "message is required (max 4000 characters)." });
+    const { message, ...options } = parsed.data;
 
     try {
-      return reply.code(202).send(strip(await service.ask(parsed.data.message, (request.params as { id: string }).id)));
+      return reply.code(202).send(strip(await service.ask(message, { ...options, conversationId, owner: request.account?.id })));
     } catch (error) {
       return fail(reply, error);
     }
+  };
+
+  app.post("/api/ai/conversations", (request, reply) => ask(request, reply));
+  app.post(`${conversationRoute}/messages`, (request, reply) => ask(request, reply, idOf(request)));
+
+  app.post(`${conversationRoute}/stop`, async (request, reply) => {
+    try {
+      await service.stop(idOf(request), request.account?.id);
+      return reply.code(204).send();
+    } catch (error) {
+      return fail(reply, error);
+    }
+  });
+
+  // The answer while it is written: its steps and each new piece of text.
+  app.get(`${conversationRoute}/live`, async (request, reply) => {
+    const id = idOf(request);
+    try {
+      await service.getConversation(id, request.account?.id);
+    } catch (error) {
+      return fail(reply, error);
+    }
+
+    const stream = new PassThrough();
+    const send = (event: string, data: unknown) => stream.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    let sent = "";
+    let steps = -1;
+    let timer: NodeJS.Timeout | undefined;
+
+    const flush = () => {
+      timer = undefined;
+      const live = service.live(id);
+      if (!live) {
+        send("done", {});
+        close();
+        return;
+      }
+      if (live.turn.steps.length !== steps) {
+        steps = live.turn.steps.length;
+        send("steps", live.turn.steps);
+      }
+      if (live.draft !== sent) {
+        // The first piece of a connection carries all of it: the browser may be coming back.
+        const more = sent !== "" && live.draft.startsWith(sent);
+        send("text", { text: more ? live.draft.slice(sent.length) : live.draft, ...(more ? {} : { restart: true }) });
+        sent = live.draft;
+      }
+    };
+    const stopWatching = service.watch(id, () => { timer ??= setTimeout(flush, LIVE_EVERY_MS); });
+    // Proxies close what stays silent.
+    const alive = setInterval(() => stream.write(": \n\n"), 20_000);
+    const close = () => {
+      clearTimeout(timer);
+      clearInterval(alive);
+      stopWatching?.();
+      stream.end();
+    };
+    request.raw.on("close", close);
+    flush();
+
+    return reply.type("text/event-stream; charset=utf-8").header("Cache-Control", "no-store").header("X-Accel-Buffering", "no").send(stream);
   });
 }
 
 /** The provider-level history stays on the server. */
-function strip<T extends { messages?: unknown }>(conversation: T): Omit<T, "messages"> {
-  const { messages: _messages, ...rest } = conversation;
+function strip<T extends { messages?: unknown; owner?: unknown }>(conversation: T): Omit<T, "messages" | "owner"> {
+  const { messages: _messages, owner: _owner, ...rest } = conversation;
   return rest;
 }

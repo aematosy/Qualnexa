@@ -244,6 +244,16 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.31.0 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`; solo cambia la web)
+
+- **Chat nuevo en AI Insights** (`components/ai/ChatPanel.tsx`, `ai-chat.css`): la respuesta aparece mientras se escribe (SSE en `/api/ai/conversations/:id/live`), se puede detener, y se elige la IA junto a la pregunta. Las conversaciones son de cada persona.
+- **Conexión guiada de la IA** (`ConnectAiDialog.tsx`): Claude, OpenAI, Gemini y GitHub Copilot; clave, modelo y una pregunta de comprobación. La primera que se conecta es también la de los análisis; las demás se guardan en `QUALNEXA_AI_MODELS`.
+- **GitHub Copilot** con su SDK oficial (`copilot-provider.ts`, dependencia opcional fijada en 1.0.34, unos 200 MB en disco y 46 MB de memoria en reposo). Lanza su propio proceso en modo vacío. Es la única excepción a no lanzar procesos en la web publicada, y no ejecuta nada de los proyectos.
+- **"Ask about this run"** en el informe de cada ejecución terminada.
+- **Qualnexa por MCP** (`mcp-routes.ts`, `core/connections/app-connections.ts`, tabla `app_connections`): Claude, Codex, Copilot en VS Code y Antigravity leen Qualnexa con el plan de cada persona. Permiso con Allow, solo lectura, se desconecta desde "Your AI apps".
+- **Por qué dos caminos:** Claude Pro/Max y Antigravity no permiten usar su cuenta desde aplicaciones de terceros, así que en el chat van con clave de API y con su plan entran por MCP.
+- **Comprobado:** pruebas del backend y del frontend, recorrido en navegador con un servidor local que imita a OpenAI, y conexión, lectura y renovación con los dos clientes oficiales de MCP. **Sin comprobar:** proveedores reales con clave real, y las aplicaciones Claude, Codex, VS Code y Antigravity.
+
 ### 1.30.5 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - Integraciones rediseñada: separa los pipelines (GitHub Actions, GitLab, Jenkins u otro) de los proyectos de una computadora, que no necesitan llave. Conectar un pipeline son cuatro pasos (dónde corre, su llave y dónde guardarla, qué pegar según la herramienta, esperar el primer resultado) y la página cambia sola cuando llega. `GET /api/integrations` da el estado; hubo que añadirla a la lista de `hosted-guard.ts`. El script de publicación busca también el HTML en `target/reports`. Probado en local con el script real y una copia de REST Assured (16 tests); no con un pipeline real de GitHub, GitLab o Jenkins.

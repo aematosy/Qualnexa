@@ -39,7 +39,7 @@ function scripted(completions: Partial<AiCompletion>[]): AiProvider & { requests
     model: "test-model",
     requests,
     async complete(request) {
-      requests.push(structuredClone(request));
+      requests.push({ ...request, messages: structuredClone(request.messages) });
       const next = completions[index++] ?? {};
       return { content: [], stopReason: "end", usage: { inputTokens: 10, outputTokens: 5 }, model: "test-model", ...next };
     },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ChevronRight, Download, ExternalLink, FileChartColumn, FileText, History, Search, Sparkles, SquareTerminal } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, ExternalLink, FileChartColumn, FileText, History, Search, MessagesSquare, Sparkles, SquareTerminal } from "lucide-react";
 
 import type { ExecutionArtifact, ExecutionJob, ExecutionTestResult, ExecutionTrigger } from "../../types/execution-job";
 import type { TestHistoryTarget } from "../../types/comparison";
@@ -192,11 +192,12 @@ interface Props {
   onOpenProject: (projectId: string) => void;
   onOpenLog: (executionId: string) => void;
   onAnalyze: (executionId: string) => void;
+  onAsk: (executionId: string) => void;
   onOpenTestHistory: (target: TestHistoryTarget) => void;
 }
 
 /** What happened in one execution. */
-export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpenProject, onOpenLog, onAnalyze, onOpenTestHistory }: Props) {
+export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpenProject, onOpenLog, onAnalyze, onAsk, onOpenTestHistory }: Props) {
   const { job, error, reload } = useExecution(executionId);
   const [filter, setFilter] = useState<TestFilter>("ALL");
 
@@ -232,6 +233,7 @@ export function RunDetailView({ executionId, projectId, backLabel, onBack, onOpe
             {pipeline && <a href={pipeline} target="_blank" rel="noopener noreferrer" className="qn-btn qn-btn-secondary"><ExternalLink size={14} />Open pipeline</a>}
             {report >= 0 && <a href={reportUrl(job, report)} target="_blank" rel="noopener noreferrer" className={`qn-btn ${failed ? "qn-btn-secondary" : "qn-btn-primary"}`}><FileChartColumn size={15} />HTML report</a>}
             <button type="button" onClick={() => onOpenLog(job.id)} className="qn-btn qn-btn-secondary"><SquareTerminal size={15} />Log</button>
+            {!isActive(job.status) && <button type="button" onClick={() => onAsk(job.id)} className="qn-btn qn-btn-secondary"><MessagesSquare size={14} />Ask about this run</button>}
             {failed && <button type="button" onClick={() => onAnalyze(job.id)} className="qn-btn qn-btn-primary"><Sparkles size={14} />Analyze with AI</button>}
           </div>
         </header>

@@ -29,9 +29,11 @@ export type ProjectTab = "OVERVIEW" | "RUNS";
 export type AppRoute =
   | { view: "SECTION"; section: Exclude<Section, "SETTINGS" | "AI_INSIGHTS"> }
   | { view: "SETTINGS"; tab: SettingsTab }
-  | { view: "AI"; executionId?: string }
+  | { view: "AI"; executionId?: string; tab?: "ASK" | "APPS" }
   /** An Agent asks to connect its computer. */
   | { view: "PAIR"; pairingId: string }
+  /** An AI app asks to read this Qualnexa. */
+  | { view: "CONNECT_APP"; request: string }
   | { view: "PROJECT"; projectId: string; tab: ProjectTab }
   /** `projectId` is set when the run was opened from its project. */
   | { view: "RUN"; executionId: string; projectId?: string };
@@ -60,6 +62,9 @@ export function parseRoute(hash: string): AppRoute {
 
   if (root === "reports" && id) return { view: "RUN", executionId: id };
   if (root === "pair" && id) return { view: "PAIR", pairingId: id };
+  if (root === "connect-app" && id) return { view: "CONNECT_APP", request: id };
+  if (root === "ai" && id === "apps") return { view: "AI", tab: "APPS" };
+  if (root === "ai" && id === "ask" && child) return { view: "AI", tab: "ASK", executionId: child };
   if (root === "ai") return id ? { view: "AI", executionId: id } : { view: "AI" };
 
   if (root === "settings") {
@@ -77,7 +82,11 @@ export function formatRoute(route: AppRoute): string {
   switch (route.view) {
     case "SECTION": return `#/${SECTIONS[route.section]}`;
     case "SETTINGS": return `#/settings/${route.tab.toLowerCase().replaceAll("_", "-")}`;
-    case "AI": return route.executionId ? `#/ai/${id(route.executionId)}` : "#/ai";
+    case "AI":
+      if (route.tab === "APPS") return "#/ai/apps";
+      if (route.tab === "ASK" && route.executionId) return `#/ai/ask/${id(route.executionId)}`;
+      return route.executionId ? `#/ai/${id(route.executionId)}` : "#/ai";
+    case "CONNECT_APP": return `#/connect-app/${id(route.request)}`;
     case "PAIR": return `#/pair/${id(route.pairingId)}`;
     case "PROJECT": return `#/projects/${id(route.projectId)}${route.tab === "RUNS" ? "/runs" : ""}`;
     case "RUN": return route.projectId
@@ -92,7 +101,8 @@ export function sectionOf(route: AppRoute): Section {
     case "SECTION": return route.section;
     case "SETTINGS":
     case "PAIR": return "SETTINGS";
-    case "AI": return "AI_INSIGHTS";
+    case "AI":
+    case "CONNECT_APP": return "AI_INSIGHTS";
     case "PROJECT": return "PROJECTS";
     case "RUN": return route.projectId ? "PROJECTS" : "REPORTS";
   }

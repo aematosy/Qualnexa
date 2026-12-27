@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useState,
 } from "react";
@@ -8,7 +9,6 @@ import {
   Cloud,
   HardDrive,
   ShieldCheck,
-  TriangleAlert,
 } from "lucide-react";
 
 import type {
@@ -16,6 +16,10 @@ import type {
   Level,
   Verdict,
 } from "../../types/ai";
+
+import {
+  api,
+} from "../../lib/session";
 
 import {
   parseMarkdown,
@@ -65,16 +69,16 @@ export function ConfidenceMeter({ value }: { value: number }) {
   );
 }
 
-export function useAiStatus() {
+export function useAiStatus(): [AiStatus | null, () => void] {
   const [status, setStatus] = useState<AiStatus | null>(null);
 
-  useEffect(() => {
-    void fetch("/api/ai/status").then(async (response) => setStatus((await response.json()) as AiStatus)).catch(() => setStatus(null));
+  const load = useCallback(() => {
+    void api<AiStatus>("/api/ai/status").then(setStatus).catch(() => setStatus(null));
   }, []);
+  useEffect(load, [load]);
 
-  return status;
+  return [status, load];
 }
-
 
 export function ProviderBadge({ status }: { status: AiStatus }) {
   const Icon = status.external ? Cloud : HardDrive;
@@ -87,16 +91,13 @@ export function ProviderBadge({ status }: { status: AiStatus }) {
   );
 }
 
-/** Shown instead of AI actions when the backend has no usable provider. */
-export function ProviderSetup({ status }: { status: AiStatus }) {
+/** Shown above the AI actions when there is no AI to answer. */
+export function ProviderSetup({ canManage, onConnect }: { canManage: boolean; onConnect: () => void }) {
   return (
-    <div className="rounded-panel border border-[var(--warning-soft-border)] bg-[var(--warning-soft-surface)] p-5">
-      <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--badge-orange-text)]">
-        <TriangleAlert size={16} />
-        AI provider not ready
-      </div>
-      <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)]">{status.detail}</p>
-      <p className="mt-3 text-[12px] text-[var(--text-secondary)]">An administrator can choose Claude, OpenAI or a local Ollama model and add its key in <strong>Settings → AI provider</strong>. It applies at once, without restarting. Keys are stored encrypted on the server and never reach the browser.</p>
+    <div className="panel mb-5 flex flex-wrap items-center gap-3 rounded-panel px-4 py-3.5">
+      <Bot size={18} className="shrink-0 text-[var(--accent-strong)]" />
+      <p className="min-w-0 flex-1 text-[13.5px]">{canManage ? "Connect an AI to start these analyses." : "Ask an administrator to connect an AI."}</p>
+      {canManage && <button type="button" onClick={onConnect} className="qn-btn qn-btn-primary">Connect an AI</button>}
     </div>
   );
 }

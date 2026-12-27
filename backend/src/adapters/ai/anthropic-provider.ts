@@ -14,9 +14,9 @@ import type {
 } from "../../core/ai/model.js";
 
 /** Models that accept server-side refusal fallbacks (`fallbacks: "default"`). */
-const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+const FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 
-type BetaMessages = Pick<Anthropic["beta"]["messages"], "create">;
+type BetaMessages = Pick<Anthropic["beta"]["messages"], "create" | "stream">;
 
 function toAnthropicMessage(message: AiMessage): Anthropic.Beta.BetaMessageParam {
   // Claude's own blocks (thinking included) go back unchanged within a tool loop.
@@ -64,8 +64,10 @@ export class AnthropicProvider implements AiProvider {
   async complete(request: AiCompletionRequest): Promise<AiCompletion> {
     const fallbacks = FALLBACK_MODELS.has(this.model);
 
-    const response = await this.messages.create({
+    const parameters = {
       model: this.model,
+      // The steps of one answer repeat everything said before: pay it once.
+      cache_control: { type: "ephemeral" as const },
       max_tokens: request.maxTokens ?? 16_000,
       system: request.system,
       messages: request.messages.map(toAnthropicMessage),
@@ -84,7 +86,12 @@ export class AnthropicProvider implements AiProvider {
       },
       // If the model declines, the API retries the same request on a fallback model.
       ...(fallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-    });
+    };
+    const options = request.signal ? { signal: request.signal } : {};
+    const { onText } = request;
+    const response = onText
+      ? await this.messages.stream(parameters, options).on("text", (piece) => onText(piece)).finalMessage()
+      : await this.messages.create(parameters, options);
 
     const content: AiContent[] = response.content.flatMap((block): AiContent[] => {
       if (block.type === "text") return [{ type: "text", text: block.text }];

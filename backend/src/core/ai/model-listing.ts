@@ -8,6 +8,10 @@ import {
   outboundFetch,
 } from "../net/outbound-fetch.js";
 
+import {
+  listCopilotModels,
+} from "../../adapters/ai/copilot-provider.js";
+
 import type {
   AiConfig,
 } from "./config.js";
@@ -70,6 +74,12 @@ export async function listProviderModels(
       }
       break;
     }
+    case "copilot":
+      if (!config.apiKey) throw new ModelListingError("Add the GitHub token first.");
+      models = [{ id: "auto", label: "Copilot chooses" }, ...await listCopilotModels(config.apiKey).catch((error: unknown) => {
+        throw new ModelListingError(error instanceof Error ? error.message : "GitHub Copilot did not answer.");
+      })];
+      break;
     case "ollama": {
       const host = (config.baseUrl ?? "http://127.0.0.1:11434/v1").replace(/\/v1\/?$/, "");
       const body = await getJson(fetchImpl, `${host}/api/tags`, {}, "Ollama") as { models?: Array<{ name?: string; details?: { parameter_size?: string } }> };

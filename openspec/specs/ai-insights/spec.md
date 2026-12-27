@@ -91,9 +91,68 @@ Cada proveedor del catálogo SHALL declarar si admite salida estructurada con JS
 
 ### Requirement: GitHub Copilot
 
-El catálogo MUST NOT incluir un proveedor que use la API interna de GitHub Copilot. Settings SHALL explicar que los modelos de GitHub se usan mediante GitHub Models con un token de GitHub.
+El catálogo SHALL ofrecer GitHub Copilot mediante su SDK oficial y un token de GitHub de quien tiene la suscripción, y MUST NOT usar su API interna. El proceso del SDK MUST arrancar sin archivos, comandos ni herramientas propias, sin recibir las variables del servidor, y solo con las herramientas de lectura de Qualnexa. Cada pregunta SHALL borrar su sesión al terminar.
 
-#### Scenario: Buscar Copilot
+#### Scenario: Token rechazado
 
-- **WHEN** un `ADMIN` busca "Copilot" en el selector de proveedores
-- **THEN** ve la explicación y el acceso a GitHub Models
+- **WHEN** un `ADMIN` guarda un token que GitHub rechaza
+- **THEN** ve que GitHub lo rechazó y qué permiso necesita, y el token no aparece en el mensaje
+
+### Requirement: Respuesta en vivo y detenible
+
+El chat SHALL mostrar la respuesta mientras se escribe y las consultas que hace el asistente. Quien preguntó SHALL poder detenerla: el turno queda `STOPPED` con lo escrito hasta entonces y la conversación puede continuar. Si el proveedor no admite envío por partes, la respuesta SHALL llegar completa.
+
+#### Scenario: Detener una respuesta
+
+- **WHEN** la persona pulsa Stop mientras se escribe
+- **THEN** la petición al proveedor se cancela y se conserva el texto recibido
+
+### Requirement: Elegir la IA en el chat
+
+El chat SHALL ofrecer las IA que tienen clave y modelo, con la principal primero. Al cambiar de IA en una conversación, la nueva SHALL recibir solo lo que se dijo. Un `ADMIN` SHALL poder conectar otra con pasos guiados (clave, modelo y una pregunta de comprobación) sin cambiar la principal.
+
+#### Scenario: Segunda IA
+
+- **WHEN** Claude es la principal y un `ADMIN` conecta Gemini
+- **THEN** el chat ofrece las dos y los análisis siguen usando Claude
+
+### Requirement: Conversaciones por persona
+
+Cada conversación SHALL pertenecer a la cuenta que la empezó: nadie más MUST verla, continuarla, detenerla ni borrarla. Las anteriores a esta regla, sin dueño, siguen visibles para el equipo.
+
+#### Scenario: Conversación de otra persona
+
+- **WHEN** alguien pide una conversación que no es suya
+- **THEN** la respuesta es que no existe
+
+### Requirement: Preguntar por una ejecución
+
+El informe de una ejecución terminada SHALL ofrecer abrir el chat con ella cargada, y la pregunta MUST enviar al asistente cuál es.
+
+#### Scenario: Ejecución fallida
+
+- **WHEN** se pulsa "Ask about this run" en una ejecución fallida
+- **THEN** el chat muestra de qué ejecución se habla y propone preguntas sobre su fallo
+
+### Requirement: Qualnexa dentro de otras aplicaciones de IA
+
+Qualnexa SHALL ofrecer sus herramientas de solo lectura por MCP (Streamable HTTP) en `/api/mcp`. Ninguna MUST ejecutar, cambiar ni borrar nada, y su salida MUST llevar los secretos ocultos. Cada conexión SHALL tener un límite de consultas por minuto.
+
+#### Scenario: Preguntar desde Claude
+
+- **WHEN** una aplicación conectada pregunta por qué falló una ejecución
+- **THEN** recibe los datos reales de esa ejecución y el enlace a su informe
+
+### Requirement: Permiso de las aplicaciones de IA
+
+Una aplicación SHALL conectarse con OAuth 2.1 y PKCE, sin copiar tokens: una persona con sesión ve quién lo pide y adónde vuelve, y pulsa Allow. La respuesta MUST ir solo a una dirección registrada. El acceso SHALL durar una hora y renovarse con rotación; una renovación antigua usada de nuevo MUST anular la conexión. Desconectarla o desactivar la cuenta MUST cortar el acceso al instante.
+
+#### Scenario: Desconectar
+
+- **WHEN** la persona pulsa Disconnect en una aplicación
+- **THEN** la siguiente petición de esa aplicación recibe 401
+
+#### Scenario: Dirección no registrada
+
+- **WHEN** se pide volver a una dirección que la aplicación no registró
+- **THEN** no se redirige a nadie y se muestra el error

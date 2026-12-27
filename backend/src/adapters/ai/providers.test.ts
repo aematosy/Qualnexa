@@ -9,6 +9,10 @@ import {
 } from "./anthropic-provider.js";
 
 import {
+  CopilotProvider,
+} from "./copilot-provider.js";
+
+import {
   OpenAiCompatibleProvider,
 } from "./openai-compatible-provider.js";
 
@@ -31,6 +35,7 @@ test("Claude: native blocks replayed, tools and structured output mapped, fallba
   const sent: any[] = [];
   const provider = new AnthropicProvider("claude-opus-5-5", "high", {
     messages: {
+      stream: undefined as never,
       create: (async (params: unknown) => {
         sent.push(params);
         return {
@@ -66,7 +71,7 @@ test("Claude: native blocks replayed, tools and structured output mapped, fallba
 test("Claude: models without fallbacks get no fallback parameter; refusals are surfaced", async () => {
   const sent: any[] = [];
   const provider = new AnthropicProvider("claude-haiku-5-5", "low", {
-    messages: { create: (async (params: unknown) => { sent.push(params); return { model: "claude-haiku-5-5", stop_reason: "refusal", usage: { input_tokens: 1, output_tokens: 0 }, content: [] }; }) as never },
+    messages: { stream: undefined as never, create: (async (params: unknown) => { sent.push(params); return { model: "claude-haiku-5-5", stop_reason: "refusal", usage: { input_tokens: 1, output_tokens: 0 }, content: [] }; }) as never },
   });
   const completion = await provider.complete({ system: "s", messages: [{ role: "user", content: [{ type: "text", text: "x" }] }] });
   assert.equal(sent[0].fallbacks, undefined);
@@ -110,4 +115,67 @@ test("OpenAI-compatible: HTTP errors become clear messages", async () => {
 
   const down = (async () => { throw new Error("ECONNREFUSED"); }) as unknown as typeof fetch;
   await assert.rejects(new OpenAiCompatibleProvider("ollama", "m", "http://x/v1", { fetch: down }).complete({ system: "s", messages: [] }), /ollama serve/);
+});
+
+test("OpenAI-compatible: the answer arrives while it is written, with its calls and their signature", async () => {
+  const chunks = [
+    { model: "gemini-x", choices: [{ delta: { content: "Let me " } }] },
+    { choices: [{ delta: { content: "look." } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", extra_content: { google: { thought_signature: "sig" } }, function: { name: "list", arguments: "{\"a\"" } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ":1}" } }] }, finish_reason: "tool_calls" }] },
+    { choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } },
+  ];
+  const text = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
+  const sent: any[] = [];
+  const provider = new OpenAiCompatibleProvider("gemini", "gemini-x", "https://ai.test/v1", {
+    apiKey: "k",
+    fetch: (async (_url: unknown, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      const bytes = new TextEncoder().encode(text);
+      // Cut anywhere, as the network does.
+      return new Response(new ReadableStream({ start(controller) { for (let at = 0; at < bytes.length; at += 17) controller.enqueue(bytes.slice(at, at + 17)); controller.close(); } }), { headers: { "content-type": "text/event-stream" } });
+    }) as never,
+  });
+  const pieces: string[] = [];
+  const completion = await provider.complete({ system: "s", messages: [{ role: "user", content: [{ type: "text", text: "x" }] }], onText: (piece) => pieces.push(piece) });
+  assert.equal(sent[0].stream, true);
+  assert.deepEqual(pieces, ["Let me ", "look."]);
+  assert.deepEqual([completion.stopReason, completion.usage.inputTokens], ["tool_use", 7]);
+  assert.deepEqual(completion.content.at(-1), { type: "tool_call", id: "c1", name: "list", input: { a: 1 } });
+
+  await provider.complete({ system: "s", onText: () => undefined, messages: [{ role: "user", content: [{ type: "text", text: "x" }] }, { role: "assistant", content: completion.content, native: completion.native, nativeProvider: "gemini" }] });
+  assert.equal(sent[1].messages[2].tool_calls[0].extra_content.google.thought_signature, "sig");
+});
+
+test("GitHub Copilot: only the tools of Qualnexa, the text as it comes, and its session is deleted", async () => {
+  const seen: any = { deleted: [] };
+  const client = {
+    createSession: async (config: any) => {
+      seen.config = config;
+      const on = new Map<string, (event: any) => void>();
+      return {
+        sessionId: "s1", on: (name: string, listener: any) => on.set(name, listener), abort: async () => undefined, disconnect: async () => undefined,
+        sendAndWait: async ({ prompt }: { prompt: string }) => {
+          seen.prompt = prompt;
+          seen.result = await config.tools[0].handler({ a: 1 });
+          on.get("assistant.message_delta")?.({ data: { deltaContent: "Done" } });
+          on.get("assistant.usage")?.({ data: { inputTokens: 5, outputTokens: 2, model: "gpt-x" } });
+          return { data: { content: "Done" } };
+        },
+      };
+    },
+    deleteSession: async (id: string) => { seen.deleted.push(id); }, listModels: async () => [], stop: async () => [],
+  };
+  const provider = new CopilotProvider("auto", "github_pat_test", async () => client as never);
+  const pieces: string[] = [];
+  const completion = await provider.converse(
+    { system: "Only Qualnexa", messages: [{ role: "user", content: [{ type: "text", text: "First" }] }, { role: "assistant", content: [{ type: "text", text: "Yes" }] }, { role: "user", content: [{ type: "text", text: "Second" }] }], tools: [{ name: "list", description: "d", inputSchema: { type: "object" } }], onText: (piece) => pieces.push(piece) },
+    async (name, input) => ({ content: `${name} ${JSON.stringify(input)}`, isError: false }),
+  );
+  assert.deepEqual(seen.config.availableTools, ["custom:list"]);
+  assert.deepEqual(seen.config.systemMessage, { mode: "replace", content: "Only Qualnexa" });
+  assert.deepEqual(seen.config.onPermissionRequest(), { kind: "reject" });
+  assert.equal(seen.result.textResultForLlm, 'list {"a":1}');
+  assert.match(seen.prompt, /User: First[\s\S]*You: Yes[\s\S]*Second$/);
+  assert.deepEqual([pieces, completion.usage, completion.model, seen.deleted], [["Done"], { inputTokens: 5, outputTokens: 2 }, "gpt-x", ["s1"]]);
 });

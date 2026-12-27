@@ -216,4 +216,22 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE runners ADD COLUMN last_seen_at ${T};
   CREATE UNIQUE INDEX runners_by_device ON runners (device_id);
   `,
+  // AI apps (Claude, Codex, VS Code…) that read this Qualnexa in the name of a person.
+  `
+  CREATE TABLE app_connections (
+    id ${T} PRIMARY KEY,
+    user_id ${T} NOT NULL,
+    client_id ${T} NOT NULL,
+    client_name TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    challenge ${T},
+    code_expires_at ${T} NOT NULL,
+    generation INTEGER NOT NULL,
+    renewed_at ${T},
+    expires_at ${T},
+    created_at ${T} NOT NULL,
+    last_used_at ${T}
+  );
+  CREATE INDEX app_connections_by_user ON app_connections (user_id);
+  `,
 ];

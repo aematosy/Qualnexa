@@ -44,6 +44,7 @@ const EnvironmentsView = screen(() => import("./components/views/EnvironmentsVie
 const IntegrationsView = screen(() => import("./components/integrations/IntegrationsView"), (module) => module.IntegrationsView);
 const AiInsightsView = screen(() => import("./components/ai/AiInsightsView"), (module) => module.AiInsightsView);
 const SettingsView = screen(() => import("./components/views/SettingsView"), (module) => module.SettingsView);
+const ConnectAppView = screen(() => import("./components/views/ConnectAppView"), (module) => module.ConnectAppView);
 const PairComputerView = screen(() => import("./components/views/PairComputerView"), (module) => module.PairComputerView);
 const TestHistoryPanel = screen(() => import("./components/history/TestHistoryPanel"), (module) => module.TestHistoryPanel);
 const AddProjectDialog = screen(() => import("./components/AddProjectDialog"), (module) => module.AddProjectDialog);
@@ -292,13 +293,17 @@ function App({ session }: { session: Session }) {
             onOpenProject={openProject}
             onOpenLog={setOpenJobId}
             onAnalyze={(executionId: string) => navigate({ view: "AI", executionId })}
+            onAsk={(executionId: string) => navigate({ view: "AI", tab: "ASK", executionId })}
             onOpenTestHistory={setHistoryTarget}
           />
         );
       }
 
       case "AI":
-        return <AiInsightsView focusExecutionId={route.executionId} onOpenReport={openRun} />;
+        return <AiInsightsView executionId={route.executionId} tab={route.tab} canManage={session.user.role === "ADMIN"} onOpenReport={openRun} />;
+
+      case "CONNECT_APP":
+        return <ConnectAppView key={route.request} request={route.request} email={session.user.email} />;
 
       case "PAIR":
         return <PairComputerView key={route.pairingId} pairingId={route.pairingId} canAllow={session.user.role === "ADMIN"} onChooseFolder={chooseFolder} />;

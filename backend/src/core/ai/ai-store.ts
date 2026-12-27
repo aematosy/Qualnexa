@@ -38,7 +38,10 @@ export interface AiTurn {
   id: string;
   question: string;
   answer?: string | undefined;
-  status: AiWorkStatus;
+  /** STOPPED: someone did not want the rest of the answer. */
+  status: AiWorkStatus | "STOPPED";
+  /** Execution the question is about, when it was asked from it. */
+  about?: { executionId: string; label: string } | undefined;
   steps: AgentStep[];
   startedAt: string;
   finishedAt?: string | undefined;
@@ -49,6 +52,8 @@ export interface AiTurn {
 
 export interface AiConversation {
   id: string;
+  /** Account that asked. Without it, a conversation of an earlier version: of the whole team. */
+  owner?: string | undefined;
   title: string;
   status: "IDLE" | "RUNNING";
   createdAt: string;
@@ -96,8 +101,13 @@ export async function getConversation(id: string): Promise<AiConversation | unde
   return row ? (JSON.parse(row.data) as AiConversation) : undefined;
 }
 
-export async function listConversations(limit = 30): Promise<Pick<AiConversation, "id" | "title" | "status" | "createdAt" | "updatedAt">[]> {
-  return (await all<{ data: string }>("SELECT data FROM ai_conversations ORDER BY updated_at DESC LIMIT ?", limit))
+export async function deleteConversation(id: string): Promise<void> {
+  await run("DELETE FROM ai_conversations WHERE id = ?", id);
+}
+
+export async function listConversations(owner?: string, limit = 50): Promise<Pick<AiConversation, "id" | "title" | "status" | "createdAt" | "updatedAt">[]> {
+  return (await all<{ data: string }>(`SELECT data FROM ai_conversations
+       WHERE COALESCE(data::jsonb ->> 'owner', ?) = ? ORDER BY updated_at DESC LIMIT ?`, owner ?? "", owner ?? "", limit))
     .map((row) => {
       const conversation = JSON.parse(row.data) as AiConversation;
       return { id: conversation.id, title: conversation.title, status: conversation.status, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt };

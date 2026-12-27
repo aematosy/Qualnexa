@@ -147,6 +147,10 @@ import {
 } from "./api/ai-routes.js";
 
 import {
+  mcpRoutes,
+} from "./api/mcp-routes.js";
+
+import {
   AiService,
 } from "./core/ai/ai-service.js";
 
@@ -474,6 +478,8 @@ await aiRoutes(
   app,
   aiService,
 );
+
+mcpRoutes(app, () => accountService.config());
 
 await settingsConfigRoutes(
   app,

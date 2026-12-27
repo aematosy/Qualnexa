@@ -1,0 +1,112 @@
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, Loader2, Plug, ShieldCheck } from "lucide-react";
+
+import { formatRelativeTime } from "../../lib/analytics-format";
+import { api } from "../../lib/session";
+import { CopyField } from "../settings/settings-ui";
+import { Alert, EmptyState, RowsSkeleton, Section, Segmented } from "../ui";
+import "./ai-chat.css";
+
+interface Connection { id: string; name: string; createdAt: string; lastUsedAt?: string }
+interface Connections { url: string; connections: Connection[] }
+type AppId = "CLAUDE" | "CODEX" | "COPILOT" | "ANTIGRAVITY";
+
+const REFRESH_MS = 6_000;
+
+function guide(app: AppId, url: string): { steps: React.ReactNode[]; command?: { label: string; value: string }; open?: { label: string; href: string } } {
+  switch (app) {
+    case "CLAUDE": return {
+      open: { label: "Open the connectors of Claude", href: "https://claude.ai/customize/connectors" },
+      steps: [<>In <strong>Connectors</strong>, press <strong>Add</strong> and then <strong>Add custom connector</strong></>, "Paste the address and continue", <>Press <strong>Connect</strong>: Qualnexa opens and you press <strong>Allow</strong></>],
+      command: { label: "Or in Claude Code", value: `claude mcp add --transport http qualnexa ${url}` },
+    };
+    case "CODEX": return {
+      steps: ["Run this command in a terminal", <>Qualnexa opens and you press <strong>Allow</strong>. If it does not open, run <code className="font-mono">codex mcp login qualnexa</code></>, "The ChatGPT app and the Codex extension of this computer share it"],
+      command: { label: "Command", value: `codex mcp add qualnexa --url ${url}` },
+    };
+    case "COPILOT": return {
+      open: { label: "Add it to VS Code", href: `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: "qualnexa", type: "http", url }))}` },
+      steps: ["VS Code opens with Qualnexa: press Install", <>Start it: Qualnexa opens and you press <strong>Allow</strong></>, "Ask in the Copilot chat, in agent mode"],
+    };
+    case "ANTIGRAVITY": return {
+      steps: [<>In Antigravity open <strong>Plugins</strong>, <strong>Installed</strong>, <strong>MCP Servers</strong> and add a custom one</>, "Paste the address as the server URL", <>Press <strong>Authenticate</strong>: Qualnexa opens and you press <strong>Allow</strong></>],
+    };
+  }
+}
+
+/** Qualnexa inside the AI apps that each person already uses. */
+export function AppsPanel() {
+  const [data, setData] = useState<Connections | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [app, setApp] = useState<AppId>("CLAUDE");
+  const [now, setNow] = useState(() => Date.now());
+  const [asking, setAsking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await api<Connections>("/api/oauth/connections"));
+      setNow(Date.now());
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The connections could not be loaded.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  async function disconnect(id: string) {
+    setBusy(true);
+    try {
+      await api(`/api/oauth/connections/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setAsking(null);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "It could not be disconnected.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) return error ? <Alert onRetry={() => void load()}>{error}</Alert> : <div className="panel rounded-panel p-4"><RowsSkeleton rows={4} /></div>;
+  const { steps, command, open } = guide(app, data.url);
+  const local = /^http:\/\/(127\.0\.0\.1|localhost)/.test(data.url);
+
+  return (
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      {error && <Alert className="xl:col-span-2">{error}</Alert>}
+      <Section title="Ask Qualnexa from your AI app" description="With the plan you already have, without a key">
+        <Segmented<AppId> label="Your app" value={app} onChange={setApp} options={[{ value: "CLAUDE", label: "Claude" }, { value: "CODEX", label: "Codex" }, { value: "COPILOT", label: "Copilot" }, { value: "ANTIGRAVITY", label: "Antigravity" }]} />
+        <div key={app} className="qc-step mt-5">
+          {app !== "CODEX" && <CopyField label="Address of Qualnexa" value={data.url} />}
+          <ol className="qc-list my-5">
+            {steps.map((step, index) => <li key={index}><span>{index + 1}</span><p>{step}</p></li>)}
+          </ol>
+          {open && <a href={open.href} {...(open.href.startsWith("https:") ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="qn-btn qn-btn-primary mb-5">{open.label}<ExternalLink size={13} /></a>}
+          {command && <CopyField label={command.label} value={command.value} />}
+          {app === "CLAUDE" && local && <p className="mt-3 text-[12.5px] text-[var(--text-tertiary)]">This Qualnexa is only on this computer: Claude Code reaches it, the Claude app needs the published one.</p>}
+        </div>
+      </Section>
+
+      <Section title="Connected apps" description="Only yours" flush={data.connections.length > 0}>
+        {data.connections.length === 0 ? <EmptyState icon={<Plug size={20} />} title="No app connected yet">When you allow one, it appears here.</EmptyState> : (
+          <ul className="divide-y divide-[var(--hairline)]">
+            {data.connections.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{item.name}</span><span className="block text-[12px] text-[var(--text-tertiary)]">{item.lastUsedAt ? `Used ${formatRelativeTime(item.lastUsedAt, now)}` : "Not used yet"}</span></span>
+                {asking === item.id ? (
+                  <span className="flex gap-2"><button type="button" onClick={() => setAsking(null)} className="qn-btn qn-btn-ghost qn-btn-sm">Keep</button><button type="button" disabled={busy} onClick={() => void disconnect(item.id)} className="qn-btn qn-btn-danger qn-btn-sm">{busy && <Loader2 size={12} className="animate-spin" />}Disconnect</button></span>
+                ) : <button type="button" onClick={() => setAsking(item.id)} className="qn-btn qn-btn-secondary qn-btn-sm">Disconnect</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className={`flex items-start gap-1.5 text-[12px] text-[var(--text-tertiary)] ${data.connections.length > 0 ? "border-t border-[var(--hairline)] px-4 py-3" : ""}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" />They only read: projects, runs, failures, logs and the code of the tests, with secrets hidden. They cannot run or delete anything.</p>
+      </Section>
+    </div>
+  );
+}

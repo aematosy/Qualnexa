@@ -12,6 +12,10 @@ import {
 } from "./anthropic-provider.js";
 
 import {
+  CopilotProvider,
+} from "./copilot-provider.js";
+
+import {
   OpenAiCompatibleProvider,
 } from "./openai-compatible-provider.js";
 
@@ -24,6 +28,10 @@ export function createAiProvider(config: AiConfig): AiProvider {
 
   if (entry.kind === "anthropic") {
     return new AnthropicProvider(config.model, config.effort, { apiKey: config.apiKey });
+  }
+
+  if (entry.kind === "copilot") {
+    return new CopilotProvider(config.model, config.apiKey ?? "");
   }
 
   const baseUrl = config.baseUrl ?? "";

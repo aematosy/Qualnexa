@@ -40,11 +40,15 @@ export function redactUrl(url: string): string {
   return url
     .replace(/^(\/api\/auth\/invitations\/)[^/?]+/, "$1[redacted]")
     .replace(/^(\/api\/runners?\/(?:v1\/)?pairings\/)[^/?]+/, "$1[redacted]")
+    .replace(/^(\/api\/oauth\/authorize)\?.*$/, "$1?[redacted]")
     .replace(/^(\/api\/reports\/[^/?]+\/)[^/?]+/, "$1[redacted]")
     .replace(/^(\/api\/auth\/oauth\/[^/?]+\/callback)\?.*$/, "$1?[redacted]");
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/** Where AI apps connect and ask. The pages where a person allows them do need the session. */
+const APP_PATHS = new Set(["/api/mcp", "/api/oauth/register", "/api/oauth/authorize", "/api/oauth/token"]);
 
 /** Routes that answer without a session (each one checks what it needs itself). `path` is the route, e.g. `/api/auth/invitations/:token`. */
 function isPublic(method: string, path: string, config: AccountConfig): boolean {
@@ -93,6 +97,9 @@ export function installAuthGuard(app: FastifyInstance, accounts: AccountService)
 
     // The hosting asks this every few seconds: it must not keep the database awake.
     if (path === "/api/platform/status") return;
+
+    // AI apps bring their own token, never the session of a browser.
+    if (APP_PATHS.has(path)) return;
 
     // Connected computers bring their own token and also ask all the time.
     if (path.startsWith("/api/runner/v1/")) return;

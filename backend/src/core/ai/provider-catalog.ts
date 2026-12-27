@@ -1,16 +1,16 @@
 /**
- * The AI providers Qualnexa can use. Everything except Claude speaks the
+ * The AI providers Qualnexa can use. Everything except Claude and Copilot speaks the
  * OpenAI Chat Completions protocol; differences are declared here, not
  * coded per provider (Azure OpenAI only changes the URL and the key header).
  */
 
-export type AiProviderKind = "anthropic" | "openai-compatible" | "azure-openai";
+export type AiProviderKind = "anthropic" | "openai-compatible" | "azure-openai" | "copilot";
 
 /** How a provider returns structured answers. */
 export type StructuredSupport = "json_schema" | "json_object" | "prompt";
 
 /** How to list the models a provider offers. */
-export type ModelListing = "openai-list" | "anthropic-list" | "github-catalog" | "ollama" | "none";
+export type ModelListing = "openai-list" | "anthropic-list" | "github-catalog" | "ollama" | "copilot" | "none";
 
 export interface ProviderEntry {
   id: string;
@@ -44,12 +44,17 @@ export const PROVIDERS: ProviderEntry[] = [
   {
     id: "openai", label: "OpenAI (ChatGPT)", kind: "openai-compatible", description: "GPT models of the OpenAI API.",
     defaultBaseUrl: "https://api.openai.com/v1", keyEnv: "OPENAI_API_KEY", keyRequired: true, structured: "json_schema", tools: "yes", models: "openai-list",
-    modelHint: "gpt-4.1, gpt-4o-mini…", keyUrl: "https://platform.openai.com/api-keys", docsUrl: "https://platform.openai.com/docs", badges: [], external: true,
+    modelHint: "load the models of your account", keyUrl: "https://platform.openai.com/api-keys", docsUrl: "https://platform.openai.com/docs", badges: [], external: true,
   },
   {
     id: "gemini", label: "Google Gemini", kind: "openai-compatible", description: "Gemini through its OpenAI-compatible API (Google AI Studio key).",
     defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keyEnv: "GEMINI_API_KEY", keyRequired: true, structured: "json_schema", tools: "yes", models: "openai-list",
     modelHint: "gemini-2.5-flash, gemini-2.5-pro…", keyUrl: "https://aistudio.google.com/apikey", docsUrl: "https://ai.google.dev/gemini-api/docs/openai", badges: [], external: true,
+  },
+  {
+    id: "copilot", label: "GitHub Copilot", kind: "copilot", description: "Your GitHub Copilot plan, with a GitHub token.",
+    keyEnv: "QUALNEXA_COPILOT_TOKEN", keyRequired: true, structured: "prompt", tools: "yes", models: "copilot",
+    modelHint: "auto", defaultModel: "auto", keyUrl: "https://github.com/settings/personal-access-tokens/new", docsUrl: "https://docs.github.com/copilot/how-tos/copilot-sdk", badges: [], external: true,
   },
   {
     id: "github", label: "GitHub Models", kind: "openai-compatible", description: "Models of the GitHub catalog (OpenAI, Llama, DeepSeek, Mistral, Phi…) with a GitHub token.",
@@ -112,6 +117,3 @@ export function providerEntry(id: string | undefined): ProviderEntry | undefined
 }
 
 export const DEFAULT_AZURE_API_VERSION = "2024-10-21";
-
-/** Shown when someone looks for Copilot: it has no public API for other applications. */
-export const COPILOT_NOTE = "GitHub Copilot has no public API for other applications. Use GitHub Models with a GitHub token to run the models of GitHub's catalog.";

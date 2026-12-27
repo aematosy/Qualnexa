@@ -34,7 +34,14 @@ export interface AiCompletionRequest {
   /** JSON Schema the final answer must follow (structured output). */
   responseSchema?: Record<string, unknown> | undefined;
   maxTokens?: number | undefined;
+  /** Asks for the answer as it is written; gets each new piece of text. */
+  onText?: ((piece: string) => void) | undefined;
+  /** Someone stopped waiting for the answer. */
+  signal?: AbortSignal | undefined;
 }
+
+/** Runs one tool for the model: its result, or why it could not run. */
+export type AiToolCaller = (name: string, input: unknown) => Promise<{ content: string; isError: boolean }>;
 
 export type AiStopReason = "end" | "tool_use" | "max_tokens" | "refusal";
 
@@ -56,6 +63,8 @@ export interface AiProvider {
   readonly id: AiProviderId;
   readonly model: string;
   complete(request: AiCompletionRequest): Promise<AiCompletion>;
+  /** Only for the ones that ask for the tools by themselves until they answer (GitHub Copilot). */
+  converse?(request: AiCompletionRequest, callTool: AiToolCaller): Promise<AiCompletion>;
 }
 
 export class AiNotConfiguredError extends Error {}

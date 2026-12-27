@@ -12,12 +12,20 @@ import {
 } from "node:crypto";
 
 import {
+  providerEntry,
+} from "./provider-catalog.js";
+
+import {
   runAgent,
 } from "./agent-loop.js";
 
 import {
+  aiChoices,
+  modelsByProvider,
   publicStatus,
   readAiConfig,
+  readProviderConfig,
+  type AiChoice,
   type AiConfig,
   type AiStatus,
 } from "./config.js";
@@ -26,10 +34,12 @@ import {
   AiNotConfiguredError,
   AiResponseError,
   textOf,
+  type AiMessage,
   type AiProvider,
 } from "./model.js";
 
 import {
+  deleteConversation,
   getAnalysis,
   getConversation,
   latestAnalyses,
@@ -90,6 +100,7 @@ import {
 
 import {
   effectiveEnv,
+  updateSettings,
 } from "../settings/settings-store.js";
 
 export class AiRequestError extends Error {}
@@ -126,8 +137,8 @@ export class AiService {
   }
 
   /** One minimal real call to the configured provider (Settings → Test connection). */
-  async testConnection(): Promise<{ provider: string; model: string; latencyMs: number; reply: string }> {
-    const provider = await this.provider();
+  async testConnection(id?: string): Promise<{ provider: string; model: string; latencyMs: number; reply: string }> {
+    const provider = id ? this.makeProvider(readProviderConfig(await effectiveEnv(), id)) : await this.provider();
     const started = Date.now();
     const completion = await provider.complete({
       system: "You are a connectivity check. Reply with the single word OK.",
@@ -276,40 +287,80 @@ export class AiService {
 
   // --- Assistant -------------------------------------------------------------------------
 
-  listConversations() {
-    return listConversations();
+  /** The AIs that are ready to answer in the chat, the main one first. */
+  async choices(): Promise<AiChoice[]> {
+    return aiChoices(await effectiveEnv());
   }
 
-  async getConversation(id: string): Promise<AiConversation> {
+  /** Leaves an AI ready for the chat with this model. The first one that works is also the main one. */
+  async useModel(provider: string, model: string, by: string): Promise<void> {
+    if (!providerEntry(provider)) throw new AiRequestError("Unknown AI provider.");
+    if (!model || /[,=\s]/.test(model)) throw new AiRequestError("That model name is not valid.");
+    const env = await effectiveEnv();
+    const main = readAiConfig(env);
+
+    if (main.provider === provider || !main.ready) {
+      await updateSettings({ QUALNEXA_AI_PROVIDER: provider, QUALNEXA_AI_MODEL: model, ...(main.provider === provider ? {} : { QUALNEXA_AI_BASE_URL: null }) }, by);
+      return;
+    }
+    const models = modelsByProvider(env).set(provider, model);
+    await updateSettings({ QUALNEXA_AI_MODELS: [...models].map((pair) => pair.join("=")).join(",") }, by);
+  }
+
+  listConversations(owner?: string) {
+    return listConversations(owner);
+  }
+
+  /** `owner` limits it to the conversations of that account. */
+  async getConversation(id: string, owner?: string): Promise<AiConversation> {
     const conversation = await getConversation(id);
-    if (!conversation) throw new AiNotFoundError("Conversation not found.");
-    return conversation;
+    if (!conversation || (owner && conversation.owner && conversation.owner !== owner)) throw new AiNotFoundError("Conversation not found.");
+    const live = this.answering.get(id);
+    return live?.turn.status === "RUNNING" ? { ...conversation, turns: conversation.turns.map((turn) => (turn.id === live.turn.id ? { ...live.turn, answer: live.draft || undefined } : turn)) } : conversation;
   }
 
-  async ask(message: string, conversationId?: string): Promise<AiConversation> {
+  async deleteConversation(id: string, owner?: string): Promise<void> {
+    await this.getConversation(id, owner);
+    if (this.answering.has(id)) throw new AiRequestError("Stop the answer first.");
+    await deleteConversation(id);
+  }
+
+  async ask(message: string, options: { conversationId?: string | undefined; provider?: string | undefined; owner?: string | undefined; executionId?: string | undefined } = {}): Promise<AiConversation> {
     const question = message.trim();
 
     if (!question) {
       throw new AiRequestError("The question is empty.");
     }
 
-    const provider = await this.provider();
+    const { conversationId, owner } = options;
+    const provider = options.provider ? this.makeProvider(readProviderConfig(await effectiveEnv(), options.provider)) : await this.provider();
+    const job = options.executionId ? await getExecutionJob(options.executionId) : undefined;
+    if (options.executionId && !job) throw new AiNotFoundError("Execution not found.");
+
     const now = new Date().toISOString();
-    const turn: AiTurn = { id: randomUUID(), question, status: "RUNNING", steps: [], startedAt: now };
+    const turn: AiTurn = {
+      id: randomUUID(), question, status: "RUNNING", steps: [], startedAt: now, model: provider.model,
+      ...(job ? { about: { executionId: job.id, label: job.projectName } } : {}),
+    };
 
     // Two questions sent at once must not both start a turn.
     const conversation = await transaction(async () => {
-      const existing = conversationId ? await this.getConversation(conversationId) : undefined;
+      const existing = conversationId ? await this.getConversation(conversationId, owner) : undefined;
 
       if (existing?.status === "RUNNING") {
         throw new AiRequestError("The assistant is still answering the previous question.");
       }
 
       const next: AiConversation = existing
-        ? { ...existing, status: "RUNNING", updatedAt: now, provider: provider.id, turns: [...existing.turns, turn] }
-        : { id: randomUUID(), title: question.slice(0, 80), status: "RUNNING", createdAt: now, updatedAt: now, provider: provider.id, turns: [turn], messages: [] };
+        ? {
+          ...existing, status: "RUNNING", updatedAt: now, provider: provider.id, turns: [...existing.turns, turn],
+          // What one AI looked up is written its own way: another one gets only what was said.
+          messages: existing.provider === provider.id ? existing.messages : onlyWhatWasSaid(existing.messages),
+        }
+        : { id: randomUUID(), owner, title: question.slice(0, 80), status: "RUNNING", createdAt: now, updatedAt: now, provider: provider.id, turns: [turn], messages: [] };
 
       await saveConversation(next);
+      this.answering.set(next.id, { turn, draft: "", stop: new AbortController(), watchers: new Set() });
       return next;
     }, "ai-conversations");
 
@@ -317,9 +368,32 @@ export class AiService {
     return conversation;
   }
 
+  /** Answers being written now: what is seen while they arrive, and how to stop them. */
+  private readonly answering = new Map<string, { turn: AiTurn; draft: string; stop: AbortController; watchers: Set<() => void> }>();
+
+  /** Tells `changed` about each change of the answer until it ends. False when nothing is being answered. */
+  watch(conversationId: string, changed: () => void): (() => void) | undefined {
+    const live = this.answering.get(conversationId);
+    if (!live) return undefined;
+    live.watchers.add(changed);
+    return () => live.watchers.delete(changed);
+  }
+
+  live(conversationId: string): { turn: AiTurn; draft: string } | undefined {
+    return this.answering.get(conversationId);
+  }
+
+  async stop(conversationId: string, owner?: string): Promise<void> {
+    await this.getConversation(conversationId, owner);
+    this.answering.get(conversationId)?.stop.abort();
+  }
+
   private async runTurn(provider: AiProvider, conversation: AiConversation, turn: AiTurn): Promise<void> {
+    const live = this.answering.get(conversation.id);
+    const tell = () => live?.watchers.forEach((changed) => changed());
     const update = async (changes: Partial<AiTurn>, conversationChanges: Partial<AiConversation> = {}) => {
       Object.assign(turn, changes);
+      tell();
       const next: AiConversation = {
         ...conversation,
         ...conversationChanges,
@@ -328,29 +402,58 @@ export class AiService {
       };
       await whenAvailable(() => saveConversation(next));
     };
+    const text = turn.about ? `About execution ${turn.about.executionId} (project ${turn.about.label}): ${turn.question}` : turn.question;
+    const asked: AiMessage[] = [...conversation.messages, { role: "user", content: [{ type: "text", text }] }];
 
     try {
       const result = await runAgent(provider, {
         system: ASSISTANT_SYSTEM,
-        messages: [...conversation.messages, { role: "user", content: [{ type: "text", text: turn.question }] }],
+        messages: asked,
         tools: ASSISTANT_TOOLS,
+        signal: live?.stop.signal,
+        onDraft: (draft) => {
+          if (!live) return;
+          live.draft = draft;
+          tell();
+        },
         // Live trace while the agent works.
-        onStep: (step) => update({ steps: [...turn.steps, step] }),
+        onStep: (step) => {
+          if (live) live.draft = "";
+          return update({ steps: [...turn.steps, step] });
+        },
       });
 
       if (!result.answer) {
         throw new AiResponseError("The assistant returned an empty answer.");
       }
 
-      conversation.messages = result.messages;
       await update(
         { status: "COMPLETED", answer: result.answer, steps: result.steps, finishedAt: new Date().toISOString(), model: result.model, usage: result.usage },
         { status: "IDLE", messages: result.messages },
       );
     } catch (error) {
-      await update({ status: "FAILED", error: describeError(error), finishedAt: new Date().toISOString() }, { status: "IDLE" });
+      const finishedAt = new Date().toISOString();
+      if (live?.stop.signal.aborted) {
+        const answer = live.draft.trim();
+        await update(
+          { status: "STOPPED", finishedAt, ...(answer ? { answer } : {}) },
+          { status: "IDLE", ...(answer ? { messages: [...asked, { role: "assistant", content: [{ type: "text", text: answer }] }] } : {}) },
+        );
+      } else {
+        await update({ status: "FAILED", error: describeError(error), finishedAt }, { status: "IDLE" });
+      }
+    } finally {
+      this.answering.delete(conversation.id);
+      tell();
     }
   }
+}
+
+function onlyWhatWasSaid(messages: AiMessage[]): AiMessage[] {
+  return messages.flatMap((message) => {
+    const text = message.content.some((block) => block.type !== "text") ? "" : textOf(message.content);
+    return text ? [{ role: message.role, content: [{ type: "text" as const, text }] }] : [];
+  });
 }
 
 export {

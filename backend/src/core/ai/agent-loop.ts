@@ -43,10 +43,38 @@ function serialize(value: unknown): string {
 }
 
 /**
+ * Runs read-only tools by name with validated input. Errors are results for
+ * the model, never exceptions.
+ */
+export function toolRunner(tools: AgentTool<any>[]): (name: string, input: unknown) => Promise<{ content: string; isError: boolean; step: AgentStep }> {
+  const byName = new Map(tools.map((tool) => [tool.definition.name, tool]));
+
+  return async (name, raw) => {
+    const started = Date.now();
+    const failed = (message: string, input: unknown = raw) => ({
+      content: message, isError: true, step: { tool: name, input, ok: false, summary: message, durationMs: Date.now() - started },
+    });
+    const tool = byName.get(name);
+    if (!tool) return failed(`Unknown tool: ${name}`);
+
+    const parsed = tool.input.safeParse(raw ?? {});
+    if (!parsed.success) {
+      return failed(`Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ")}`);
+    }
+
+    try {
+      const content = serialize(await tool.run(parsed.data));
+      return { content, isError: false, step: { tool: name, input: parsed.data, ok: true, summary: content.slice(0, 160), durationMs: Date.now() - started } };
+    } catch (error) {
+      return failed(error instanceof Error ? error.message : "Tool failed.", parsed.data);
+    }
+  };
+}
+
+/**
  * Manual tool loop shared by every provider: ask, run the requested
- * read-only tools (inputs validated), return their results, until the model
- * answers or the iteration limit is reached. Tool errors go back to the
- * model as error results instead of stopping the run.
+ * read-only tools, return their results, until the model answers or the
+ * iteration limit is reached.
  */
 export async function runAgent(
   provider: AiProvider,
@@ -56,26 +84,46 @@ export async function runAgent(
     tools: AgentTool<any>[];
     maxIterations?: number;
     onStep?: (step: AgentStep) => unknown;
+    /** The answer as it is written. Starts again when the model goes on to use more tools. */
+    onDraft?: ((text: string) => void) | undefined;
+    signal?: AbortSignal | undefined;
   },
 ): Promise<AgentRunResult> {
 
   const messages = [...options.messages];
   const steps: AgentStep[] = [];
   const usage: AiUsage = { inputTokens: 0, outputTokens: 0 };
-  const byName = new Map(options.tools.map((tool) => [tool.definition.name, tool]));
+  const runTool = toolRunner(options.tools);
   const limit = options.maxIterations ?? MAX_AGENT_ITERATIONS;
-  let model = provider.model;
+  const { onDraft, signal } = options;
+  let draft = "";
+  const request = () => ({
+    system: options.system,
+    messages,
+    tools: options.tools.map((tool) => tool.definition),
+    ...(onDraft ? { onText: (piece: string) => { draft += piece; onDraft(draft); } } : {}),
+    ...(signal ? { signal } : {}),
+  });
+
+  if (provider.converse) {
+    const completion = await provider.converse(request(), async (name, input) => {
+      if (steps.length >= limit * 4) return { content: "No more tools can be used: answer with what you have.", isError: true };
+      draft = "";
+      const { step, ...result } = await runTool(name, input);
+      steps.push(step);
+      await options.onStep?.(step);
+      return result;
+    });
+    messages.push({ role: "assistant", content: completion.content });
+    return { answer: textOf(completion.content), messages, steps, usage: completion.usage, model: completion.model };
+  }
 
   for (let iteration = 0; iteration < limit; iteration += 1) {
-    const completion = await provider.complete({
-      system: options.system,
-      messages,
-      tools: options.tools.map((tool) => tool.definition),
-    });
+    draft = "";
+    const completion = await provider.complete(request());
 
     usage.inputTokens += completion.usage.inputTokens;
     usage.outputTokens += completion.usage.outputTokens;
-    model = completion.model;
 
     messages.push({ role: "assistant", content: completion.content, native: completion.native, nativeProvider: provider.id });
 
@@ -89,50 +137,20 @@ export async function runAgent(
       if (completion.stopReason === "max_tokens" && !textOf(completion.content)) {
         throw new AiResponseError("The model ran out of output tokens before answering.");
       }
-      return { answer: textOf(completion.content), messages, steps, usage, model };
+      return { answer: textOf(completion.content), messages, steps, usage, model: completion.model };
     }
 
     // All results of one turn go back in a single user message.
     // Steps are reported as they finish (live trace) but kept in call order.
-    const turnSteps: AgentStep[] = [];
-    const results = await Promise.all(calls.map(async (call, index) => {
-      const started = Date.now();
-      const tool = byName.get(call.name);
-
-      if (!tool) {
-        const step = { tool: call.name, input: call.input, ok: false, summary: "Unknown tool", durationMs: 0 };
-        await options.onStep?.(step);
-        turnSteps[index] = step;
-        return { type: "tool_result" as const, toolCallId: call.id, content: `Unknown tool: ${call.name}`, isError: true };
-      }
-
-      const parsed = tool.input.safeParse(call.input ?? {});
-
-      if (!parsed.success) {
-        const message = `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ")}`;
-        const step = { tool: call.name, input: call.input, ok: false, summary: message, durationMs: 0 };
-        await options.onStep?.(step);
-        turnSteps[index] = step;
-        return { type: "tool_result" as const, toolCallId: call.id, content: message, isError: true };
-      }
-
-      try {
-        const content = serialize(await tool.run(parsed.data));
-        const step = { tool: call.name, input: parsed.data, ok: true, summary: content.slice(0, 160), durationMs: Date.now() - started };
-        await options.onStep?.(step);
-        turnSteps[index] = step;
-        return { type: "tool_result" as const, toolCallId: call.id, content };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Tool failed.";
-        const step = { tool: call.name, input: parsed.data, ok: false, summary: message, durationMs: Date.now() - started };
-        await options.onStep?.(step);
-        turnSteps[index] = step;
-        return { type: "tool_result" as const, toolCallId: call.id, content: message, isError: true };
-      }
+    const results = await Promise.all(calls.map(async (call) => {
+      const { step, ...result } = await runTool(call.name, call.input);
+      await options.onStep?.(step);
+      return { step, result: { type: "tool_result" as const, toolCallId: call.id, ...result } };
     }));
 
-    steps.push(...turnSteps);
-    messages.push({ role: "user", content: results });
+    steps.push(...results.map(({ step }) => step));
+    messages.push({ role: "user", content: results.map(({ result }) => result) });
+    signal?.throwIfAborted();
   }
 
   throw new AiResponseError(`The assistant did not finish within ${limit} steps.`);

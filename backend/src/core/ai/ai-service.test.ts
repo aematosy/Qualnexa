@@ -48,8 +48,10 @@ import type {
   AiProvider,
 } from "./model.js";
 
-import type {
-  AiConfig,
+import {
+  aiChoices,
+  readProviderConfig,
+  type AiConfig,
 } from "./config.js";
 
 let current: Awaited<ReturnType<typeof useTempDatabase>> | undefined;
@@ -69,7 +71,7 @@ function fakeProvider(completions: Partial<AiCompletion>[], requests: AiCompleti
     id: "ollama",
     model: "fake",
     async complete(request) {
-      requests.push(structuredClone(request));
+      requests.push({ ...request, messages: structuredClone(request.messages) });
       return { content: [], stopReason: "end", usage: { inputTokens: 100, outputTokens: 20 }, model: "fake", ...(completions[index++] ?? {}) };
     },
   };
@@ -168,7 +170,7 @@ test("the assistant answers with tools, keeps the trace and continues the conver
   assert.deepEqual(turn?.steps.map((step) => [step.tool, step.ok]), [["list_executions", true]]);
   assert.match(turn?.steps[0]?.summary ?? "", /exec-1/);
 
-  await service.ask("¿Y por qué?", conversation.id);
+  await service.ask("¿Y por qué?", { conversationId: conversation.id });
   const second = await until(() => getConversation(conversation.id), (value) => value?.status === "IDLE" && value.turns.length === 2);
   assert.equal(second?.turns[1]?.answer, "It is a product bug.");
   // The second turn carries the whole first exchange (question, tool call, result, answer).
@@ -188,7 +190,7 @@ test("two questions sent at once to a conversation start a single turn", async (
 
   let release = () => {};
   handled = new Promise<void>((resolve) => { release = resolve; });
-  const both = await Promise.allSettled([service.ask("One?", id), service.ask("Two?", id)]);
+  const both = await Promise.allSettled([service.ask("One?", { conversationId: id }), service.ask("Two?", { conversationId: id })]);
   release();
   assert.deepEqual(both.map((item) => item.status).sort(), ["fulfilled", "rejected"]);
   const after = await until(() => getConversation(id), (value) => value?.status === "IDLE");
@@ -212,4 +214,49 @@ test("work left running by a previous backend is marked FAILED at startup", asyn
   await saveAnalysis({ id: "a1", kind: "execution", subject: "x", status: "RUNNING", createdAt: new Date().toISOString(), provider: "ollama", model: "m" });
   assert.equal(await recoverInterruptedAiWork(), 1);
   assert.deepEqual([(await getAnalysis("a1"))?.status, (await getAnalysis("a1"))?.error], ["FAILED", INTERRUPTED_AI_MESSAGE]);
+});
+
+test("the answer is seen while it is written and can be stopped, keeping what was written", async () => {
+  current = await useTempDatabase();
+  const provider = fakeProvider([]);
+  provider.complete = (request) => new Promise((_resolve, reject) => {
+    request.onText?.("Half ");
+    request.onText?.("an answer");
+    request.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+  });
+  const service = new AiService(() => readyConfig, () => provider);
+  const { id } = await service.ask("Tell me everything", { owner: "ana" });
+  const live = await until(() => service.getConversation(id, "ana"), (value) => value?.turns[0]?.answer === "Half an answer");
+  assert.equal(live?.status, "RUNNING");
+
+  await assert.rejects(service.stop(id, "bob"), /not found/i);
+  await service.stop(id, "ana");
+  const stopped = await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  assert.deepEqual([stopped?.turns[0]?.status, stopped?.turns[0]?.answer, stopped?.messages.length], ["STOPPED", "Half an answer", 2]);
+
+  assert.equal((await service.listConversations("ana")).length, 1);
+  assert.equal((await service.listConversations("bob")).length, 0);
+  await assert.rejects(service.getConversation(id, "bob"), /not found/i);
+  await service.deleteConversation(id, "ana");
+  assert.equal((await service.listConversations("ana")).length, 0);
+});
+
+test("a question about an execution carries which one it is", async () => {
+  current = await useTempDatabase();
+  await saveExecutionJob(failedJob());
+  const requests: AiCompletionRequest[] = [];
+  const service = new AiService(() => readyConfig, () => fakeProvider([{ content: [{ type: "text", text: "A timeout." }] }], requests));
+  const { id } = await service.ask("Why did it fail?", { executionId: "exec-1" });
+  const done = await until(() => getConversation(id), (value) => value?.status === "IDLE");
+  assert.equal(done?.turns[0]?.question, "Why did it fail?");
+  assert.equal(done?.turns[0]?.about?.executionId, "exec-1");
+  assert.match(JSON.stringify(requests[0]?.messages[0]), /About execution exec-1/);
+  await assert.rejects(service.ask("And this?", { executionId: "nope" }), /not found/i);
+});
+
+test("each AI with a key and a model can be chosen, the main one first", async () => {
+  const env = { ANTHROPIC_API_KEY: "a", GEMINI_API_KEY: "g", OPENAI_API_KEY: "o", QUALNEXA_AI_MODELS: "gemini=gemini-x" };
+  assert.deepEqual(aiChoices(env).map((choice) => [choice.provider, choice.main]), [["anthropic", true], ["gemini", false]]);
+  assert.equal(readProviderConfig(env, "gemini").model, "gemini-x");
+  assert.equal(readProviderConfig(env, "gemini").apiKey, "g");
 });

@@ -2,6 +2,14 @@ import {
   DatabaseUnavailableError,
 } from "../infrastructure/persistence/database.js";
 
+import {
+  z,
+} from "zod";
+
+import {
+  isHosted,
+} from "../config/hosted.js";
+
 import type {
   FastifyInstance,
 } from "fastify";
@@ -21,7 +29,7 @@ import {
 } from "../core/settings/settings-store.js";
 
 import {
-  readAiConfig,
+  readProviderConfig,
 } from "../core/ai/config.js";
 
 import {
@@ -30,12 +38,12 @@ import {
 } from "../core/ai/model-listing.js";
 
 import {
-  COPILOT_NOTE,
   PROVIDERS,
 } from "../core/ai/provider-catalog.js";
 
-import type {
-  AiService,
+import {
+  AiRequestError,
+  type AiService,
 } from "../core/ai/ai-service.js";
 
 import {
@@ -93,20 +101,32 @@ export async function settingsConfigRoutes(app: FastifyInstance, accounts: Accou
     }
   });
 
-  app.get("/api/settings/ai/providers", admin, async () => ({ providers: PROVIDERS, copilotNote: COPILOT_NOTE }));
+  app.get("/api/settings/ai/providers", admin, async () => ({ providers: isHosted() ? PROVIDERS.filter((provider) => provider.external) : PROVIDERS }));
 
   app.get("/api/settings/ai/models", admin, async (request, reply) => {
     try {
-      return await listProviderModels(readAiConfig(await effectiveEnv()));
+      return await listProviderModels(readProviderConfig(await effectiveEnv(), (request.query as { provider?: string }).provider));
     } catch (error) {
       if (error instanceof ModelListingError) return reply.code(502).send({ message: error.message });
       throw error;
     }
   });
 
+  app.put("/api/settings/ai/models", admin, async (request, reply) => {
+    const parsed = z.object({ provider: z.string().max(40), model: z.string().trim().min(1).max(200) }).safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ message: "Choose a model." });
+    try {
+      await ai.useModel(parsed.data.provider, parsed.data.model, request.account?.email ?? "unknown");
+      return { choices: await ai.choices() };
+    } catch (error) {
+      if (error instanceof AiRequestError) return reply.code(422).send({ message: error.message });
+      return sendKnownError(reply, error);
+    }
+  });
+
   app.post("/api/settings/test/ai", admin, async (request, reply) => {
     try {
-      return { ok: true, ...(await ai.testConnection()) };
+      return { ok: true, ...(await ai.testConnection((request.body as { provider?: string } | undefined)?.provider)) };
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) throw error;
       const message = error instanceof Error ? error.message : "The provider did not answer.";

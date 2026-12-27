@@ -11,7 +11,6 @@ import {
   Cloud,
   ExternalLink,
   HardDrive,
-  Info,
   Loader2,
   RefreshCw,
   Search,
@@ -32,7 +31,7 @@ import {
 export interface ProviderEntry {
   id: string;
   label: string;
-  kind: "anthropic" | "openai-compatible" | "azure-openai";
+  kind: "anthropic" | "openai-compatible" | "azure-openai" | "copilot";
   description: string;
   defaultBaseUrl?: string;
   keyEnv?: string;
@@ -40,7 +39,7 @@ export interface ProviderEntry {
   baseUrlRequired?: boolean;
   structured: "json_schema" | "json_object" | "prompt";
   tools: "yes" | "model-dependent";
-  models: "openai-list" | "anthropic-list" | "github-catalog" | "ollama" | "none";
+  models: "openai-list" | "anthropic-list" | "github-catalog" | "ollama" | "copilot" | "none";
   modelHint: string;
   defaultModel?: string;
   keyUrl?: string;
@@ -155,13 +154,11 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
   status: { provider: string; label?: string; model?: string; ready: boolean; detail: string };
 }) {
   const [providers, setProviders] = useState<ProviderEntry[]>([]);
-  const [copilotNote, setCopilotNote] = useState("");
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    void api<{ providers: ProviderEntry[]; copilotNote: string }>("/api/settings/ai/providers").then((result) => {
+    void api<{ providers: ProviderEntry[] }>("/api/settings/ai/providers").then((result) => {
       setProviders(result.providers);
-      setCopilotNote(result.copilotNote);
     }).catch(() => undefined);
   }, []);
 
@@ -179,7 +176,6 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
   const keyReady = !selected?.keyRequired || Boolean(keySetting?.set && !(selected.keyEnv && selected.keyEnv in draft));
   const search = query.trim().toLowerCase();
   const visible = providers.filter((provider) => !search || `${provider.label} ${provider.description} ${provider.badges.join(" ")}`.toLowerCase().includes(search));
-  const looksForCopilot = search.length >= 3 && "copilot".includes(search) || search.includes("copilot");
 
   const control = (key: string) => {
     const setting = byKey.get(key);
@@ -202,13 +198,6 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
         <Search size={13} className="text-[var(--text-quaternary)]" />
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search providers: Gemini, local, open models, Copilot…" className="h-9 flex-1 bg-transparent text-[12.5px] outline-none" />
       </div>
-
-      {looksForCopilot && copilotNote && (
-        <div className="mb-3 flex items-start gap-2 rounded-control border border-[var(--accent-soft-border)] bg-[var(--accent-soft-surface)] px-3 py-2.5 text-[12px] text-[var(--text-secondary)]">
-          <Info size={14} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />
-          <span>{copilotNote} <button type="button" onClick={() => { onChange("QUALNEXA_AI_PROVIDER", "github"); setQuery(""); }} className="font-semibold text-[var(--accent-strong)]">Use GitHub Models</button></span>
-        </div>
-      )}
 
       <div className="mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {visible.map((provider) => {
@@ -249,7 +238,7 @@ export function AiProviderPanel({ settings, draft, onChange, actions, status }: 
 
           <div className="grid gap-4 md:grid-cols-2">
             {providerFields.map((setting) => <div key={setting.key} className={setting.type === "secret" && providerFields.length === 1 ? "md:col-span-2" : ""}>{control(setting.key)}</div>)}
-            {selected.kind !== "anthropic" && selected.kind !== "azure-openai" && (
+            {selected.kind !== "anthropic" && selected.kind !== "azure-openai" && selected.kind !== "copilot" && (
               <div>{control("QUALNEXA_AI_BASE_URL")}{selected.defaultBaseUrl && <p className="mt-1 font-mono text-[10.5px] text-[var(--text-quaternary)]">Default: {selected.defaultBaseUrl}</p>}</div>
             )}
           </div>

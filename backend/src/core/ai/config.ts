@@ -16,6 +16,7 @@ import type {
 
 import {
   DEFAULT_AZURE_API_VERSION,
+  PROVIDERS,
   providerEntry,
   type ProviderEntry,
   type StructuredSupport,
@@ -91,6 +92,10 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     };
   }
 
+  if (entry.kind === "copilot") {
+    return { ...base, baseUrl: undefined, ready: Boolean(apiKey), detail: apiKey ? "Using your GitHub Copilot plan." : "Set the GitHub token in Settings → AI provider." };
+  }
+
   const baseUrl = (entry.kind === "azure-openai" ? env.AZURE_OPENAI_ENDPOINT?.trim() : env.QUALNEXA_AI_BASE_URL?.trim() || entry.defaultBaseUrl)?.replace(/\/+$/, "") || undefined;
   const azureApiVersion = entry.kind === "azure-openai" ? env.AZURE_OPENAI_API_VERSION?.trim() || DEFAULT_AZURE_API_VERSION : undefined;
   const missing = [
@@ -107,6 +112,34 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     ...base, baseUrl, azureApiVersion, ready: true,
     detail: entry.external ? `${entry.label} at ${new URL(baseUrl as string).host}.` : `Local ${entry.label} at ${baseUrl}.`,
   };
+}
+
+/** `provider=model` pairs of the AIs of the chat that are not the main one. */
+export function modelsByProvider(env: NodeJS.ProcessEnv): Map<string, string> {
+  return new Map((env.QUALNEXA_AI_MODELS ?? "").split(",").flatMap((pair) => {
+    const at = pair.indexOf("=");
+    return at > 0 ? [[pair.slice(0, at).trim(), pair.slice(at + 1).trim()] as const] : [];
+  }));
+}
+
+/** The configuration of one provider: the main one, or another with its own key and model. */
+export function readProviderConfig(env: NodeJS.ProcessEnv, provider?: string): AiConfig {
+  const main = readAiConfig(env);
+  if (!provider || provider === main.provider) return main;
+  return readAiConfig({ ...env, QUALNEXA_AI_PROVIDER: provider, QUALNEXA_AI_MODEL: modelsByProvider(env).get(provider), QUALNEXA_AI_BASE_URL: undefined });
+}
+
+/** An AI that can be chosen in the chat. */
+export interface AiChoice { provider: AiProviderId; label: string; model: string; main: boolean; external: boolean }
+
+export function aiChoices(env: NodeJS.ProcessEnv): AiChoice[] {
+  const main = readAiConfig(env).provider;
+  return PROVIDERS.flatMap((entry) => {
+    const config = readProviderConfig(env, entry.id);
+    // Without a key of its own, only the main one was chosen by somebody.
+    if (!config.ready || !config.model || (entry.id !== main && !config.apiKey)) return [];
+    return [{ provider: entry.id, label: entry.label, model: config.model, main: entry.id === main, external: entry.external }];
+  }).sort((left, right) => Number(right.main) - Number(left.main));
 }
 
 export function publicStatus(config: AiConfig): AiStatus {

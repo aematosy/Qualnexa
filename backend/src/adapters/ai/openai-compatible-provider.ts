@@ -22,7 +22,17 @@ interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
   tool_call_id?: string;
-  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  tool_calls?: RawToolCall[];
+}
+
+/** A call as the provider wrote it. Gemini adds a signature that must come back untouched. */
+interface RawToolCall { id?: string; index?: number; function?: { name?: string; arguments?: string | Record<string, unknown> }; [extra: string]: unknown }
+
+interface ChatChunk {
+  model?: string;
+  choices?: { finish_reason?: string | null; delta?: { content?: string | null; tool_calls?: RawToolCall[] } }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+  error?: { message?: string } | string;
 }
 
 interface ChatResponse {
@@ -31,7 +41,7 @@ interface ChatResponse {
     finish_reason?: string;
     message?: {
       content?: string | null;
-      tool_calls?: { id?: string; function?: { name?: string; arguments?: string | Record<string, unknown> } }[];
+      tool_calls?: RawToolCall[];
     };
   }[];
   usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -40,16 +50,70 @@ interface ChatResponse {
 
 class FormatRejected extends Error {}
 
+/** Joins the pieces of an answer that arrives while it is written. */
+async function readStream(response: Response, onText: (piece: string) => void): Promise<ChatResponse> {
+  const calls: RawToolCall[] = [];
+  const result: ChatResponse = {};
+  let text = "";
+  let finish: string | undefined;
+  let pending = "";
+  const decoder = new TextDecoder();
+
+  const take = (line: string) => {
+    const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+    if (!data || data === "[DONE]") return;
+    let chunk: ChatChunk;
+    try { chunk = JSON.parse(data) as ChatChunk; } catch { return; }
+    if (chunk.error) throw new AiResponseError(`The provider stopped the answer: ${typeof chunk.error === "string" ? chunk.error : chunk.error.message ?? "unknown error"}`);
+    if (chunk.model) result.model = chunk.model;
+    if (chunk.usage) result.usage = chunk.usage;
+    const choice = chunk.choices?.[0];
+    if (!choice) return;
+    if (choice.finish_reason) finish = choice.finish_reason;
+    if (choice.delta?.content) {
+      text += choice.delta.content;
+      onText(choice.delta.content);
+    }
+    for (const piece of choice.delta?.tool_calls ?? []) {
+      // Some providers send each call whole and without its position.
+      const position = piece.index ?? (piece.id ? calls.length : Math.max(0, calls.length - 1));
+      const { index: _index, function: fn, ...rest } = piece;
+      const current = calls[position] ??= { function: { name: "", arguments: "" } };
+      Object.assign(current, Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined && value !== null && value !== "")));
+      const target = current.function as { name: string; arguments: string | Record<string, unknown> };
+      if (fn?.name) target.name = fn.name;
+      if (typeof fn?.arguments === "string") target.arguments = `${typeof target.arguments === "string" ? target.arguments : ""}${fn.arguments}`;
+      else if (fn?.arguments) target.arguments = fn.arguments;
+    }
+  };
+
+  for await (const bytes of response.body ?? []) {
+    pending += decoder.decode(bytes as Uint8Array, { stream: true });
+    const lines = pending.split(/\r?\n/);
+    pending = lines.pop() ?? "";
+    lines.forEach(take);
+  }
+  take(pending);
+
+  if (!finish && !text && calls.length === 0) throw new AiResponseError("The provider closed the connection before answering.");
+  const tool_calls = calls.filter(Boolean);
+  return { ...result, choices: [{ ...(finish ? { finish_reason: finish } : {}), message: { content: text, ...(tool_calls.length > 0 ? { tool_calls } : {}) } }] };
+}
+
 /** Reasoning models served by Ollama may return their thoughts inline. */
 function stripThinking(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }
 
-function toChatMessages(system: string, messages: AiMessage[]): ChatMessage[] {
+function toChatMessages(system: string, messages: AiMessage[], provider: string): ChatMessage[] {
   const out: ChatMessage[] = [{ role: "system", content: system }];
 
   for (const message of messages) {
     if (message.role === "assistant") {
+      if (message.native && message.nativeProvider === provider) {
+        out.push(message.native as ChatMessage);
+        continue;
+      }
       const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
       const calls = message.content.flatMap((block) => (block.type === "tool_call"
         ? [{ id: block.id, type: "function" as const, function: { name: block.name, arguments: JSON.stringify(block.input ?? {}) } }]
@@ -146,8 +210,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
     const hasTools = Boolean(request.tools && request.tools.length > 0);
     const body = {
       ...(this.options.auth === "api-key" ? {} : { model: this.model }),
-      messages: toChatMessages(system, request.messages),
-      max_tokens: request.maxTokens ?? 8_000,
+      messages: toChatMessages(system, request.messages, this.id),
+      // The current models of OpenAI refuse the earlier name.
+      [this.id === "openai" || this.id === "azure-openai" ? "max_completion_tokens" : "max_tokens"]: request.maxTokens ?? 8_000,
+      ...(request.onText ? { stream: true, ...(this.id === "mistral" ? {} : { stream_options: { include_usage: true } }) } : {}),
       ...(hasTools
         ? { tools: (request.tools ?? []).map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } })) }
         : {}),
@@ -171,9 +237,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.options.timeoutMs ?? 10 * 60_000),
+        signal: AbortSignal.any([AbortSignal.timeout(this.options.timeoutMs ?? 10 * 60_000), ...(request.signal ? [request.signal] : [])]),
       });
     } catch (error) {
+      request.signal?.throwIfAborted();
       throw new AiResponseError(
         this.id === "ollama"
           ? `Could not reach Ollama at ${this.baseUrl} (is \`ollama serve\` running?).`
@@ -183,7 +250,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
       );
     }
 
-    const payload = (await response.json().catch(() => ({}))) as ChatResponse;
+    const streamed = response.ok && request.onText && response.headers.get("content-type")?.includes("text/event-stream");
+    const payload = streamed && request.onText
+      ? await readStream(response, request.onText)
+      : (await response.json().catch(() => ({}))) as ChatResponse;
 
     if (!response.ok) {
       const detail = (typeof payload.error === "object" ? payload.error?.message : undefined) ?? response.statusText;
@@ -222,8 +292,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
       content.push({ type: "tool_call", id: call.id ?? `call_${index}`, name: call.function?.name ?? "", input });
     });
 
+    const rawCalls = (message.tool_calls ?? []).map((call, index) => ({ ...call, id: call.id ?? `call_${index}`, type: "function" }));
+
     return {
       content,
+      ...(rawCalls.length > 0 ? { native: { role: "assistant", content: text || null, tool_calls: rawCalls } } : {}),
       stopReason: stopReasonOf(choice?.finish_reason, content.some((block) => block.type === "tool_call")),
       usage: { inputTokens: payload.usage?.prompt_tokens ?? 0, outputTokens: payload.usage?.completion_tokens ?? 0 },
       model: payload.model ?? this.model,

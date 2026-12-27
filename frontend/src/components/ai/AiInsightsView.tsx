@@ -1,65 +1,67 @@
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
+import { FileText, Loader2, MessagesSquare, Plug, Shuffle, Stethoscope } from "lucide-react";
 
-import {
-  FileText,
-  Loader2,
-  MessagesSquare,
-  Shuffle,
-  Stethoscope,
-} from "lucide-react";
+import { formatRoute } from "../../lib/app-route";
+import { api } from "../../lib/session";
+import { Alert, PageHeader } from "../ui";
+import { ProviderBadge, ProviderSetup, useAiStatus } from "./ai-ui";
+import { AppsPanel } from "./AppsPanel";
+import { ChatPanel } from "./ChatPanel";
+import { ConnectAiDialog } from "./ConnectAiDialog";
+import { BriefingPanel, FlakyPanel } from "./PeriodPanels";
+import type { AiChoice } from "./providers";
+import { TriagePanel } from "./TriagePanel";
+import "./ai-chat.css";
 
-import {
-  PrivacyNote,
-  ProviderBadge,
-  ProviderSetup,
-  useAiStatus,
-} from "./ai-ui";
+type AiTab = "ASK" | "TRIAGE" | "FLAKY" | "BRIEFING" | "APPS";
 
-import {
-  TriagePanel,
-} from "./TriagePanel";
-
-import {
-  BriefingPanel,
-  FlakyPanel,
-} from "./PeriodPanels";
-
-import {
-  AssistantPanel,
-} from "./AssistantPanel";
-
-export type AiTab = "TRIAGE" | "FLAKY" | "BRIEFING" | "ASK";
-
-const TABS: { id: AiTab; label: string; icon: React.ReactNode; description: string }[] = [
-  { id: "TRIAGE", label: "Failure triage", icon: <Stethoscope size={15} />, description: "Root cause and fix for each failed execution" },
-  { id: "FLAKY", label: "Unstable tests", icon: <Shuffle size={15} />, description: "Why tests flip between pass and fail" },
-  { id: "BRIEFING", label: "Quality briefing", icon: <FileText size={15} />, description: "Executive summary of a period" },
-  { id: "ASK", label: "Ask Qualnexa", icon: <MessagesSquare size={15} />, description: "Chat with an agent over your results" },
+const TABS: { id: AiTab; label: string; icon: React.ReactNode }[] = [
+  { id: "ASK", label: "Chat", icon: <MessagesSquare size={15} /> },
+  { id: "TRIAGE", label: "Failure analysis", icon: <Stethoscope size={15} /> },
+  { id: "FLAKY", label: "Unstable tests", icon: <Shuffle size={15} /> },
+  { id: "BRIEFING", label: "Quality summary", icon: <FileText size={15} /> },
+  { id: "APPS", label: "Your AI apps", icon: <Plug size={15} /> },
 ];
 
-import { PageHeader } from "../ui";
+/** AI Insights: a chat and agents that interpret the real results stored by Qualnexa. */
+export function AiInsightsView({ executionId, tab: asked, canManage, onOpenReport }: { executionId?: string | undefined; tab?: "ASK" | "APPS" | undefined; canManage: boolean; onOpenReport: (executionId: string) => void }) {
+  const [status, reloadStatus] = useAiStatus();
+  const [choices, setChoices] = useState<AiChoice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const wanted: AiTab = asked ?? (executionId ? "TRIAGE" : "ASK");
+  const address = `${wanted}:${executionId ?? ""}`;
+  const [shown, setShown] = useState<{ address: string; tab: AiTab }>({ address, tab: wanted });
+  // A link to another part of this page changes the tab.
+  const tab: AiTab = shown.address === address ? shown.tab : wanted;
 
-/** AI Insights: agents that interpret the real results stored by Qualnexa. */
-export function AiInsightsView({ focusExecutionId, onOpenReport }: { focusExecutionId?: string | null; onOpenReport: (executionId: string) => void }) {
-  const status = useAiStatus();
-  const [tab, setTab] = useState<AiTab>("TRIAGE");
+  const loadChoices = useCallback(async () => {
+    try {
+      setChoices(await api<AiChoice[]>("/api/ai/choices"));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The AI could not be loaded.");
+    }
+  }, []);
+  useEffect(() => { void loadChoices(); }, [loadChoices]);
 
-  useEffect(() => {
-    if (focusExecutionId) setTab("TRIAGE");
-  }, [focusExecutionId]);
+  const analysis = tab !== "ASK" && tab !== "APPS";
+
+  function change(next: AiTab) {
+    // The address keeps saying what is on screen.
+    if (asked || executionId) window.history.replaceState(null, "", formatRoute(next === "APPS" ? { view: "AI", tab: "APPS" } : { view: "AI" }));
+    setShown({ address, tab: next });
+  }
 
   return (
     <div className="qn-page">
-      <PageHeader title="AI Insights" description="Agents that read your failures, test code and history to explain what broke and what to do next">
-        {status ? <span className="flex flex-col items-end gap-1"><ProviderBadge status={status} /><PrivacyNote status={status} /></span> : <span className="qn-late inline-flex items-center gap-2 text-[12.5px] text-[var(--text-quaternary)]"><Loader2 size={14} className="animate-spin" />Checking the AI provider</span>}
+      <PageHeader title="AI Insights" description="Ask about your test results and understand what broke">
+        {analysis && status?.ready && <ProviderBadge status={status} />}
       </PageHeader>
 
-      <nav className="mb-5 flex gap-5 overflow-x-auto border-b border-[var(--hairline)]" role="tablist" aria-label="AI Insights">
+      <nav className="mb-4 flex gap-5 overflow-x-auto border-b border-[var(--hairline)]" role="tablist" aria-label="AI Insights">
         {TABS.map((item) => (
-          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} title={item.description} onClick={() => setTab(item.id)}
+          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => change(item.id)}
             className={`relative flex shrink-0 items-center gap-1.5 pb-2.5 text-[13.5px] transition-colors ${tab === item.id ? "font-semibold" : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"}`}>
             {item.icon}{item.label}
             {tab === item.id && <span className="qn-grow-x absolute inset-x-0 bottom-0 h-0.5 bg-[var(--accent-fill)]" />}
@@ -67,16 +69,22 @@ export function AiInsightsView({ focusExecutionId, onOpenReport }: { focusExecut
         ))}
       </nav>
 
-      {status && !status.ready && <div className="mb-6"><ProviderSetup status={status} /></div>}
+      <div key={tab} className="animate-fade-in">
+        {tab === "APPS" ? <AppsPanel /> : tab === "ASK" ? (
+          error ? <Alert onRetry={() => void loadChoices()}>{error}</Alert>
+            : choices ? <ChatPanel choices={choices} canManage={canManage} executionId={asked === "ASK" ? executionId : undefined} onConnect={() => setConnecting(true)} />
+              : <Loader2 size={18} className="qn-late mx-auto mt-16 animate-spin text-[var(--text-quaternary)]" />
+        ) : status && (
+          <>
+            {!status.ready && <ProviderSetup canManage={canManage} onConnect={() => setConnecting(true)} />}
+            {tab === "TRIAGE" && <TriagePanel status={status} focusExecutionId={executionId} onOpenReport={onOpenReport} />}
+            {tab === "FLAKY" && <FlakyPanel status={status} />}
+            {tab === "BRIEFING" && <BriefingPanel status={status} />}
+          </>
+        )}
+      </div>
 
-      {status && (
-        <div key={tab} className="animate-fade-in">
-          {tab === "TRIAGE" && <TriagePanel status={status} focusExecutionId={focusExecutionId} onOpenReport={onOpenReport} />}
-          {tab === "FLAKY" && <FlakyPanel status={status} />}
-          {tab === "BRIEFING" && <BriefingPanel status={status} />}
-          {tab === "ASK" && <AssistantPanel status={status} />}
-        </div>
-      )}
+      {connecting && <ConnectAiDialog connected={choices ?? []} onClose={() => setConnecting(false)} onConnected={() => { void loadChoices(); reloadStatus(); }} />}
     </div>
   );
 }

@@ -88,7 +88,9 @@ export interface AiTurn {
   id: string;
   question: string;
   answer?: string;
-  status: AiWorkStatus;
+  /** STOPPED: someone did not want the rest. */
+  status: AiWorkStatus | "STOPPED";
+  about?: { executionId: string; label: string };
   steps: AgentStep[];
   startedAt: string;
   finishedAt?: string;

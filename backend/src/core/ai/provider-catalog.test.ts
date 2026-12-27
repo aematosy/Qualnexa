@@ -64,7 +64,8 @@ test("every catalog entry resolves: key required, base URL, defaults and capabil
   assert.equal(readAiConfig({ QUALNEXA_AI_PROVIDER: "openai-compatible", QUALNEXA_AI_MODEL: "x" }).ready, false, "custom needs a base URL");
   assert.equal(readAiConfig({ QUALNEXA_AI_PROVIDER: "openai-compatible", QUALNEXA_AI_MODEL: "x", QUALNEXA_AI_BASE_URL: "https://llm.internal/v1" }).ready, true);
   assert.equal(readAiConfig({ QUALNEXA_AI_PROVIDER: "copilot" }).ready, false);
-  assert.match(readAiConfig({ QUALNEXA_AI_PROVIDER: "copilot" }).detail, /Unknown AI provider/);
+  assert.equal(readAiConfig({ QUALNEXA_AI_PROVIDER: "copilot", QUALNEXA_COPILOT_TOKEN: "github_pat_x" }).model, "auto");
+  assert.match(readAiConfig({ QUALNEXA_AI_PROVIDER: "nothing" }).detail, /Unknown AI provider/);
   assert.equal(readAiConfig({ QUALNEXA_AI_PROVIDER: "openai", QUALNEXA_AI_MODEL: "gpt-4.1", OPENAI_API_KEY: "k" }).ready, true, "existing configurations keep working");
 });
 
