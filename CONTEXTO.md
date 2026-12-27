@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.29.0 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, sin publicar)
+### 1.29.0 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-26)
 
 - **Entornos:** siempre se leyeron del repositorio; el campo era un `datalist`, que filtra por lo escrito y solo mostraba `default`. Ahora es una lista, con "Another one…" para escribir otro.
 - **Preguntas a un equipo** (protocolo de ejecutor 4, `Question`): `TOOLS` y `READ_TEST`. Viajan por `/next`, o en la respuesta de `/events` si está ejecutando; la respuesta llega por `POST /api/runner/v1/answers` y solo está en memoria. Un Agent anterior sigue ejecutando y la página pide actualizarlo.
