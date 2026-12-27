@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.30.5 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, sin publicar; solo cambia la web)
+### 1.30.5 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; solo cambia la web)
 
 - Integraciones rediseñada: separa los pipelines (GitHub Actions, GitLab, Jenkins u otro) de los proyectos de una computadora, que no necesitan llave. Conectar un pipeline son cuatro pasos (dónde corre, su llave y dónde guardarla, qué pegar según la herramienta, esperar el primer resultado) y la página cambia sola cuando llega. `GET /api/integrations` da el estado; hubo que añadirla a la lista de `hosted-guard.ts`. El script de publicación busca también el HTML en `target/reports`. Probado en local con el script real y una copia de REST Assured (16 tests); no con un pipeline real de GitHub, GitLab o Jenkins.
 
