@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.28.0 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, sin publicar)
+### 1.28.0 — 2026-12-26 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-26)
 
 - **Los proyectos de un equipo con Agent se cargan y se ejecutan desde la web.** Tras Allow, la ventana del Agent se cierra sola y sigue en segundo plano; la web lleva a elegir la carpeta (pedido del usuario). El Agent ya no elige carpetas por su cuenta.
 - Trabaja el motor (0.3.0, protocolo 2) con el mismo código que el método anterior (`runner/work-session.ts`). La credencial le llega por su entrada estándar y solo está en memoria.
@@ -252,7 +252,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - En macOS, el selector de carpetas se abre con AppKit: el del plugin de Tauri volvía a mostrar la ventana del Agent.
 - Probado en macOS arm64: `e2e/agent_dispatch_e2e.mjs` con pytest, Playwright y Karate, y la ventana real. **Pendiente, al final de todo por decisión del usuario:** los cuatro sistemas (`agent-app.yml`). Hasta entonces los commits de esta rama llevan `[skip ci]`. Change archivado `agent-dispatch`.
 
-### 1.27.1 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, sin publicar)
+### 1.27.1 — 2026-12-26 (rama `feat/qualnexa-agent-pairing`, publicada en Render el 2026-12-26 con la 1.28.0)
 
 - Settings → Computers: un equipo desconectado dice cómo volver a conectarlo desde el Agent. El método anterior queda plegado y con otro nombre: su botón parecía el de volver a conectar y abría el Qualnexa local.
 - Ventana del Agent rediseñada con los colores de la web, en claro y oscuro: el equipo y Qualnexa unidos por una línea animada que cuenta el estado (pedir permiso, conectado, reintentando, desconectado). Solo anima `transform` y `opacity`, y respeta `prefers-reduced-motion`.
