@@ -3,6 +3,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import { all, one, run } from "../../infrastructure/persistence/database.js";
 import { getAccount, type Account } from "../accounts/account-store.js";
 import { secretKey } from "../settings/secret-box.js";
+import { BASIC_SCOPES, SCOPES, SOURCE_SCOPE, readScopes, writeScopes, type Scope } from "./scopes.js";
 
 /**
  * Permission for an AI app to read this Qualnexa in the name of a person
@@ -84,7 +85,7 @@ function readClient(id: string): Client {
 
 const clientHash = (id: string) => createHash("sha256").update(id).digest("hex");
 
-export interface AppRequest { name: string; client: string; redirect: string; challenge: string; state?: string | undefined; until: number }
+export interface AppRequest { name: string; client: string; redirect: string; challenge: string; state?: string | undefined; scopes: Scope[]; until: number }
 
 /** Checks where the answer would go: before this, nobody can be sent anywhere. */
 export function checkRedirect(clientId: string, redirect: string): void {
@@ -93,43 +94,51 @@ export function checkRedirect(clientId: string, redirect: string): void {
   }
 }
 
-export function createRequest(input: { clientId: string; redirect: string; challenge: string; state?: string | undefined }, now = Date.now()): string {
+export function createRequest(input: { clientId: string; redirect: string; challenge: string; state?: string | undefined; scopes: Scope[] }, now = Date.now()): string {
   return seal("request", encode({
-    name: readClient(input.clientId).name, client: clientHash(input.clientId), redirect: input.redirect, challenge: input.challenge, state: input.state, until: now + REQUEST_MS,
+    name: readClient(input.clientId).name, client: clientHash(input.clientId), redirect: input.redirect, challenge: input.challenge, state: input.state, scopes: input.scopes, until: now + REQUEST_MS,
   } satisfies AppRequest));
 }
 
 export function readRequest(sealed: string, now = Date.now()): AppRequest | undefined {
   const payload = open("request", sealed);
   const request = payload ? decode<AppRequest>(payload) : undefined;
+  // One that began just before the permissions were told apart.
+  if (request) request.scopes ??= [...BASIC_SCOPES];
   return request && request.until > now ? request : undefined;
 }
 
 interface Row {
   id: string; user_id: string; client_id: string; client_name: string; redirect_uri: string; challenge: string | null; code_expires_at: string;
-  generation: number; renewed_at: string | null; expires_at: string | null; created_at: string; last_used_at: string | null;
+  generation: number; renewed_at: string | null; expires_at: string | null; created_at: string; last_used_at: string | null; scopes: string;
 }
 
 const iso = (time: number) => new Date(time).toISOString();
 
-/** A person allowed it: the code that the app changes for its access. */
-export async function allow(request: AppRequest, userId: string, now = Date.now()): Promise<string> {
+/** A person allowed it: the code that the app changes for its access. The code of the tests is only given when the person also says so. */
+export async function allow(request: AppRequest, userId: string, source: boolean, now = Date.now()): Promise<string> {
   await run("DELETE FROM app_connections WHERE (renewed_at IS NULL AND code_expires_at < ?) OR expires_at < ?", iso(now), iso(now));
   const id = randomUUID();
+  const scopes = request.scopes.filter((scope) => scope !== SOURCE_SCOPE || source);
   await run(`
-    INSERT INTO app_connections (id, user_id, client_id, client_name, redirect_uri, challenge, code_expires_at, generation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-  `, id, userId, request.client, request.name, request.redirect, request.challenge, iso(now + CODE_MS), iso(now));
+    INSERT INTO app_connections (id, user_id, client_id, client_name, redirect_uri, challenge, code_expires_at, generation, created_at, scopes) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+  `, id, userId, request.client, request.name, request.redirect, request.challenge, iso(now + CODE_MS), iso(now), writeScopes(scopes));
   return seal("code", id);
 }
 
-export interface Tokens { access_token: string; refresh_token: string; expires_in: number }
+export interface Tokens { access_token: string; refresh_token: string; expires_in: number; scope: string }
 
-function tokensOf(id: string, generation: number, now: number): Tokens {
+/** Which server a token is for. One of another address is not valid here. */
+const audienceOf = (resource: string) => createHash("sha256").update(resource).digest("base64url").slice(0, 22);
+
+function tokensOf(row: Pick<Row, "id" | "scopes">, resource: string, generation: number, now: number): Tokens {
+  const { id } = row;
   return {
-    access_token: seal("access", `${id}.${(now + ACCESS_MS).toString(36)}`),
+    access_token: seal("access", `${id}.${(now + ACCESS_MS).toString(36)}.${audienceOf(resource)}`),
     // The same for the same renewal, so two renewals at once do not cancel each other.
     refresh_token: seal("refresh", `${id}.${generation}`),
     expires_in: ACCESS_MS / 1000,
+    scope: writeScopes(readScopes(row.scopes)),
   };
 }
 
@@ -140,7 +149,7 @@ async function activeAccount(row: Row): Promise<Account | undefined> {
   return account?.status === "ACTIVE" ? account : undefined;
 }
 
-export async function exchangeCode(input: { code: string; clientId: string; redirect: string; verifier: string }, now = Date.now()): Promise<Tokens> {
+export async function exchangeCode(input: { code: string; clientId: string; redirect: string; verifier: string; resource: string }, now = Date.now()): Promise<Tokens> {
   const id = open("code", input.code);
   const row = id ? await one("SELECT * FROM app_connections WHERE id = ?", id) as Row | undefined : undefined;
   if (!row || row.client_id !== clientHash(input.clientId) || row.redirect_uri !== input.redirect || Date.parse(row.code_expires_at) <= now) throw refused();
@@ -150,10 +159,10 @@ export async function exchangeCode(input: { code: string; clientId: string; redi
     "UPDATE app_connections SET challenge = NULL, generation = 1, renewed_at = ?, expires_at = ? WHERE id = ? AND challenge IS NOT NULL RETURNING id", iso(now), iso(now + UNUSED_MS), row.id,
   );
   if (!taken) throw refused();
-  return tokensOf(row.id, 1, now);
+  return tokensOf(row, input.resource, 1, now);
 }
 
-export async function renew(input: { refresh: string; clientId: string }, now = Date.now()): Promise<Tokens> {
+export async function renew(input: { refresh: string; clientId: string; resource: string }, now = Date.now()): Promise<Tokens> {
   const [id, used] = open("refresh", input.refresh)?.split(".") ?? [];
   const row = id ? await one("SELECT * FROM app_connections WHERE id = ?", id) as Row | undefined : undefined;
   if (!row || !row.expires_at || Date.parse(row.expires_at) <= now || row.client_id !== clientHash(input.clientId) || !await activeAccount(row)) throw refused();
@@ -161,33 +170,49 @@ export async function renew(input: { refresh: string; clientId: string }, now = 
 
   if (generation === row.generation) {
     await run("UPDATE app_connections SET generation = ?, renewed_at = ?, expires_at = ? WHERE id = ? AND generation = ?", generation + 1, iso(now), iso(now + UNUSED_MS), row.id, generation);
-    return tokensOf(row.id, generation + 1, now);
+    return tokensOf(row, input.resource, generation + 1, now);
   }
-  if (generation === row.generation - 1 && now - Date.parse(row.renewed_at ?? row.created_at) <= RENEW_GRACE_MS) return tokensOf(row.id, row.generation, now);
+  if (generation === row.generation - 1 && now - Date.parse(row.renewed_at ?? row.created_at) <= RENEW_GRACE_MS) return tokensOf(row, input.resource, row.generation, now);
 
   // An old one used again: someone else may have it.
   await run("DELETE FROM app_connections WHERE id = ?", row.id);
   throw refused();
 }
 
-/** Who asks with this token, when its connection is still allowed. */
-export async function resolveAccess(token: string, now = Date.now()): Promise<{ connectionId: string; account: Account } | undefined> {
-  const [id, until] = open("access", token)?.split(".") ?? [];
-  if (!id || !until || Number.parseInt(until, 36) <= now) return undefined;
+export interface Access { connectionId: string; client: string; account: Account; scopes: Scope[] }
+/** Why a token was not accepted, for the log of the server: whoever asks is only told that it is not valid. */
+export type AccessRefusal = "unknown_token" | "other_audience" | "expired" | "revoked";
+
+/** Who asks with this token, when its connection is still allowed. What it may do is read now: a change is at once. */
+export async function resolveAccess(token: string, resource: string, now = Date.now()): Promise<Access | AccessRefusal> {
+  const [id, until, audience] = open("access", token)?.split(".") ?? [];
+  if (!id || !until) return "unknown_token";
+  if (audience !== audienceOf(resource)) return "other_audience";
+  if (Number.parseInt(until, 36) <= now) return "expired";
   const row = await one("SELECT * FROM app_connections WHERE id = ?", id) as Row | undefined;
   const account = row && await activeAccount(row);
-  if (!row || !account) return undefined;
+  if (!row || !account) return "revoked";
   if (!row.last_used_at || now - Date.parse(row.last_used_at) > USED_EVERY_MS) await run("UPDATE app_connections SET last_used_at = ? WHERE id = ?", iso(now), id);
-  return { connectionId: id, account };
+  return { connectionId: id, client: row.client_name, account, scopes: readScopes(row.scopes) };
 }
 
-export interface AppConnection { id: string; name: string; createdAt: string; lastUsedAt?: string | undefined }
+export interface AppConnection { id: string; name: string; createdAt: string; lastUsedAt?: string | undefined; source: boolean }
 
 export async function listConnections(userId: string, now = Date.now()): Promise<AppConnection[]> {
   const rows = await all("SELECT * FROM app_connections WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC", userId, iso(now)) as unknown as Row[];
-  return rows.map((row) => ({ id: row.id, name: row.client_name, createdAt: row.created_at, lastUsedAt: row.last_used_at ?? undefined }));
+  return rows.map((row) => ({ id: row.id, name: row.client_name, createdAt: row.created_at, lastUsedAt: row.last_used_at ?? undefined, source: readScopes(row.scopes).includes(SOURCE_SCOPE) }));
 }
 
-export async function revokeConnection(id: string, userId: string): Promise<void> {
-  await run("DELETE FROM app_connections WHERE id = ? AND user_id = ?", id, userId);
+/** The name of the app that was disconnected, if it was of that person. */
+export async function revokeConnection(id: string, userId: string): Promise<string | undefined> {
+  return (await one<{ client_name: string }>("DELETE FROM app_connections WHERE id = ? AND user_id = ? RETURNING client_name", id, userId))?.client_name;
+}
+
+/** Its owner lets a connected app read the code of the tests, or stops it. */
+export async function changeSourceAccess(id: string, userId: string, source: boolean): Promise<string | undefined> {
+  const row = await one("SELECT * FROM app_connections WHERE id = ? AND user_id = ?", id, userId) as Row | undefined;
+  if (!row) return undefined;
+  const scopes = SCOPES.filter((scope) => (scope === SOURCE_SCOPE ? source : readScopes(row.scopes).includes(scope)));
+  await run("UPDATE app_connections SET scopes = ? WHERE id = ? AND user_id = ?", writeScopes(scopes), id, userId);
+  return row.client_name;
 }

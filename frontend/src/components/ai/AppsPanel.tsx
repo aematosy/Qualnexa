@@ -5,10 +5,10 @@ import { connectionsOf, type AppId } from "../../lib/ai-apps";
 import { formatRelativeTime } from "../../lib/analytics-format";
 import { api } from "../../lib/session";
 import { CopyField } from "../settings/settings-ui";
-import { Alert, EmptyState, RowsSkeleton, Section, Segmented } from "../ui";
+import { Alert, EmptyState, RowsSkeleton, Section, Segmented, Switch } from "../ui";
 import "./ai-chat.css";
 
-interface Connection { id: string; name: string; createdAt: string; lastUsedAt?: string }
+interface Connection { id: string; name: string; createdAt: string; lastUsedAt?: string; source: boolean }
 interface Connections { url: string; connections: Connection[] }
 
 const REFRESH_MS = 4_000;
@@ -82,6 +82,18 @@ export function AppsPanel() {
     }
   }
 
+  async function allowCode(id: string, source: boolean) {
+    setBusy(true);
+    try {
+      await api(`/api/oauth/connections/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ source }) });
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "It could not be changed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!data) return error ? <Alert onRetry={() => void load()}>{error}</Alert> : <div className="panel rounded-panel p-4"><RowsSkeleton rows={4} /></div>;
   const { steps, command, open } = guide(app, data.url);
   const connected = connectionsOf(app, data.connections).length > 0;
@@ -120,11 +132,12 @@ export function AppsPanel() {
                 {asking === item.id ? (
                   <span className="flex gap-2"><button type="button" onClick={() => setAsking(null)} className="qn-btn qn-btn-ghost qn-btn-sm">Keep</button><button type="button" disabled={busy} onClick={() => void disconnect(item.id)} className="qn-btn qn-btn-danger qn-btn-sm">{busy && <Loader2 size={12} className="animate-spin" />}Disconnect</button></span>
                 ) : <button type="button" onClick={() => setAsking(item.id)} className="qn-btn qn-btn-secondary qn-btn-sm">Disconnect</button>}
+                <span className="flex w-full items-center gap-3 text-[12.5px] text-[var(--text-secondary)]"><span className="min-w-0 flex-1">Read the code of the tests</span><Switch label={`${item.name} can read the code of the tests`} checked={item.source} disabled={busy} onChange={(source) => void allowCode(item.id, source)} /></span>
               </li>
             ))}
           </ul>
         )}
-        <p className={`flex items-start gap-1.5 text-[12px] text-[var(--text-tertiary)] ${data.connections.length > 0 ? "border-t border-[var(--hairline)] px-4 py-3" : ""}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" />They only read: projects, runs, failures, logs and the code of the tests, with secrets hidden. They cannot run or delete anything.</p>
+        <p className={`flex items-start gap-1.5 text-[12px] text-[var(--text-tertiary)] ${data.connections.length > 0 ? "border-t border-[var(--hairline)] px-4 py-3" : ""}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" />They only read projects, runs, reports and logs, with secrets hidden. The code of the tests only if you turn it on. They cannot run or delete anything, and what they do is in Settings, Activity.</p>
       </Section>
     </div>
   );

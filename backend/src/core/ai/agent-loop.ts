@@ -20,6 +20,12 @@ export interface AgentTool<Input> {
   run: (input: Input, workspace: WorkspaceId) => Promise<unknown>;
 }
 
+/** Something that whoever asks may be told. Any other failure is of the server, and only said there. */
+export class ToolError extends Error {}
+
+/** What they ask about does not exist in their space. It is the same answer when it is of another one. */
+export class NotInSpaceError extends ToolError {}
+
 export interface AgentStep {
   tool: string;
   input: unknown;
@@ -49,13 +55,18 @@ function serialize(value: unknown): string {
  * Runs read-only tools by name with validated input. Errors are results for
  * the model, never exceptions.
  */
-export function toolRunner(tools: AgentTool<any>[], workspace: WorkspaceId): (name: string, input: unknown) => Promise<{ content: string; isError: boolean; step: AgentStep }> {
+export function toolRunner(
+  tools: AgentTool<any>[],
+  workspace: WorkspaceId,
+  /** What of the result may be given. */
+  shape: (tool: string, value: unknown) => unknown = (_tool, value) => value,
+): (name: string, input: unknown) => Promise<{ content: string; isError: boolean; step: AgentStep; cause?: unknown }> {
   const byName = new Map(tools.map((tool) => [tool.definition.name, tool]));
 
   return async (name, raw) => {
     const started = Date.now();
-    const failed = (message: string, input: unknown = raw) => ({
-      content: message, isError: true, step: { tool: name, input, ok: false, summary: message, durationMs: Date.now() - started },
+    const failed = (message: string, input: unknown = raw, cause?: unknown) => ({
+      cause, content: message, isError: true, step: { tool: name, input, ok: false, summary: message, durationMs: Date.now() - started },
     });
     const tool = byName.get(name);
     if (!tool) return failed(`Unknown tool: ${name}`);
@@ -66,10 +77,10 @@ export function toolRunner(tools: AgentTool<any>[], workspace: WorkspaceId): (na
     }
 
     try {
-      const content = serialize(await tool.run(parsed.data, workspace));
+      const content = serialize(shape(name, await tool.run(parsed.data, workspace)));
       return { content, isError: false, step: { tool: name, input: parsed.data, ok: true, summary: content.slice(0, 160), durationMs: Date.now() - started } };
     } catch (error) {
-      return failed(error instanceof Error ? error.message : "Tool failed.", parsed.data);
+      return failed(error instanceof ToolError ? error.message : "The tool failed.", parsed.data, error);
     }
   };
 }

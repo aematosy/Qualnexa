@@ -4,13 +4,22 @@ import { ArrowLeftRight, Check, Loader2, Plug, X } from "lucide-react";
 import { formatRoute } from "../../lib/app-route";
 import { api } from "../../lib/session";
 import { Logo } from "../shell/Logo";
-import { Alert, RowsSkeleton } from "../ui";
+import { Alert, RowsSkeleton, Switch } from "../ui";
 
-interface AppRequest { name: string; returnsTo: string }
+interface AppRequest { name: string; returnsTo: string; scopes: string[] }
+
+const SOURCE = "mcp:source:read";
+const READS: [scope: string, text: string][] = [
+  ["mcp:projects:read", "See your projects and their tests"],
+  ["mcp:runs:read", "See runs, their failures and the history of each test"],
+  ["mcp:reports:read", "See quality summaries and AI analyses"],
+  ["mcp:artifacts:read", "Read the logs of the runs, with secrets hidden"],
+];
 
 /** The page that an AI app opens: the person lets it read Qualnexa, or not. */
 export function ConnectAppView({ request, email }: { request: string; email: string }) {
   const [app, setApp] = useState<AppRequest | null>(null);
+  const [source, setSource] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answered, setAnswered] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +36,7 @@ export function ConnectAppView({ request, email }: { request: string; email: str
     setBusy(true);
     setError(null);
     try {
-      const { redirect } = await api<{ redirect: string }>("/api/oauth/decision", { method: "POST", body: JSON.stringify({ request, allow }) });
+      const { redirect } = await api<{ redirect: string }>("/api/oauth/decision", { method: "POST", body: JSON.stringify({ request, allow, source: allow && source }) });
       setAnswered(allow);
       window.location.assign(redirect);
     } catch (cause) {
@@ -56,10 +65,16 @@ export function ConnectAppView({ request, email }: { request: string; email: str
             <h1 className="mt-5 break-words text-center text-[18px] font-semibold tracking-tight">Let {app.name} read Qualnexa?</h1>
             <p className="mt-1 text-center text-[13px] text-[var(--text-tertiary)]">With your account, {email}</p>
             <ul className="my-5 space-y-2 text-[13.5px]">
-              <li className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-[var(--status-passed)]" />See projects, runs, failures and logs</li>
-              <li className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-[var(--status-passed)]" />Read the code of the tests, with secrets hidden</li>
+              {READS.filter(([scope]) => app.scopes.includes(scope)).map(([scope, text]) => <li key={scope} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />{text}</li>)}
+              {!app.scopes.includes(SOURCE) && <li className="flex gap-2.5"><X size={16} className="mt-0.5 shrink-0 text-[var(--text-quaternary)]" />Read the code of the tests</li>}
               <li className="flex gap-2.5"><X size={16} className="mt-0.5 shrink-0 text-[var(--text-quaternary)]" />Run, change or delete anything</li>
             </ul>
+            {app.scopes.includes(SOURCE) && (
+              <div className="mb-5 flex items-center gap-3 rounded-control border border-[var(--hairline-strong)] px-3.5 py-3">
+                <span className="min-w-0 flex-1"><span className="block text-[13px] font-semibold">Also read the code of the tests</span><span className="block text-[12px] leading-5 text-[var(--text-tertiary)]">{app.name} asks for it. It works without it.</span></span>
+                <Switch label="Also read the code of the tests" checked={source} disabled={busy} onChange={setSource} />
+              </div>
+            )}
             <p className="mb-5 text-[12.5px] leading-5 text-[var(--text-tertiary)]">The answer goes to <strong className="text-[var(--text-secondary)]">{app.returnsTo}</strong>. Allow it only if you just started this from your AI app. You can disconnect it at any time.</p>
             <div className="flex gap-2">
               <button type="button" disabled={busy} onClick={() => void answer(false)} className="qn-btn qn-btn-secondary flex-1">Don’t allow</button>

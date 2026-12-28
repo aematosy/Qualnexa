@@ -244,6 +244,15 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.35.0 — 2026-12-27 (rama `feat/mcp-hardening`, sin publicar; sin cambios en el Agent)
+
+- **MCP endurecido, sin funciones nuevas** (`docs/mcp.md` tiene el inventario y las decisiones). Versión 2026-07-28 con el SDK oficial 2.6.0 (`mcp/modern.ts`); las anteriores siguen en `mcp/legacy.ts`, temporal.
+- **Permisos por capacidad** (`core/connections/scopes.ts`): cuatro básicos y `mcp:source:read` aparte, apagado. Las aplicaciones ya conectadas conservan los básicos sin código. Migración 10: `app_connections.scopes` y columnas de actividad en `security_events`.
+- **Una sola puerta** (`mcp/gate.ts`): permiso, límite, tool del dominio en el espacio de la cuenta, y nota. `tool-policy.ts` quita código y carpetas de cualquier resultado.
+- **Settings → Activity** con filtros por aplicación, operación y resultado.
+- `toolRunner` ya no enseña a la IA los mensajes de errores internos, tampoco en AI Insights.
+- **Comprobado:** pruebas de aislamiento con dos espacios por MCP en las dos versiones, y los dos clientes oficiales contra una copia local. **Sin comprobar:** Claude, Codex, Copilot y Antigravity con la versión nueva.
+
 ### 1.34.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **Settings → Sign-in rediseñado** (`SignInSettings.tsx`): un proveedor a la vez, en tres pasos (crear la app, pegar ID y secret, comprobar con la propia cuenta). Los campos llevan el nombre que les da cada proveedor (GitHub ahora dice "Redirect URI") y la dirección se ve completa. Avisa si el ID no parece de ese proveedor y no deja guardar solo uno de los dos.

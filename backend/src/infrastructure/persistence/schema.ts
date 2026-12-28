@@ -276,4 +276,16 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX security_events_by_workspace ON security_events (workspace_id, created_at, id);
   CREATE INDEX security_events_by_kind ON security_events (kind, created_at, id);
   `,
+  // What each AI app may read, and what it did. The apps that were connected keep the basic permission, without the code of the tests.
+  `
+  ALTER TABLE app_connections ADD COLUMN scopes TEXT NOT NULL DEFAULT 'mcp:projects:read mcp:runs:read mcp:reports:read mcp:artifacts:read';
+  ALTER TABLE security_events ADD COLUMN client TEXT;
+  ALTER TABLE security_events ADD COLUMN operation ${T};
+  ALTER TABLE security_events ADD COLUMN target TEXT;
+  ALTER TABLE security_events ADD COLUMN scope ${T};
+  ALTER TABLE security_events ADD COLUMN outcome ${T};
+  ALTER TABLE security_events ADD COLUMN protocol ${T};
+  ALTER TABLE security_events ADD COLUMN latency_ms INTEGER;
+  ALTER TABLE security_events ADD COLUMN request_id ${T};
+  `,
 ];

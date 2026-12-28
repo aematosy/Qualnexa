@@ -24,6 +24,7 @@
     "@fastify/cors": "^11.0.0",
     "@fastify/multipart": "^10.1.4",
     "@fastify/static": "^11.0.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "archiver": "^8.0.0",
     "aws4fetch": "^1.0.20",
     "bcrypt": "^6.0.0",
@@ -39,6 +40,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/archiver": "^8.0.0",
     "@types/bcrypt": "^6.0.0",
     "@types/cross-spawn": "^6.0.6",

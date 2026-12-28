@@ -42,7 +42,7 @@ async function open(): Promise<void> {
 async function empty(): Promise<void> {
   await run(`TRUNCATE projects, execution_preferences, executions, execution_logs, ai_analyses, ai_conversations,
     ingest_tokens, users, user_identities, sessions, auth_tokens, settings,
-    notification_channels, notification_rules, notification_deliveries, runners, security_events RESTART IDENTITY`);
+    notification_channels, notification_rules, notification_deliveries, runners, security_events, app_connections RESTART IDENTITY`);
   forgetSettings();
 }
 

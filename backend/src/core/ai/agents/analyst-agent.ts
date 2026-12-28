@@ -5,7 +5,7 @@ import type { ExecutionJob, ExecutionTestResult } from "../../execution/model.js
 import { getExecutionJob, listExecutions } from "../../execution/execution-store.js";
 import { testKeyOf } from "../../analytics/test-identity.js";
 import type { WorkspaceId } from "../../workspaces/workspace.js";
-import { toolRunner, type AgentTool } from "../agent-loop.js";
+import { ToolError, toolRunner, type AgentTool } from "../agent-loop.js";
 import { prepareText } from "../redact.js";
 import { refOf, skillsOfFrameworks, type AnalystSkill, type SkillRef } from "../skills/skill.js";
 import { TASK_SKILLS } from "../skills/task-skills.js";
@@ -31,7 +31,7 @@ export function skillTool(given: AnalystSkill[], opened: (skill: SkillRef) => vo
     input: z.object({ id: z.string() }),
     run: async ({ id }: { id: string }) => {
       const skill = SKILLS.find((item) => item.id === id);
-      if (!skill) throw new Error(`Unknown skill: ${id}`);
+      if (!skill) throw new ToolError(`Unknown skill: ${id}`);
       opened(refOf(skill));
       return skill.instructions;
     },

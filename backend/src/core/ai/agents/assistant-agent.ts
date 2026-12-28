@@ -42,6 +42,7 @@ import {
   catalogTestSource,
   logTail,
   requireExecution,
+  requireProject,
   testHistory,
 } from "./quality-data.js";
 
@@ -121,8 +122,11 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       }),
     },
     input: z.object({ projectId: z.string().optional(), statuses: z.array(z.enum(STATUSES)).optional(), limit: z.number().int().min(1).max(30).default(10) }),
-    run: async ({ projectId, statuses, limit }: { projectId?: string; statuses?: ExecutionJobStatus[]; limit: number }, workspace: WorkspaceId) =>
-      (await listExecutions(workspace, { projectId, statuses }, limit)).items.map((execution) => ({
+    run: async ({ projectId, statuses, limit }: { projectId?: string; statuses?: ExecutionJobStatus[]; limit: number }, workspace: WorkspaceId) => {
+      const { items } = await listExecutions(workspace, { projectId, statuses }, limit);
+      // A deleted project may still have runs; without them, it has to exist.
+      if (projectId && items.length === 0) await requireProject(workspace, projectId);
+      return items.map((execution) => ({
         id: execution.id,
         project: execution.projectName,
         projectId: execution.projectId,
@@ -133,7 +137,8 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
         durationMs: execution.durationMs,
         tests: execution.result ? { total: execution.result.total, passed: execution.result.passed, failed: execution.result.failed, skipped: execution.result.skipped } : undefined,
         error: execution.error ? prepareText(execution.error, 300) : undefined,
-      })),
+      }));
+    },
   },
   {
     definition: {
@@ -176,7 +181,9 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       .refine((value) => Boolean(value.catalogTestId || value.name), "catalogTestId or name is required"),
     run: async ({ projectId, catalogTestId, name }: { projectId: string; catalogTestId?: string; name?: string }, workspace: WorkspaceId) => {
       if (catalogTestId) {
-        return testHistory(workspace, projectId, { catalogTestId, suite: "", name: name ?? "" }, 20);
+        const history = await testHistory(workspace, projectId, { catalogTestId, suite: "", name: name ?? "" }, 20);
+        if (history.length === 0) await requireProject(workspace, projectId);
+        return history;
       }
 
       // By name: find the first stored result whose name contains it.
@@ -185,6 +192,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
         const match = (await getExecutionJob(workspace, execution.id))?.result?.tests.find((test) => test.name.toLowerCase().includes(needle));
         if (match) return { test: match.name, history: await testHistory(workspace, projectId, match, 20) };
       }
+      await requireProject(workspace, projectId);
       return { test: name, history: [] };
     },
   },
@@ -238,6 +246,7 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
     },
     input: z.object({ executionId: z.string().min(1) }),
     run: async ({ executionId }: { executionId: string }, workspace: WorkspaceId) => {
+      await requireExecution(workspace, executionId);
       const [analysis] = await latestAnalyses(workspace, "execution", [executionId]);
       return analysis?.status === "COMPLETED" ? analysis.result : { message: "No completed AI triage for this execution." };
     },

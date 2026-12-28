@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
-import { listSecurityEvents, recordSecurityEvent, type SecurityEventKind } from "../core/accounts/security-events.js";
+import { appFacets, listSecurityEvents, OUTCOMES, recordSecurityEvent, type SecurityEventKind } from "../core/accounts/security-events.js";
+import { listProjects } from "../core/project/project-store.js";
 import { LimitReachedError } from "../core/workspaces/limits.js";
 import type { WorkspaceId } from "../core/workspaces/workspace.js";
 import { requireAdmin, workspaceOf } from "./auth-guard.js";
@@ -34,7 +35,21 @@ export async function securityRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get("/api/security/events", { preHandler: requireAdmin }, async (request) => {
-    const { before } = request.query as { before?: unknown };
-    return listSecurityEvents({ workspace: workspaceOf(request), owner: request.account?.owner === true }, typeof before === "string" ? before.slice(0, 100) : undefined);
+    const query = request.query as Record<string, unknown>;
+    const text = (name: string) => (typeof query[name] === "string" && query[name] ? query[name].slice(0, 100) : undefined);
+    const source = text("source");
+    const workspace = workspaceOf(request);
+    const page = await listSecurityEvents({ workspace, owner: request.account?.owner === true }, text("before"), {
+      source: source === "apps" || source === "accounts" ? source : undefined,
+      client: text("client"), operation: text("operation"), outcome: OUTCOMES.find((outcome) => outcome === text("outcome")),
+    });
+    if (source !== "apps") return page;
+
+    // The names are of now and only of this space: what an app asked about another one stays as it wrote it.
+    const names = new Map((await listProjects(workspace)).map((project) => [`project:${project.id}`, project.name]));
+    return {
+      ...page, ...(text("before") ? {} : { facets: await appFacets(workspace) }),
+      events: page.events.map((event) => ({ ...event, targetName: names.get(event.app?.target ?? "") })),
+    };
   });
 }

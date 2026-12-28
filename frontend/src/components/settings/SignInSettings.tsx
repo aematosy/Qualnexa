@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Copy, DoorClosed, DoorOpen, Loader2, TriangleAlert
 import { api } from "../../lib/session";
 import type { CurrentUser, IdentityProvider } from "../../types/auth";
 import { GitHubMark, GoogleMark } from "../auth/brand-icons";
+import { Switch } from "../ui";
 import { Button, StatusChip, type Draft, type SettingView } from "./settings-ui";
 
 interface Guide {
@@ -219,12 +220,8 @@ export function SignInSettings(props: Props) {
             <div className="text-[13.5px] font-semibold">{wanted ? "Anyone can create an account" : "Only invited people"}{"QUALNEXA_OPEN_SIGNUP" in draft && <span className="ml-2 text-[11.5px] text-[var(--accent-strong)]">Not saved yet</span>}</div>
             <p className="text-[12px] leading-5 text-[var(--text-tertiary)]">{wanted && !anyOn ? "Set up GitHub or Google first: without them, each new person waits for an activation email." : wanted ? "They enter with the providers that are on, within the limits of Settings → Limits." : "And who has an email of the domains below."}</p>
           </div>
-          <button type="button" role="switch" aria-label="Open sign-up" aria-checked={wanted} disabled={signup?.locked}
-            title={signup?.locked ? "Set by an environment variable of the server" : undefined}
-            onClick={() => props.onToggleSignup(!wanted === openNow ? undefined : !wanted)}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 ${wanted ? "bg-[var(--accent-fill)]" : "bg-[var(--hairline-heavy)]"}`}>
-            <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${wanted ? "translate-x-5" : ""}`} />
-          </button>
+          <Switch label="Open sign-up" checked={wanted} disabled={signup?.locked} title={signup?.locked ? "Set by an environment variable of the server" : undefined}
+            onChange={(open) => props.onToggleSignup(open === openNow ? undefined : open)} />
         </div>
 
         <div className="mt-5 grid items-start gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

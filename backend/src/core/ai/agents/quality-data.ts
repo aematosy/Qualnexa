@@ -38,6 +38,11 @@ import type {
 } from "../../workspaces/workspace.js";
 
 import {
+  NotInSpaceError,
+  ToolError,
+} from "../agent-loop.js";
+
+import {
   prepareText,
 } from "../redact.js";
 
@@ -200,25 +205,27 @@ export async function requireExecution(workspace: WorkspaceId, executionId: stri
   const job = await getExecutionJob(workspace, executionId);
 
   if (!job) {
-    throw new Error(`Execution not found: ${executionId}`);
+    throw new NotInSpaceError(`Execution not found: ${executionId}`);
   }
 
   return job;
 }
 
+export async function requireProject(workspace: WorkspaceId, projectId: string) {
+  const project = await getProject(workspace, projectId);
+  if (!project) throw new NotInSpaceError(`Project not found: ${projectId}`);
+  return project;
+}
+
 /** Source of a catalog test of a project (redacted), for the assistant. */
 export async function catalogTestSource(workspace: WorkspaceId, projectId: string, testId: string): Promise<string> {
-  const project = await getProject(workspace, projectId);
-
-  if (!project) {
-    throw new Error(`Project not found: ${projectId}`);
-  }
+  const project = await requireProject(workspace, projectId);
 
   const tests = project.testCatalog.containers.flatMap((container) => container.tests);
   const source = await sourceOf(project.source.location, testId, tests);
 
   if (!source) {
-    throw new Error(`No source available for test ${testId}.`);
+    throw new ToolError(`No source available for test ${testId}.`);
   }
 
   return source;

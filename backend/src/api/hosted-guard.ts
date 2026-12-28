@@ -120,6 +120,7 @@ export const HOSTED_ROUTES = new Set([
   "POST /api/oauth/request",
   "POST /api/oauth/decision",
   "GET /api/oauth/connections",
+  "PATCH /api/oauth/connections/:id",
   "DELETE /api/oauth/connections/:id",
 
   "GET /api/notifications/channels",

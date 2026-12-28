@@ -234,3 +234,12 @@ export function Dialog({ title, description, onClose, footer, children, width = 
     </div>
   );
 }
+
+export function Switch({ label, checked, disabled = false, title, onChange }: { label: string; checked: boolean; disabled?: boolean | undefined; title?: string | undefined; onChange: (checked: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-label={label} aria-checked={checked} disabled={disabled} title={title} onClick={() => onChange(!checked)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 ${checked ? "bg-[var(--accent-fill)]" : "bg-[var(--hairline-heavy)]"}`}>
+      <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200 ${checked ? "translate-x-5" : ""}`} />
+    </button>
+  );
+}
