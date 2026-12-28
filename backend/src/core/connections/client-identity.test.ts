@@ -36,7 +36,7 @@ test("an address that is not of the app, is not right or is not public is not ac
   ];
   for (const [what, response] of wrong) await assert.rejects(clientReader(async () => response())(ID), { error: "invalid_client" }, what);
   const never = clientReader(async () => { throw new Error("it must not be asked"); });
-  for (const id of ["https://app.test", "https://app.test/", "https://app.test/a/../b", "https://app.test/a?x=1", "https://app.test/a#x", "https://u:p@app.test/a", "http://app.test/a", "nothing"]) await assert.rejects(never(id), { error: "invalid_client" }, id);
+  for (const id of ["https://app.test", "https://app.test/", "https://app.test/a/../b", "https://app.test/a?x=1", "https://app.test/a#x", "https://u:p@app.test/a", "http://app.test/a", "https://app.test:8443/a", "nothing"]) await assert.rejects(never(id), { error: "invalid_client" }, id);
   // The real one, against the network of the server.
   for (const inside of ["https://127.0.0.1/a", "https://169.254.169.254/latest", "https://[::1]/a", "https://localhost/a"]) {
     await assert.rejects(publicFetch(inside), ForbiddenAddressError, inside);

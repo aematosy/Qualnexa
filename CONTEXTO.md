@@ -255,6 +255,10 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 - **`RateLimitStore`**: el recuento de límites se puede cambiar; hoy en memoria.
 - **Settings → Activity** con filtros por aplicación, operación y resultado.
 - `toolRunner` ya no enseña a la IA los mensajes de errores internos, tampoco en AI Insights.
+- **Vuelta atrás:** 1.34.x no arranca sobre el esquema 11; `docs/rollback-1.35.0.sql` devuelve la base al 9 sin desconectar aplicaciones (probado con el 1.34.1 real, ida y vuelta).
+- **CIMD contra SSRF:** batería propia (`client-identity-network.test.ts`); solo puerto 443.
+- **Disconnect app** dice cuántas sesiones termina.
+- **Staging público** (`docs/STAGING.md`, `e2e/staging/prepare.mjs`): rama de Neon, sin S3, sin correo y con otra clave.
 - **Comprobado con clientes reales** (Claude Code, Codex y OpenCode; modelo simulado) en una copia local: conectar, listar, llamar, renovar, pedir código, quitarlo y desconectar. Codex descubrió una fila duplicada al alternar DCR y CIMD, ya corregida. **Sin comprobar:** VS Code/Copilot, Antigravity y Claude web y de escritorio, que necesitan la dirección publicada.
 
 ### 1.34.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)

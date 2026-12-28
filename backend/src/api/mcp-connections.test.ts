@@ -49,7 +49,7 @@ async function signIn(client: string, redirect: string, scope = BASIC, source = 
   const code = new URL(decision.json().redirect).searchParams.get("code") as string;
   return token({ grant_type: "authorization_code", client_id: client, code, redirect_uri: redirect, code_verifier: VERIFIER }) as Promise<{ access_token: string; refresh_token: string; scope: string }>;
 }
-const connections = async () => (await app.inject({ url: "/api/oauth/connections" })).json().connections as { id: string; name: string; registration: string; host?: string; source: boolean; scopes: string[]; history: { action: string; scopes: string[] }[] }[];
+const connections = async () => (await app.inject({ url: "/api/oauth/connections" })).json().connections as { id: string; name: string; registration: string; host?: string; source: boolean; sessions: number; scopes: string[]; history: { action: string; scopes: string[] }[] }[];
 const source = async (access: string) => (await app.inject({ method: "POST", url: "/api/mcp", headers: { authorization: `Bearer ${access}` }, payload: { jsonrpc: "2.0", id: 1, method: "tools/list" } })).json().result?.tools.some((item: { name: string }) => item.name === "get_test_source") as boolean | undefined;
 
 test("CIMD is announced first and DCR stays for whoever does not have it", async () => {
@@ -95,6 +95,7 @@ test("two computers share the connection: one does not throw the other out, and 
   const two = await signIn(CIMD, "http://localhost:6000/callback");
   const renewed = await token({ grant_type: "refresh_token", client_id: CIMD, refresh_token: one.refresh_token });
   assert.deepEqual([await source(renewed.access_token), await source(two.access_token), (await connections()).length], [false, false, 1]);
+  assert.equal((await connections())[0]?.sessions, 2);
   const id = (await connections())[0]?.id ?? "";
   await app.inject({ method: "DELETE", url: `/api/oauth/connections/${id}` });
   assert.deepEqual([await source(renewed.access_token), await source(two.access_token), (await connections()).length], [undefined, undefined, 0]);

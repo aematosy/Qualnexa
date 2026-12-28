@@ -223,7 +223,7 @@ export async function resolveAccess(token: string, resource: string, now = Date.
 
 export interface AppConnection {
   id: string; name: string; status: "ACTIVE"; registration: Registration; host?: string | undefined; createdAt: string; connectedAt: string; lastUsedAt?: string | undefined;
-  scopes: Scope[]; source: boolean; history: { at: string; action: ConsentAction; scopes: Scope[] }[];
+  scopes: Scope[]; source: boolean; /** How many times it is signed in now: one for each computer, or more. */ sessions: number; history: { at: string; action: ConsentAction; scopes: Scope[] }[];
 }
 
 const HISTORY = 20;
@@ -232,11 +232,12 @@ const HISTORY = 20;
 export async function listConnections(userId: string, now = Date.now()): Promise<AppConnection[]> {
   const rows = await all<GrantRow>(`SELECT * FROM app_grants WHERE user_id = ? AND revoked_at IS NULL AND ${ALIVE} ORDER BY connected_at DESC`, userId, iso(now));
   const consents = await all<{ grant_id: string; at: string; action: ConsentAction; scopes: string }>("SELECT * FROM app_consents WHERE grant_id = ANY(?) ORDER BY at DESC", rows.map((row) => row.id));
+  const signedIn = await all<{ grant_id: string; sessions: number }>("SELECT grant_id, count(*)::int AS sessions FROM app_connections WHERE grant_id = ANY(?) AND expires_at > ? GROUP BY grant_id", rows.map((row) => row.id), iso(now));
   return rows.map((row) => {
     const scopes = readScopes(row.scopes);
     return {
       id: row.id, name: row.client_name, status: "ACTIVE", registration: row.registration, host: row.client_host ?? undefined, createdAt: row.created_at, connectedAt: row.connected_at, lastUsedAt: row.last_used_at ?? undefined,
-      scopes, source: scopes.includes(SOURCE_SCOPE),
+      scopes, source: scopes.includes(SOURCE_SCOPE), sessions: signedIn.find((item) => item.grant_id === row.id)?.sessions ?? 0,
       history: consents.filter((item) => item.grant_id === row.id).slice(0, HISTORY).map((item) => ({ at: item.at, action: item.action, scopes: readScopes(item.scopes) })),
     };
   });

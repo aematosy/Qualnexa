@@ -52,7 +52,7 @@ function metadataUrl(id: string): URL {
   const wrong = new OAuthError("invalid_client", "The address of this app is not valid.");
   if (!URL.canParse(id) || id.length > 500) throw wrong;
   const url = new URL(id);
-  if (url.href !== id || url.protocol !== "https:" || url.pathname === "/" || url.search || url.hash || url.username || url.password) throw wrong;
+  if (url.href !== id || url.protocol !== "https:" || url.pathname === "/" || url.search || url.hash || url.username || url.password || url.port) throw wrong;
   return url;
 }
 
@@ -94,8 +94,9 @@ export function clientReader(get: typeof publicFetch = publicFetch): ReadClient 
     const url = metadataUrl(id);
     const kept = cache.get(id);
     if (kept && kept.until > now) return kept.client;
+    let response: Response | undefined;
     try {
-      const response = await get(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      response = await get(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (response.status !== 200 || !/^application\/(?:[\w.-]+\+)?json\b/i.test(response.headers.get("content-type") ?? "")) throw new Error("not a document");
       const document = documentSchema.parse(JSON.parse(await textOf(response)));
       const redirects = document.redirect_uris.filter(redirectUrl);
@@ -110,6 +111,9 @@ export function clientReader(get: typeof publicFetch = publicFetch): ReadClient 
     } catch {
       // Not why: this address is chosen by whoever asks.
       throw new OAuthError("invalid_client", "The information of this app could not be read at its address.");
+    } finally {
+      // Nobody is left waiting for the rest of an answer that is not used.
+      if (response?.body && !response.bodyUsed) await response.body.cancel().catch(() => undefined);
     }
   };
 }

@@ -10,7 +10,7 @@ import { Alert, EmptyState, RowsSkeleton, Section, Segmented, Switch } from "../
 import "./ai-chat.css";
 
 interface Connection {
-  id: string; name: string; createdAt: string; lastUsedAt?: string; source: boolean;
+  id: string; name: string; createdAt: string; lastUsedAt?: string; source: boolean; sessions: number;
   /** Only when the app proves who it is. */
   host?: string;
   history: { at: string; action: keyof typeof DECISIONS; scopes: string[] }[];
@@ -135,10 +135,11 @@ export function AppsPanel() {
           <ul className="divide-y divide-[var(--hairline)]">
             {data.connections.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{item.name}</span><span className="block text-[12px] text-[var(--text-tertiary)]">{item.lastUsedAt ? `Used ${formatRelativeTime(item.lastUsedAt, now)}` : "Not used yet"}{item.host && ` · ${item.host}`}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{item.name}</span><span className="block text-[12px] text-[var(--text-tertiary)]">{item.lastUsedAt ? `Used ${formatRelativeTime(item.lastUsedAt, now)}` : "Not used yet"}{item.host && ` · ${item.host}`}{` · ${item.sessions} active ${item.sessions === 1 ? "session" : "sessions"}`}</span></span>
                 {asking === item.id ? (
-                  <span className="flex gap-2"><button type="button" onClick={() => setAsking(null)} className="qn-btn qn-btn-ghost qn-btn-sm">Keep</button><button type="button" disabled={busy} onClick={() => void disconnect(item.id)} className="qn-btn qn-btn-danger qn-btn-sm">{busy && <Loader2 size={12} className="animate-spin" />}Disconnect</button></span>
-                ) : <button type="button" onClick={() => setAsking(item.id)} className="qn-btn qn-btn-secondary qn-btn-sm">Disconnect</button>}
+                  <span className="flex gap-2"><button type="button" onClick={() => setAsking(null)} className="qn-btn qn-btn-ghost qn-btn-sm">Keep</button><button type="button" disabled={busy} onClick={() => void disconnect(item.id)} className="qn-btn qn-btn-danger qn-btn-sm">{busy && <Loader2 size={12} className="animate-spin" />}Disconnect app</button></span>
+                ) : <button type="button" onClick={() => setAsking(item.id)} className="qn-btn qn-btn-secondary qn-btn-sm">Disconnect app</button>}
+                {asking === item.id && <p role="status" className="w-full text-[12.5px] text-[var(--text-secondary)]">{item.sessions > 1 ? `This ends its ${item.sessions} sessions, on every computer where you use ${item.name}.` : `This ends every session of ${item.name}, on any computer.`} To use it again, you connect it again.</p>}
                 <span className="flex w-full items-center gap-3 text-[12.5px] text-[var(--text-secondary)]"><span className="min-w-0 flex-1">Read the code of the tests</span><Switch label={`${item.name} can read the code of the tests`} checked={item.source} disabled={busy} onChange={(source) => void allowCode(item.id, source)} /></span>
                 <details className="w-full text-[12px] text-[var(--text-tertiary)]">
                   <summary className="cursor-pointer">What you allowed</summary>

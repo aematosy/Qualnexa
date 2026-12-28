@@ -100,7 +100,20 @@ Cada llamada anota: cuándo, persona, espacio, aplicación, operación, identifi
 - **CIMD → preferido.** El identificador es una dirección `https` de quien hizo la aplicación (por ejemplo, `claude.ai` o `chatgpt.com`) y Qualnexa lee allí su nombre y a dónde se le puede responder. Se anuncia con `client_id_metadata_document_supported`, y la pantalla de Allow muestra ese dominio.
 - **DCR → respaldo para clientes anteriores.** La aplicación se registra sola y su nombre no está comprobado: no se muestra dominio. Se mantiene.
 
-El documento se lee solo de direcciones públicas, sin redirecciones, 10 KB y 5 segundos como mucho (`core/net/outbound-fetch.ts`), y se recuerda lo que él mismo diga, hasta 24 horas.
+Leer ese documento es una petición a una dirección que elige quien pregunta. Sus límites:
+
+| Límite | Valor |
+|---|---|
+| Dirección | `https`, puerto 443, sin usuario, contraseña, `?` ni `#` |
+| Red | Solo direcciones públicas. Se comprueba la dirección a la que se conecta, en el mismo paso: un nombre que cambia de respuesta no sirve para entrar |
+| Redirecciones | 0 |
+| Tiempo | 5 segundos en total |
+| Tamaño | 10 KB |
+| Memoria | Lo que diga `max-age`, 24 horas como mucho; `no-store` se respeta; 200 documentos |
+| Lo que se envía | `Accept` y el nombre del sitio. Ni tokens, ni cookies, ni nada de la persona |
+| Lo que se responde si falla | Siempre lo mismo, sin decir por qué |
+
+Pruebas: `core/connections/client-identity-network.test.ts`.
 
 ### Una conexión por aplicación
 
@@ -111,13 +124,13 @@ El documento se lee solo de direcciones públicas, sin redirecciones, 10 KB y 5 
 | `app_consents` | Lo que la persona decidió, en orden. Solo se añade |
 
 - Pedir más permisos cambia la misma conexión y lo anota en Activity.
-- Desconectar termina todos sus inicios de sesión. Al volver, es la misma fila con su historial.
+- **Disconnect app** termina todos sus inicios de sesión, en todas las computadoras. La pantalla dice cuántos hay y lo avisa antes. Al volver, es la misma fila con su historial.
 - Una aplicación registrada por DCR que vuelve con CIMD al mismo sitio pasa a una sola fila, con el historial de las dos y sin sumar permisos. Al revés no: un nombre sin comprobar no entra en una conexión comprobada.
 - Dos instalaciones de la misma aplicación comparten fila: CIMD identifica a la aplicación, no a la computadora.
 
 ### Límites por minuto
 
-120 por aplicación conectada, 240 por persona, 600 por espacio, y 30 por aplicación en cada tool que lee mucho (`quality_overview`, `search_failures`, `get_test_history`, `get_execution_logs`, `get_test_source`). El recuento está detrás de `RateLimitStore`; hoy lo cumple `InMemoryRateLimitStore`, que vale mientras Qualnexa sea un solo proceso. Con varios haría falta otro que lo comparta, sin tocar `gate.ts`.
+120 por aplicación conectada, 240 por persona, 600 por espacio, y 30 por aplicación en cada tool que lee mucho (`quality_overview`, `search_failures`, `get_test_history`, `get_execution_logs`, `get_test_source`). El recuento está detrás de `RateLimitStore`; hoy lo cumple `InMemoryRateLimitStore`, que vale mientras Qualnexa sea un solo proceso. **Si Qualnexa pasa a varias instancias, hay que cambiarlo por uno compartido antes**: si no, cada una contaría por su cuenta y el límite real se multiplicaría. No hace falta tocar `gate.ts`.
 
 ### Clientes reales
 
@@ -132,6 +145,7 @@ Probados el 2026-12-27 contra una copia local. El cliente es el real; el modelo 
 
 ### Pendiente
 
+- El Qualnexa publicado no lee archivos de proyectos: allí `get_test_source` contesta que no hay código, y el permiso da el texto de errores, logs y análisis, que incluye los fragmentos de código.
 - Claude web y de escritorio se conectan desde los servidores de Anthropic: solo se pueden probar con la dirección publicada.
 - VS Code / Copilot y Antigravity, sin probar.
 - Un error que Qualnexa no reconoce llega sin explicación a quien no tiene el permiso de código: se le dice que abra la ejecución.

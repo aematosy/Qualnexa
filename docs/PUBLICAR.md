@@ -114,3 +114,18 @@ Para restaurar:
 5. Cambia `DATABASE_URL` en Render. Todas las personas vuelven a iniciar sesión con su contraseña.
 
 Nunca escribe sobre una base que ya tenga datos.
+
+## Volver atrás desde 1.35.0
+
+**Pulsar Rollback en Render no basta.** 1.35.0 cambia la base al esquema 11, y 1.34.x se niega a arrancar con él.
+
+| Qué pasa | Qué hacer |
+|---|---|
+| Falla algo pequeño | **Corregir y publicar 1.35.1.** Es lo preferido: no se pierde nada |
+| El servidor nuevo no arranca | Render deja el anterior funcionando, pero ese no volverá a arrancar si se duerme. Corregir, o volver con el guion |
+| Hay que volver a 1.34.1 | Suspender el servicio en Render, ejecutar `docs/rollback-1.35.0.sql` en el SQL Editor de Neon, elegir el deploy de 1.34.1 y reanudar |
+| Los datos están mal | Restaurar en Neon el punto anterior al despliegue y elegir 1.34.1. Se pierde lo hecho desde entonces |
+
+El guion conserva cuentas, proyectos, ejecuciones y aplicaciones conectadas. Se pierden el historial de permisos y la actividad de las aplicaciones. Ojo: 1.34.1 no tiene permiso aparte para el código.
+
+Antes de publicar, crea en Neon una rama desde la principal, `before-1-35-0`: es el punto recuperable, y no caduca como el historial.
