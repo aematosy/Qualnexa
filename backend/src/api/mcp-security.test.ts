@@ -234,8 +234,8 @@ for (const era of ["modern", "legacy"] as const) {
       assert.equal(result.isError, false, name);
       texts += result.content[0].text;
     }
-    assert.match(texts, /Expected 42 \(ANA-ONLY\)/, "what failed is still said");
-    assert.match(texts, /\[code hidden\]/);
+    assert.match(texts, /"expected": "42"/, "what failed is still said");
+    assert.doesNotMatch(texts, /Expected 42 \(/, "but never with its own words");
     assert.ok(!texts.includes(folder) && !texts.includes("const total") && !texts.includes(CODE), texts);
     assert.ok(!texts.includes(SECRET) && !texts.includes("t".repeat(30)), "nor secrets");
   });
@@ -339,7 +339,7 @@ test("each operation is noted with who, what and how it ended, and never what wa
   await call("legacy", claude.access_token, "list_executions", { projectId: ana.project });
 
   const { events: list, facets } = await events("ana");
-  assert.deepEqual(facets, { clients: ["Claude", "Cursor"], operations: ["connect", "get_execution", "get_test_source", "list_executions"] });
+  assert.deepEqual(facets, { clients: ["Claude", "Cursor"], operations: ["connect_again", "get_execution", "get_test_source", "list_executions"] });
   const allowed = list.find((event) => event.app.client === "Claude" && event.app.operation === "get_execution");
   assert.equal(allowed?.person, "ana@one.test");
   assert.deepEqual({ ...allowed?.app, latencyMs: 0, requestId: "" }, { client: "Claude", operation: "get_execution", outcome: "ALLOWED", target: `run:${ana.run}`, scope: "mcp:runs:read", protocol: MODERN, latencyMs: 0, requestId: "" });

@@ -288,4 +288,41 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE security_events ADD COLUMN latency_ms INTEGER;
   ALTER TABLE security_events ADD COLUMN request_id ${T};
   `,
+  // One connection for each app and person, however many times it signs in, and what the person decided about it.
+  `
+  CREATE TABLE app_grants (
+    id ${T} PRIMARY KEY,
+    user_id ${T} NOT NULL,
+    identity TEXT NOT NULL,
+    registration ${T} NOT NULL,
+    client_name TEXT NOT NULL,
+    client_host TEXT,
+    redirect_uri TEXT NOT NULL,
+    scopes TEXT NOT NULL,
+    created_at ${T} NOT NULL,
+    connected_at ${T} NOT NULL,
+    last_used_at ${T},
+    revoked_at ${T}
+  );
+  CREATE UNIQUE INDEX app_grants_by_app ON app_grants (user_id, identity);
+  CREATE TABLE app_consents (
+    id ${T} PRIMARY KEY,
+    grant_id ${T} NOT NULL,
+    at ${T} NOT NULL,
+    action ${T} NOT NULL,
+    scopes TEXT NOT NULL
+  );
+  CREATE INDEX app_consents_by_grant ON app_consents (grant_id, at);
+  ALTER TABLE app_connections ADD COLUMN grant_id ${T};
+  WITH named AS (
+    SELECT *, 'dcr:' || client_name || '|' || regexp_replace(redirect_uri, '^(http://(localhost|127[.]0[.]0[.]1|[[]::1[]])):[0-9]+', '\\1') AS identity FROM app_connections
+  )
+  INSERT INTO app_grants (id, user_id, identity, registration, client_name, redirect_uri, scopes, created_at, connected_at, last_used_at)
+  SELECT min(id), user_id, identity, 'DCR', min(client_name), max(redirect_uri), string_agg(DISTINCT scopes, ' '), min(created_at), max(created_at), max(last_used_at) FROM named GROUP BY user_id, identity;
+  UPDATE app_connections SET grant_id = app_grants.id FROM app_grants
+  WHERE app_grants.user_id = app_connections.user_id
+    AND app_grants.identity = 'dcr:' || app_connections.client_name || '|' || regexp_replace(app_connections.redirect_uri, '^(http://(localhost|127[.]0[.]0[.]1|[[]::1[]])):[0-9]+', '\\1');
+  INSERT INTO app_consents (id, grant_id, at, action, scopes) SELECT id, id, connected_at, 'CONNECTED', scopes FROM app_grants;
+  CREATE INDEX app_connections_by_grant ON app_connections (grant_id);
+  `,
 ];

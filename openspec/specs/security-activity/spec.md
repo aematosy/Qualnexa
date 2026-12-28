@@ -47,3 +47,8 @@ Cada llamada por MCP SHALL anotar persona, espacio, aplicación, operación, ide
 
 - **WHEN** una aplicación insiste tras alcanzar un límite
 - **THEN** se anota una vez por minuto y regla
+
+#### Scenario: Cambio de permisos
+
+- **WHEN** la persona permite más o menos a una aplicación ya conectada
+- **THEN** queda el cambio, con el permiso que se dio o se quitó

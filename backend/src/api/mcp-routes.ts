@@ -8,26 +8,29 @@ import { z } from "zod";
 import type { AccountConfig } from "../core/accounts/account-config.js";
 import { recordSecurityEvent, type SecurityEventKind } from "../core/accounts/security-events.js";
 import {
-  allow, changeSourceAccess, checkRedirect, createRequest, exchangeCode, listConnections, OAuthError, readRequest, registerClient, renew, resolveAccess, revokeConnection,
+  allow, changeSourceAccess, createRequest, exchangeCode, listConnections, readRequest, renew, resolveAccess, revokeConnection, scopesNow, type ConsentAction,
 } from "../core/connections/app-connections.js";
+import { checkRedirect, clientReader, registerClient, type Client, type ReadClient } from "../core/connections/client-identity.js";
 import { askedScopes, BASIC_SCOPES, SCOPES, SOURCE_SCOPE, writeScopes } from "../core/connections/scopes.js";
+import { OAuthError } from "../core/connections/sealed.js";
 import { createGate, scopeMessage, type Visit } from "../mcp/gate.js";
 import { answerLegacy } from "../mcp/legacy.js";
 import { modernMcp } from "../mcp/modern.js";
-import { limiter } from "../mcp/rate-limits.js";
+import { InMemoryRateLimitStore, MINUTE, type RateLimitStore } from "../mcp/rate-limits.js";
 import { allowedOrigins } from "./auth-guard.js";
 
 /** Where AI apps ask for permission and where they ask about the tests (MCP, Streamable HTTP, without sessions). */
 
 const { version: VERSION } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
 const REGISTRATIONS_PER_MINUTE = 30;
+/** Each one can read an address of outside. */
+const REQUESTS_PER_MINUTE = 60;
 
 const registerSchema = z.object({ client_name: z.string().max(500).optional(), redirect_uris: z.array(z.string().max(500)).max(10) });
 
-export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<AccountConfig>): void {
-  const gate = createGate();
+export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<AccountConfig>, { limits = new InMemoryRateLimitStore(), readClient = clientReader() }: { limits?: RateLimitStore; readClient?: ReadClient } = {}): void {
+  const gate = createGate(limits);
   const modern = modernMcp(gate, VERSION);
-  const mayRegister = limiter(REGISTRATIONS_PER_MINUTE);
   const base = async () => {
     const config = await readConfig();
     return { issuer: new URL(config.publicUrl).origin, web: config.frontendUrl };
@@ -45,6 +48,8 @@ export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<Accoun
       issuer,
       authorization_endpoint: `${issuer}/api/oauth/authorize`,
       token_endpoint: `${issuer}/api/oauth/token`,
+      // How an app says who it is: with its own address (CIMD), and by registering (DCR) only if it does not have one.
+      client_id_metadata_document_supported: true,
       registration_endpoint: `${issuer}/api/oauth/register`,
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
@@ -62,7 +67,7 @@ export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<Accoun
   };
 
   app.post("/api/oauth/register", { bodyLimit: 16_384 }, async (request, reply) => {
-    if (!mayRegister("all")) return reply.code(429).send({ error: "temporarily_unavailable", error_description: "Try again in a minute." });
+    if (await limits.hit("oauth:register", MINUTE) > REGISTRATIONS_PER_MINUTE) return reply.code(429).send({ error: "temporarily_unavailable", error_description: "Try again in a minute." });
     const parsed = registerSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_client_metadata", error_description: "redirect_uris is required." });
     const { client_name, redirect_uris } = parsed.data;
@@ -81,8 +86,11 @@ export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<Accoun
     const text = (name: string) => (typeof query[name] === "string" ? query[name] : "");
     const { issuer, web } = await base();
     const redirect = text("redirect_uri");
+    let client: Client;
     try {
-      checkRedirect(text("client_id"), redirect);
+      if (await limits.hit(`oauth:authorize:${request.ip}`, MINUTE) > REQUESTS_PER_MINUTE) return reply.code(429).type("text/plain; charset=utf-8").send("Too many requests. Try again in a minute.");
+      client = await readClient(text("client_id"));
+      checkRedirect(client, redirect);
     } catch (error) {
       if (!(error instanceof OAuthError)) throw error;
       return reply.code(400).type("text/plain; charset=utf-8").send(`Qualnexa could not connect this app. ${error.message}`);
@@ -96,16 +104,16 @@ export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<Accoun
     if (scopes.length === 0) return fail("invalid_scope", "None of those permissions exists here.");
     if (text("state").length > 2_000) return fail("invalid_request", "The state is too long.");
 
-    const sealed = createRequest({ clientId: text("client_id"), redirect, challenge: text("code_challenge"), state: text("state") || undefined, scopes });
+    const sealed = createRequest({ clientId: text("client_id"), client, redirect, challenge: text("code_challenge"), state: text("state") || undefined, scopes });
     return reply.header("Cache-Control", "no-store").redirect(`${web}/#/connect-app/${sealed}`);
   });
 
   // The page where a signed-in person sees who asks, and answers.
   app.post("/api/oauth/request", async (request, reply) => {
     const pending = readRequest(sealedOf(request));
-    if (!pending) return reply.code(410).send({ message: "This request expired. Connect again from your AI app." });
+    if (!pending || !request.account) return reply.code(410).send({ message: "This request expired. Connect again from your AI app." });
     const url = new URL(pending.redirect);
-    return { name: pending.name, returnsTo: url.protocol === "https:" ? url.hostname : url.protocol === "http:" ? "this computer" : `the ${url.protocol.slice(0, -1)} app of this computer`, scopes: pending.scopes };
+    return { name: pending.name, returnsTo: url.protocol === "https:" ? url.hostname : url.protocol === "http:" ? "this computer" : `the ${url.protocol.slice(0, -1)} app of this computer`, scopes: pending.scopes, host: pending.host, has: await scopesNow(pending, request.account.id) };
   });
 
   app.post("/api/oauth/decision", async (request, reply) => {
@@ -114,9 +122,13 @@ export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<Accoun
     const { issuer } = await base();
     const said = request.body as { allow?: unknown; source?: unknown };
     const allowed = said.allow === true;
-    const answer = allowed ? { code: await allow(pending, request.account.id, said.source === true) } : { error: "access_denied" };
-    await noteApp(request, allowed ? "APP_CONNECTED" : "APP_REFUSED", pending.name, allowed ? "connect" : "refuse", allowed && said.source === true && pending.scopes.includes(SOURCE_SCOPE) ? SOURCE_SCOPE : undefined);
-    return { redirect: answerUrl(pending.redirect, issuer, pending.state, answer) };
+    if (!allowed) {
+      await noteApp(request, "APP_REFUSED", pending.name, "refuse");
+      return { redirect: answerUrl(pending.redirect, issuer, pending.state, { error: "access_denied" }) };
+    }
+    const { code, action, added, removed } = await allow(pending, request.account.id, said.source === true);
+    await noteApp(request, action === "PERMISSIONS_CHANGED" ? "APP_ACCESS_CHANGED" : "APP_CONNECTED", pending.name, OPERATIONS[action], writeScopes(added) || undefined, removed.length > 0 ? `removed ${writeScopes(removed)}` : undefined);
+    return { redirect: answerUrl(pending.redirect, issuer, pending.state, { code }) };
   });
 
   app.get("/api/oauth/connections", async (request) => {
@@ -205,6 +217,8 @@ export function mcpRoutes(app: FastifyInstance, readConfig: () => Promise<Accoun
   });
 }
 
+const OPERATIONS: Record<ConsentAction, string> = { CONNECTED: "connect", CONNECTED_AGAIN: "connect_again", PERMISSIONS_CHANGED: "change_permissions", DISCONNECTED: "disconnect" };
+
 /** Only what the protocol reads: the token stays out. */
 function webRequest(request: FastifyRequest, url: string): Request {
   const headers = new Headers({ "content-type": "application/json", accept: request.headers.accept ?? "application/json, text/event-stream" });
@@ -213,9 +227,9 @@ function webRequest(request: FastifyRequest, url: string): Request {
 }
 
 /** What a person decides about an app. It is done even if it cannot be noted. */
-async function noteApp(request: FastifyRequest, kind: SecurityEventKind, client: string, operation: string, scope?: string): Promise<void> {
+async function noteApp(request: FastifyRequest, kind: SecurityEventKind, client: string, operation: string, scope?: string, detail?: string): Promise<void> {
   try {
-    await recordSecurityEvent({ kind, userId: request.account?.id, workspace: request.account?.workspace, app: { client, operation, scope, outcome: kind === "APP_REFUSED" ? "DENIED" : "ALLOWED" } });
+    await recordSecurityEvent({ kind, userId: request.account?.id, workspace: request.account?.workspace, detail, app: { client, operation, scope, outcome: kind === "APP_REFUSED" ? "DENIED" : "ALLOWED" } });
   } catch (error) {
     request.log.error({ err: error, kind }, "security event not recorded");
   }

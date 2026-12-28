@@ -143,3 +143,26 @@ test("what there was before the spaces stays together in the initial one", async
     await closeDatabase();
   }
 });
+
+test("apps that were connected stay connected, each one once, without the code of the tests", async () => {
+  await closeTempDatabase();
+  await openDatabase({ memory: true }, MIGRATIONS.slice(0, 9));
+  try {
+    const connection = (id: string, name: string, redirect: string, at: string) => run(
+      "INSERT INTO app_connections (id, user_id, client_id, client_name, redirect_uri, code_expires_at, generation, expires_at, created_at) VALUES (?, 'ana', ?, ?, ?, 'x', 1, '2099', ?)", id, id, name, redirect, at,
+    );
+    await connection("a", "Codex", "http://127.0.0.1:4000/cb", "2026-01-01");
+    await connection("b", "Codex", "http://127.0.0.1:5000/cb", "2026-01-02");
+    await connection("c", "Claude", "https://claude.ai/api/mcp/auth_callback", "2026-01-03");
+    await connection("d", "X", "http://[::1]:5000/cb", "2026-01-04");
+
+    await migrate();
+    assert.deepEqual(await all("SELECT id, identity, registration, scopes FROM app_grants ORDER BY id"), [
+      ["a", "dcr:Codex|http://127.0.0.1/cb"], ["c", "dcr:Claude|https://claude.ai/api/mcp/auth_callback"], ["d", "dcr:X|http://[::1]/cb"],
+    ].map(([id, identity]) => ({ id, identity, registration: "DCR", scopes: "mcp:projects:read mcp:runs:read mcp:reports:read mcp:artifacts:read" })));
+    assert.deepEqual(await all("SELECT id, grant_id FROM app_connections ORDER BY id"), [["a", "a"], ["b", "a"], ["c", "c"], ["d", "d"]].map(([id, grant_id]) => ({ id, grant_id })));
+    assert.equal((await all("SELECT id FROM app_consents")).length, 3);
+  } finally {
+    await closeDatabase();
+  }
+});

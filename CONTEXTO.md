@@ -248,10 +248,14 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 - **MCP endurecido, sin funciones nuevas** (`docs/mcp.md` tiene el inventario y las decisiones). Versión 2026-07-28 con el SDK oficial 2.6.0 (`mcp/modern.ts`); las anteriores siguen en `mcp/legacy.ts`, temporal.
 - **Permisos por capacidad** (`core/connections/scopes.ts`): cuatro básicos y `mcp:source:read` aparte, apagado. Las aplicaciones ya conectadas conservan los básicos sin código. Migración 10: `app_connections.scopes` y columnas de actividad en `security_events`.
-- **Una sola puerta** (`mcp/gate.ts`): permiso, límite, tool del dominio en el espacio de la cuenta, y nota. `tool-policy.ts` quita código y carpetas de cualquier resultado.
+- **Una sola puerta** (`mcp/gate.ts`): permiso, límite, tool del dominio en el espacio de la cuenta, y nota.
+- **Proyección segura** (`mcp/projection/`): la aplicación de IA recibe un resultado construido campo por campo y validado con un modelo cerrado, nunca el original censurado. Sin `mcp:source:read` no sale texto libre de errores, logs ni análisis.
+- **CIMD preferido, DCR de respaldo** (`core/connections/client-identity.ts`).
+- **Una conexión por aplicación** (`app_grants`, `app_connections`, `app_consents`; migración 11), con historial de lo permitido.
+- **`RateLimitStore`**: el recuento de límites se puede cambiar; hoy en memoria.
 - **Settings → Activity** con filtros por aplicación, operación y resultado.
 - `toolRunner` ya no enseña a la IA los mensajes de errores internos, tampoco en AI Insights.
-- **Comprobado:** pruebas de aislamiento con dos espacios por MCP en las dos versiones, y los dos clientes oficiales contra una copia local. **Sin comprobar:** Claude, Codex, Copilot y Antigravity con la versión nueva.
+- **Comprobado con clientes reales** (Claude Code, Codex y OpenCode; modelo simulado) en una copia local: conectar, listar, llamar, renovar, pedir código, quitarlo y desconectar. Codex descubrió una fila duplicada al alternar DCR y CIMD, ya corregida. **Sin comprobar:** VS Code/Copilot, Antigravity y Claude web y de escritorio, que necesitan la dirección publicada.
 
 ### 1.34.1 — 2026-12-27 (rama `feat/qualnexa-agent-dispatch`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 

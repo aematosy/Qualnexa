@@ -67,11 +67,25 @@ El SDK comprueba que `MCP-Protocol-Version`, `Mcp-Method` y `Mcp-Name` coincidan
 - `qualnexa.read` equivale a los cuatro básicos. Las aplicaciones ya conectadas los conservan, sin código.
 - No existe un permiso para todo. `mcp:runs:execute` y `mcp:runs:cancel` no existen todavía.
 
-### Código sin permiso
+### Resultado seguro (proyección)
 
-`tool-policy.ts` revisa **todo** resultado antes de que salga: quita las líneas de código que imprimen Playwright, Cypress, Jest, pytest, Python, Cucumber, Serenity y Karate, y del análisis de IA quita la evidencia, el arreglo y lo citado. Las carpetas de la computadora se quitan siempre, también con permiso.
+```text
+Dato original (guardado, intacto) → proyección → modelo cerrado → aplicación de IA
+```
 
-**Límite conocido:** el texto libre se limpia por formas conocidas. Si una prueba imprime su propio código de otra manera en un log, esa línea no se reconoce.
+`mcp/projection/` no censura el dato original: **construye otro**, campo por campo, y lo valida con un modelo cerrado (`results.ts`). Un campo que nadie puso en el modelo no puede salir. Una tool sin proyección no se ofrece.
+
+| Dato | Sin `mcp:source:read` | Con el permiso |
+|---|---|---|
+| Error | Frase fija de Qualnexa, números esperado y recibido, tipo, archivo y línea | También el texto del error |
+| Log | Hechos: recuento de tests, código de salida, estados, errores conocidos. Lo demás solo se cuenta (`withoutDetail`) | También el texto de las líneas |
+| Análisis de IA | Veredicto, confianza, responsable, riesgo, y tests que sean de esa ejecución | También la explicación |
+| Código | No | Solo de un test del catálogo del propio espacio |
+| Carpetas, variables, secretos, HTML, informes en bruto | No | No |
+
+- Lo que no se reconoce **no sale**: es al revés que un filtro por patrones, que deja salir lo que no reconoce.
+- Buscar fallos sin el permiso solo compara nombres y categoría, para que no se pueda adivinar un texto preguntando.
+- Los nombres de proyectos y tests sí salen: son lo que se consulta. Van en una línea y sin los parámetros entre corchetes.
 
 ### Token
 
@@ -81,13 +95,45 @@ Firmado por Qualnexa, con la dirección para la que vale, una hora de vida y la 
 
 Cada llamada anota: cuándo, persona, espacio, aplicación, operación, identificador de lo pedido, permiso necesario, resultado (`ALLOWED`, `DENIED`, `LIMITED`, `FAILED`), milisegundos, versión e identificador de la petición. No anota lo que se preguntó, lo que se contestó, tokens ni secretos. Lo que no parece un identificador se guarda como `not valid`. La ven los administradores de ese espacio, 90 días. Listar tools y los tokens no válidos no se anotan ahí; los segundos van al log del servidor con su motivo y sin el token.
 
+### Quién es la aplicación: CIMD y DCR
+
+- **CIMD → preferido.** El identificador es una dirección `https` de quien hizo la aplicación (por ejemplo, `claude.ai` o `chatgpt.com`) y Qualnexa lee allí su nombre y a dónde se le puede responder. Se anuncia con `client_id_metadata_document_supported`, y la pantalla de Allow muestra ese dominio.
+- **DCR → respaldo para clientes anteriores.** La aplicación se registra sola y su nombre no está comprobado: no se muestra dominio. Se mantiene.
+
+El documento se lee solo de direcciones públicas, sin redirecciones, 10 KB y 5 segundos como mucho (`core/net/outbound-fetch.ts`), y se recuerda lo que él mismo diga, hasta 24 horas.
+
+### Una conexión por aplicación
+
+| Tabla | Qué es |
+|---|---|
+| `app_grants` | La conexión: persona + identidad de la aplicación (única), permisos, último uso, estado |
+| `app_connections` | Cada inicio de sesión, por ejemplo uno por computadora. Puede lo suyo **y** lo de su conexión, nunca más |
+| `app_consents` | Lo que la persona decidió, en orden. Solo se añade |
+
+- Pedir más permisos cambia la misma conexión y lo anota en Activity.
+- Desconectar termina todos sus inicios de sesión. Al volver, es la misma fila con su historial.
+- Una aplicación registrada por DCR que vuelve con CIMD al mismo sitio pasa a una sola fila, con el historial de las dos y sin sumar permisos. Al revés no: un nombre sin comprobar no entra en una conexión comprobada.
+- Dos instalaciones de la misma aplicación comparten fila: CIMD identifica a la aplicación, no a la computadora.
+
 ### Límites por minuto
 
-120 por aplicación conectada, 240 por persona, 600 por espacio, y 30 por aplicación en cada tool que lee mucho (`quality_overview`, `search_failures`, `get_test_history`, `get_execution_logs`, `get_test_source`). En memoria: valen mientras Qualnexa sea un solo proceso.
+120 por aplicación conectada, 240 por persona, 600 por espacio, y 30 por aplicación en cada tool que lee mucho (`quality_overview`, `search_failures`, `get_test_history`, `get_execution_logs`, `get_test_source`). El recuento está detrás de `RateLimitStore`; hoy lo cumple `InMemoryRateLimitStore`, que vale mientras Qualnexa sea un solo proceso. Con varios haría falta otro que lo comparta, sin tocar `gate.ts`.
+
+### Clientes reales
+
+Probados el 2026-12-27 contra una copia local. El cliente es el real; el modelo que decide llamar era uno simulado, para no depender de él.
+
+| Cliente | Registro | Protocolo | Resultado |
+|---|---|---|---|
+| Claude Code 2.1.358 | CIMD | 2026-07-28 | Completo: conectar, listar, llamar, renovar, pedir más, quitar, desconectar |
+| Codex 0.180.0-alpha.5.1 | CIMD, y DCR forzado | 2025-06-18 | Completo |
+| OpenCode 1.19.6 | DCR | 2025-11-25 | Completo; el permiso de código se da en Your AI apps |
+| VS Code / Copilot, Claude web y escritorio, Antigravity | | | Sin probar |
 
 ### Pendiente
 
-- Registro de clientes: se usa DCR, que la versión nueva admite pero ya no recomienda. Falta CIMD.
-- Al pedir un permiso más, la aplicación crea otra conexión y la anterior sigue en la lista hasta desconectarla.
-- Sin comprobar con Claude, Codex, Copilot y Antigravity reales en la versión nueva.
-- Los límites están en memoria: con varios procesos harían falta en la base de datos.
+- Claude web y de escritorio se conectan desde los servidores de Anthropic: solo se pueden probar con la dirección publicada.
+- VS Code / Copilot y Antigravity, sin probar.
+- Un error que Qualnexa no reconoce llega sin explicación a quien no tiene el permiso de código: se le dice que abra la ejecución.
+- Una aplicación anterior a 2026-07-28 no ve la tool de código hasta que vuelve a listar.
+- Los límites están en memoria.

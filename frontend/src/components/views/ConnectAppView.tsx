@@ -1,19 +1,26 @@
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, Check, Loader2, Plug, X } from "lucide-react";
+import { ArrowLeftRight, Check, Loader2, Plug, ShieldCheck, X } from "lucide-react";
 
 import { formatRoute } from "../../lib/app-route";
 import { api } from "../../lib/session";
+import { StatusChip } from "../settings/settings-ui";
 import { Logo } from "../shell/Logo";
 import { Alert, RowsSkeleton, Switch } from "../ui";
 
-interface AppRequest { name: string; returnsTo: string; scopes: string[] }
+interface AppRequest {
+  name: string; returnsTo: string; scopes: string[];
+  /** The address that proves who it is. */
+  host?: string;
+  /** What it already may read, if it is connected. */
+  has?: string[];
+}
 
 const SOURCE = "mcp:source:read";
 const READS: [scope: string, text: string][] = [
   ["mcp:projects:read", "See your projects and their tests"],
   ["mcp:runs:read", "See runs, their failures and the history of each test"],
   ["mcp:reports:read", "See quality summaries and AI analyses"],
-  ["mcp:artifacts:read", "Read the logs of the runs, with secrets hidden"],
+  ["mcp:artifacts:read", "See what the logs of the runs say"],
 ];
 
 /** The page that an AI app opens: the person lets it read Qualnexa, or not. */
@@ -27,7 +34,7 @@ export function ConnectAppView({ request, email }: { request: string; email: str
   useEffect(() => {
     let stopped = false;
     api<AppRequest>("/api/oauth/request", { method: "POST", body: JSON.stringify({ request }) })
-      .then((found) => { if (!stopped) setApp(found); })
+      .then((found) => { if (!stopped) { setApp(found); setSource(found.has?.includes(SOURCE) ?? false); } })
       .catch((cause: unknown) => { if (!stopped) setError(cause instanceof Error ? cause.message : "The request could not be loaded."); });
     return () => { stopped = true; };
   }, [request]);
@@ -44,6 +51,9 @@ export function ConnectAppView({ request, email }: { request: string; email: str
       setBusy(false);
     }
   }
+
+  /** It is connected, and the code is what it did not have. */
+  const asksForCode = Boolean(app?.has && app.scopes.includes(SOURCE) && !app.has.includes(SOURCE));
 
   return (
     <div className="qn-page mx-auto max-w-md pt-6">
@@ -62,23 +72,24 @@ export function ConnectAppView({ request, email }: { request: string; email: str
               <ArrowLeftRight size={18} className="text-[var(--text-quaternary)]" />
               <Logo size={48} />
             </div>
-            <h1 className="mt-5 break-words text-center text-[18px] font-semibold tracking-tight">Let {app.name} read Qualnexa?</h1>
+            <h1 className="mt-5 break-words text-center text-[18px] font-semibold tracking-tight">{app.has ? `${app.name} asks for more` : `Let ${app.name} read Qualnexa?`}</h1>
             <p className="mt-1 text-center text-[13px] text-[var(--text-tertiary)]">With your account, {email}</p>
+            {app.host && <p className="mt-1 flex items-center justify-center gap-1.5 text-[12.5px] text-[var(--text-secondary)]"><ShieldCheck size={14} className="text-[var(--accent-strong)]" />From {app.host}</p>}
             <ul className="my-5 space-y-2 text-[13.5px]">
-              {READS.filter(([scope]) => app.scopes.includes(scope)).map(([scope, text]) => <li key={scope} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" />{text}</li>)}
+              {READS.filter(([scope]) => app.scopes.includes(scope)).map(([scope, text]) => <li key={scope} className="flex gap-2.5"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent-strong)]" /><span className="min-w-0 flex-1">{text}</span>{app.has && !app.has.includes(scope) && <StatusChip tone="info">New</StatusChip>}</li>)}
               {!app.scopes.includes(SOURCE) && <li className="flex gap-2.5"><X size={16} className="mt-0.5 shrink-0 text-[var(--text-quaternary)]" />Read the code of the tests</li>}
               <li className="flex gap-2.5"><X size={16} className="mt-0.5 shrink-0 text-[var(--text-quaternary)]" />Run, change or delete anything</li>
             </ul>
             {app.scopes.includes(SOURCE) && (
-              <div className="mb-5 flex items-center gap-3 rounded-control border border-[var(--hairline-strong)] px-3.5 py-3">
-                <span className="min-w-0 flex-1"><span className="block text-[13px] font-semibold">Also read the code of the tests</span><span className="block text-[12px] leading-5 text-[var(--text-tertiary)]">{app.name} asks for it. It works without it.</span></span>
-                <Switch label="Also read the code of the tests" checked={source} disabled={busy} onChange={setSource} />
+              <div className={`mb-5 flex items-center gap-3 rounded-control border px-3.5 py-3 ${asksForCode ? "border-[var(--accent-strong)]" : "border-[var(--hairline-strong)]"}`}>
+                <span className="min-w-0 flex-1"><span className="flex items-center gap-2 text-[13px] font-semibold">Read the code of the tests{asksForCode && <StatusChip tone="info">New</StatusChip>}</span><span className="block text-[12px] leading-5 text-[var(--text-tertiary)]">Also the full text of errors, logs and AI analyses. Turn it on to give it.</span></span>
+                <Switch label="Read the code of the tests" checked={source} disabled={busy} onChange={setSource} />
               </div>
             )}
             <p className="mb-5 text-[12.5px] leading-5 text-[var(--text-tertiary)]">The answer goes to <strong className="text-[var(--text-secondary)]">{app.returnsTo}</strong>. Allow it only if you just started this from your AI app. You can disconnect it at any time.</p>
             <div className="flex gap-2">
               <button type="button" disabled={busy} onClick={() => void answer(false)} className="qn-btn qn-btn-secondary flex-1">Don’t allow</button>
-              <button type="button" disabled={busy} onClick={() => void answer(true)} className="qn-btn qn-btn-primary flex-1">{busy && <Loader2 size={14} className="animate-spin" />}Allow</button>
+              <button type="button" disabled={busy} onClick={() => void answer(true)} className="qn-btn qn-btn-primary flex-1">{busy && <Loader2 size={14} className="animate-spin" />}{asksForCode && !source ? "Continue without it" : "Allow"}</button>
             </div>
           </>
         )}

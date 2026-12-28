@@ -69,7 +69,7 @@ const WORDS: Record<string, string> = {
 
 const said = (detail: string) => detail.split(", ").map((word) => WORDS[word] ?? word).join(" · ");
 
-const OPERATIONS: Record<string, string> = { connect: "Connected", disconnect: "Disconnected", refuse: "Not allowed by the person", allow_code: "May read test code", stop_code: "May not read test code" };
+const OPERATIONS: Record<string, string> = { connect: "Connected", connect_again: "Connected again", change_permissions: "Permissions changed", disconnect: "Disconnected", refuse: "Not allowed by the person", allow_code: "May read test code", stop_code: "May not read test code" };
 const operationName = (operation: string) => OPERATIONS[operation] ?? operation;
 
 /** `run:<id>` as a person reads it. */

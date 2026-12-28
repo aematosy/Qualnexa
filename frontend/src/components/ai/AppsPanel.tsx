@@ -3,14 +3,21 @@ import { Check, ExternalLink, Loader2, Plug, ShieldCheck } from "lucide-react";
 
 import { connectionsOf, type AppId } from "../../lib/ai-apps";
 import { formatRelativeTime } from "../../lib/analytics-format";
+import { formatDateTime } from "../../lib/execution-format";
 import { api } from "../../lib/session";
 import { CopyField } from "../settings/settings-ui";
 import { Alert, EmptyState, RowsSkeleton, Section, Segmented, Switch } from "../ui";
 import "./ai-chat.css";
 
-interface Connection { id: string; name: string; createdAt: string; lastUsedAt?: string; source: boolean }
+interface Connection {
+  id: string; name: string; createdAt: string; lastUsedAt?: string; source: boolean;
+  /** Only when the app proves who it is. */
+  host?: string;
+  history: { at: string; action: keyof typeof DECISIONS; scopes: string[] }[];
+}
 interface Connections { url: string; connections: Connection[] }
 
+const DECISIONS = { CONNECTED: "Connected", CONNECTED_AGAIN: "Connected again", PERMISSIONS_CHANGED: "Permissions changed", DISCONNECTED: "Disconnected" };
 const REFRESH_MS = 4_000;
 const APP_NAME: Record<AppId, string> = { CLAUDE: "Claude", CODEX: "Codex", COPILOT: "Copilot", ANTIGRAVITY: "Antigravity" };
 
@@ -128,16 +135,22 @@ export function AppsPanel() {
           <ul className="divide-y divide-[var(--hairline)]">
             {data.connections.map((item) => (
               <li key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{item.name}</span><span className="block text-[12px] text-[var(--text-tertiary)]">{item.lastUsedAt ? `Used ${formatRelativeTime(item.lastUsedAt, now)}` : "Not used yet"}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-[13.5px] font-medium">{item.name}</span><span className="block text-[12px] text-[var(--text-tertiary)]">{item.lastUsedAt ? `Used ${formatRelativeTime(item.lastUsedAt, now)}` : "Not used yet"}{item.host && ` · ${item.host}`}</span></span>
                 {asking === item.id ? (
                   <span className="flex gap-2"><button type="button" onClick={() => setAsking(null)} className="qn-btn qn-btn-ghost qn-btn-sm">Keep</button><button type="button" disabled={busy} onClick={() => void disconnect(item.id)} className="qn-btn qn-btn-danger qn-btn-sm">{busy && <Loader2 size={12} className="animate-spin" />}Disconnect</button></span>
                 ) : <button type="button" onClick={() => setAsking(item.id)} className="qn-btn qn-btn-secondary qn-btn-sm">Disconnect</button>}
                 <span className="flex w-full items-center gap-3 text-[12.5px] text-[var(--text-secondary)]"><span className="min-w-0 flex-1">Read the code of the tests</span><Switch label={`${item.name} can read the code of the tests`} checked={item.source} disabled={busy} onChange={(source) => void allowCode(item.id, source)} /></span>
+                <details className="w-full text-[12px] text-[var(--text-tertiary)]">
+                  <summary className="cursor-pointer">What you allowed</summary>
+                  <ul className="mt-1.5 space-y-1">
+                    {item.history.map((step) => <li key={`${step.at}${step.action}`} className="flex justify-between gap-3"><span>{DECISIONS[step.action]}{step.scopes.length > 0 && (step.scopes.includes("mcp:source:read") ? ", with the code of the tests" : ", without the code of the tests")}</span><time dateTime={step.at} className="shrink-0 tabular-nums">{formatDateTime(step.at)}</time></li>)}
+                  </ul>
+                </details>
               </li>
             ))}
           </ul>
         )}
-        <p className={`flex items-start gap-1.5 text-[12px] text-[var(--text-tertiary)] ${data.connections.length > 0 ? "border-t border-[var(--hairline)] px-4 py-3" : ""}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" />They only read projects, runs, reports and logs, with secrets hidden. The code of the tests only if you turn it on. They cannot run or delete anything, and what they do is in Settings, Activity.</p>
+        <p className={`flex items-start gap-1.5 text-[12px] text-[var(--text-tertiary)] ${data.connections.length > 0 ? "border-t border-[var(--hairline)] px-4 py-3" : ""}`}><ShieldCheck size={14} className="mt-0.5 shrink-0" />They read projects, results and what the logs say. The code of the tests and the full text of errors and logs, only if you turn it on. They cannot run or delete anything, and what they do is in Settings, Activity.</p>
       </Section>
     </div>
   );

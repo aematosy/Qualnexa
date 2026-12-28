@@ -58,8 +58,6 @@ function serialize(value: unknown): string {
 export function toolRunner(
   tools: AgentTool<any>[],
   workspace: WorkspaceId,
-  /** What of the result may be given. */
-  shape: (tool: string, value: unknown) => unknown = (_tool, value) => value,
 ): (name: string, input: unknown) => Promise<{ content: string; isError: boolean; step: AgentStep; cause?: unknown }> {
   const byName = new Map(tools.map((tool) => [tool.definition.name, tool]));
 
@@ -77,7 +75,7 @@ export function toolRunner(
     }
 
     try {
-      const content = serialize(shape(name, await tool.run(parsed.data, workspace)));
+      const content = serialize(await tool.run(parsed.data, workspace));
       return { content, isError: false, step: { tool: name, input: parsed.data, ok: true, summary: content.slice(0, 160), durationMs: Date.now() - started } };
     } catch (error) {
       return failed(error instanceof ToolError ? error.message : "The tool failed.", parsed.data, error);
