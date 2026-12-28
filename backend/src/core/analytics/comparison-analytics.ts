@@ -115,11 +115,16 @@ function average(values: number[]): number | null {
   return values.length === 0 ? null : Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-function median(values: number[]): number | null {
+export function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] as number : Math.round(((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2);
+}
+
+/** Much slower, and enough to notice. */
+export function isSlower(before: number | null, now: number | null): boolean {
+  return before !== null && now !== null && now >= before * SLOWER_RATIO && now - before >= SLOWER_MIN_MS;
 }
 
 function durationOf(job: ExecutionJob): number | undefined {
@@ -235,10 +240,7 @@ export function verdictOf(a: Collected | undefined, b: Collected | undefined): V
   if (failsA && failsB) return "FAILING_BOTH";
   if (unstable(a) || unstable(b)) return "UNSTABLE";
 
-  if (passesA && passesB && left.medianDurationMs !== null && right.medianDurationMs !== null
-    && right.medianDurationMs >= left.medianDurationMs * SLOWER_RATIO && right.medianDurationMs - left.medianDurationMs >= SLOWER_MIN_MS) {
-    return "SLOWER";
-  }
+  if (passesA && passesB && isSlower(left.medianDurationMs, right.medianDurationMs)) return "SLOWER";
 
   return "UNCHANGED";
 }

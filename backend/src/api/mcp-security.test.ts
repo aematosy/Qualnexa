@@ -68,6 +68,18 @@ async function seed(who: Who, workspace: WorkspaceId): Promise<Seed> {
     },
     artifacts: [],
   } as unknown as ExecutionJob);
+  // A test that turns, always with another duration.
+  for (const [index, status] of (["PASSED", "FAILED", "PASSED"] as const).entries()) {
+    const before = new Date(Date.now() - (4 - index) * 3_600_000).toISOString();
+    await saveExecutionJob({
+      id: `${who}-before-${index}`, planId: "p", projectId: base.id, projectName: base.name, frameworks: ["playwright"], status, lifecycleStatus: "COMPLETED", trigger: "MANUAL", createdAt: before, startedAt: before, finishedAt: before, artifacts: [],
+      result: {
+        total: 1, passed: status === "PASSED" ? 1 : 0, failed: status === "FAILED" ? 1 : 0, skipped: 0, flaky: 0, source: "JUnit",
+        tests: [{ id: "t", catalogTestId: id, name: `adds ${mark}`, suite: "cart", status, durationMs: 1_000 + index, ...(status === "FAILED" ? { failureMessage: message } : {}), tags: [] }],
+        failures: status === "FAILED" ? [{ testId: "t", testName: `adds ${mark}`, suite: "cart", category: "ASSERTION", message }] : [],
+      },
+    } as unknown as ExecutionJob, Date.parse(before));
+  }
   appendLogEntries(`${who}-run`, [`running ${mark}`, `> 4 |   ${CODE};`, `see ${location}/tests/cart.spec.ts`, `API_TOKEN=${SECRET}`].map((text) => ({ stream: "stdout" as const, text })));
   await saveAnalysis(workspace, {
     id: `${who}-analysis`, kind: "execution", subject: `${who}-run`, status: "COMPLETED", createdAt: at, provider: "p", model: "m",
@@ -138,7 +150,7 @@ test("2026-07-28: discover, list and call, without handshake nor session", async
   assert.equal(found.headers["mcp-session-id"], undefined);
 
   const { tools, ttlMs, cacheScope, resultType, nextCursor, _meta } = (await modern(token, "tools/list")).json().result;
-  assert.deepEqual([tools.length, cacheScope, resultType, nextCursor], [8, "private", "complete", undefined]);
+  assert.deepEqual([tools.length, cacheScope, resultType, nextCursor], [11, "private", "complete", undefined]);
   assert.ok(ttlMs > 0);
   assert.equal(_meta["io.modelcontextprotocol/serverInfo"].name, "qualnexa");
 
@@ -170,7 +182,7 @@ test("the official client works with the new version and with the earlier one", 
     const client = new Client({ name: "official", version: "1" }, { versionNegotiation: { mode } });
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
     assert.equal(client.getNegotiatedProtocolVersion(), version);
-    assert.equal((await client.listTools()).tools.length, 8);
+    assert.equal((await client.listTools()).tools.length, 11);
     assert.match(JSON.stringify(await client.callTool({ name: "list_projects", arguments: {} })), /ANA-ONLY/);
     await client.close();
   }
@@ -188,6 +200,10 @@ for (const era of ["modern", "legacy"] as const) {
       ["run", "get_execution", { executionId: ana.run }],
       ["report", "get_ai_triage", { executionId: ana.run }],
       ["artifact", "get_execution_logs", { executionId: ana.run }],
+      ["comparison", "compare_runs", { executionId: ana.run }],
+      ["comparison with a base of hers", "compare_runs", { executionId: seeds.bob.run, baseExecutionId: ana.run }],
+      ["unstable tests", "find_flaky_tests", { projectId: ana.project }],
+      ["slow tests", "find_slow_tests", { projectId: ana.project }],
       ["test", "get_test_history", { projectId: ana.project, catalogTestId: ana.test }],
       ["test by name", "get_test_history", { projectId: ana.project, name: "adds" }],
       ["code", "get_test_source", { projectId: ana.project, catalogTestId: ana.test }],
@@ -204,7 +220,7 @@ for (const era of ["modern", "legacy"] as const) {
       assert.equal(result.content[0].text.replaceAll(ana.project, "nothing").replaceAll(ana.run, "nothing").replaceAll(ana.test, "nothing"), other, what);
     }
     // Saying of whom does not change anything, and what has no id only brings his own.
-    for (const name of ["list_projects", "list_executions", "quality_overview", "search_failures"]) {
+    for (const name of ["list_projects", "list_executions", "quality_overview", "search_failures", "find_flaky_tests", "find_slow_tests"]) {
       const { result } = (await call(era, token, name, foreign)).json();
       assert.doesNotMatch(JSON.stringify(result), /ANA-ONLY/, name);
       assert.match(JSON.stringify((await call(era, token, name)).json().result), /BOB-ONLY/, name);
@@ -229,7 +245,7 @@ for (const era of ["modern", "legacy"] as const) {
     assert.ok(!names.includes("get_test_source"));
 
     let texts = refused.body;
-    for (const [name, args] of [["get_execution", { executionId: ana.run }], ["get_execution_logs", { executionId: ana.run }], ["get_ai_triage", { executionId: ana.run }], ["search_failures", {}], ["quality_overview", {}], ["list_executions", {}], ["list_projects", {}], ["get_test_history", { projectId: ana.project, catalogTestId: ana.test }]] as const) {
+    for (const [name, args] of [["get_execution", { executionId: ana.run }], ["get_execution_logs", { executionId: ana.run }], ["get_ai_triage", { executionId: ana.run }], ["search_failures", {}], ["quality_overview", {}], ["compare_runs", { executionId: ana.run }], ["find_flaky_tests", {}], ["find_slow_tests", {}], ["list_executions", {}], ["list_projects", {}], ["get_test_history", { projectId: ana.project, catalogTestId: ana.test }]] as const) {
       const { result } = (await call(era, token, name, args)).json();
       assert.equal(result.isError, false, name);
       texts += result.content[0].text;
@@ -253,6 +269,29 @@ for (const era of ["modern", "legacy"] as const) {
   });
 }
 
+test("what changed, what is unstable and what is slow, with its permission each", async () => {
+  const { ana } = seeds;
+  const { access_token: token } = await connect("ana", { scope: "mcp:runs:read" });
+  const ask = async (name: string, args = {}) => JSON.parse((await call("legacy", token, name, args)).json().result.content[0].text as string);
+  const compared = await ask("compare_runs", { executionId: ana.run });
+  assert.deepEqual([compared.base.id, compared.base.chosen, compared.counts.NEW_FAILURE, compared.tests[0].change, compared.tests[0].error.expected], ["ana-before-2", "last that passed", 1, "NEW_FAILURE", "42"]);
+  assert.equal(compared.tests[0].errorDetail, undefined);
+  assert.equal((await ask("compare_runs", { executionId: ana.run, baseExecutionId: "ana-before-1" })).counts.STILL_FAILING, 1);
+  assert.match((await call("legacy", token, "compare_runs", { executionId: ana.run, baseExecutionId: ana.run })).body, /same run/);
+  for (const name of ["find_flaky_tests", "find_slow_tests"]) assert.equal((await call("modern", token, name)).statusCode, 403, name);
+
+  const { access_token: reports } = await connect("ana", { scope: "mcp:reports:read", name: "Cursor" });
+  const read = async (name: string) => JSON.parse((await call("modern", reports, name, { projectId: ana.project, days: 7 })).json().result.content[0].text as string);
+  const flaky = await read("find_flaky_tests");
+  assert.deepEqual([flaky.tests.length, flaky.tests[0].changes, flaky.tests[0].runs, flaky.tests[0].lastFailedExecutionId], [1, 3, 4, ana.run]);
+  const slow = await read("find_slow_tests");
+  assert.deepEqual([slow.slowest[0].medianMs, slow.slowest[0].runs, slow.slowerThanBefore], [1_001, 2, []]);
+  assert.equal((await call("modern", reports, "compare_runs", { executionId: ana.run })).statusCode, 403);
+
+  const target = (await all("SELECT target FROM security_events WHERE operation = 'compare_runs' AND target LIKE '%base:%' ORDER BY target LIMIT 1") as { target: string }[])[0]?.target;
+  assert.equal(target, "run:ana-run base:ana-before-1");
+});
+
 test("an app gets what it asks for and the person gives, no more", async () => {
   const asked = await connect("ana", { scope: `${BASIC} mcp:source:read offline_access` });
   assert.equal(asked.scope, BASIC, "asking for the code is not enough");
@@ -272,7 +311,7 @@ test("the person gives and takes the code from an app at once, and only from the
   const { access_token: token } = await connect("ana");
   const change = (who: Who, id: string, source: boolean) => app.inject({ method: "PATCH", url: `/api/oauth/connections/${id}`, headers: { "x-user": who }, payload: { source } });
   const { connections } = (await app.inject({ url: "/api/oauth/connections", headers: { "x-user": "ana" } })).json();
-  const { id, source } = connections[0];
+  const { id, source } = connections.find((item: { name: string }) => item.name === "Claude");
   const read = async () => (await call("modern", token, "get_test_source", { projectId: seeds.ana.project, catalogTestId: seeds.ana.test })).statusCode;
   assert.deepEqual([source, await read()], [false, 403]);
   assert.equal((await change("bob", id, true)).statusCode, 404);

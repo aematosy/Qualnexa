@@ -44,7 +44,7 @@ Una sola dirección, `/api/mcp`, y dos caminos separados que no comparten decisi
 
 Los separa `isLegacyRequest` del propio SDK, no una regla nuestra. La dirección no cambia porque es la que ya tienen guardada las aplicaciones conectadas y porque los clientes nuevos prueban primero la versión moderna en ella.
 
-El SDK comprueba que `MCP-Protocol-Version`, `Mcp-Method` y `Mcp-Name` coincidan con el cuerpo (`-32020`) y rechaza versiones desconocidas (`-32022`, diciendo cuáles sirven). La lista de tools se puede guardar un minuto y solo por esa conexión (`cacheScope: private`). No hay páginas: son como mucho 9 tools, y los resultados ya tienen tope.
+El SDK comprueba que `MCP-Protocol-Version`, `Mcp-Method` y `Mcp-Name` coincidan con el cuerpo (`-32020`) y rechaza versiones desconocidas (`-32022`, diciendo cuáles sirven). La lista de tools se puede guardar un minuto y solo por esa conexión (`cacheScope: private`). No hay páginas: son como mucho 12 tools, y los resultados ya tienen tope.
 
 **Retirada de lo anterior.** Cada llamada queda en Settings → Activity con su versión.
 
@@ -57,8 +57,8 @@ El SDK comprueba que `MCP-Protocol-Version`, `Mcp-Method` y `Mcp-Name` coincidan
 | Permiso | Da | Por defecto |
 |---|---|---|
 | `mcp:projects:read` | `list_projects` | Sí |
-| `mcp:runs:read` | `list_executions`, `get_execution`, `get_test_history` | Sí |
-| `mcp:reports:read` | `quality_overview`, `search_failures`, `get_ai_triage` | Sí |
+| `mcp:runs:read` | `list_executions`, `get_execution`, `get_test_history`, `compare_runs` | Sí |
+| `mcp:reports:read` | `quality_overview`, `search_failures`, `find_flaky_tests`, `find_slow_tests`, `get_ai_triage` | Sí |
 | `mcp:artifacts:read` | `get_execution_logs` | Sí |
 | `mcp:source:read` | `get_test_source` | **No** |
 
@@ -86,6 +86,19 @@ Dato original (guardado, intacto) → proyección → modelo cerrado → aplicac
 - Lo que no se reconoce **no sale**: es al revés que un filtro por patrones, que deja salir lo que no reconoce.
 - Buscar fallos sin el permiso solo compara nombres y categoría, para que no se pueda adivinar un texto preguntando.
 - Los nombres de proyectos y tests sí salen: son lo que se consulta. Van en una línea y sin los parámetros entre corchetes.
+
+### Consultas que calcula Qualnexa
+
+Para que el modelo no tenga que leer muchas ejecuciones ni hacer cuentas. Solo con ejecuciones guardadas (`core/analytics/run-insights.ts`).
+
+| Tool | Qué contesta | Regla |
+|---|---|---|
+| `compare_runs` | Qué cambió entre dos ejecuciones del mismo proyecto | Sin base, la última anterior que pasó. Más lento: 1,5 veces y 500 ms o más, como en Compare |
+| `find_flaky_tests` | Tests inestables de 7, 14 o 30 días | Pasó al reintentar, pasó y falló con el mismo commit, o cambió dos veces o más en el mismo entorno y rama |
+| `find_slow_tests` | Los que más tardan y los que tardan más que antes | Mediana de las veces que pasó, por entorno. "Más que antes" pide tres ejecuciones en cada periodo |
+
+- Un test que se rompió o se arregló una vez **no** es inestable aquí. El Dashboard y `quality_overview` sí lo cuentan: llaman inestable a todo el que pasó y falló en el periodo.
+- `testsWithFewRuns` dice de cuántos tests no se puede opinar.
 
 ### Token
 
@@ -130,7 +143,7 @@ Pruebas: `core/connections/client-identity-network.test.ts`.
 
 ### Límites por minuto
 
-120 por aplicación conectada, 240 por persona, 600 por espacio, y 30 por aplicación en cada tool que lee mucho (`quality_overview`, `search_failures`, `get_test_history`, `get_execution_logs`, `get_test_source`). El recuento está detrás de `RateLimitStore`; hoy lo cumple `InMemoryRateLimitStore`, que vale mientras Qualnexa sea un solo proceso. **Si Qualnexa pasa a varias instancias, hay que cambiarlo por uno compartido antes**: si no, cada una contaría por su cuenta y el límite real se multiplicaría. No hace falta tocar `gate.ts`.
+120 por aplicación conectada, 240 por persona, 600 por espacio, y 30 por aplicación en cada tool que lee mucho (`quality_overview`, `search_failures`, `compare_runs`, `find_flaky_tests`, `find_slow_tests`, `get_test_history`, `get_execution_logs`, `get_test_source`). El recuento está detrás de `RateLimitStore`; hoy lo cumple `InMemoryRateLimitStore`, que vale mientras Qualnexa sea un solo proceso. **Si Qualnexa pasa a varias instancias, hay que cambiarlo por uno compartido antes**: si no, cada una contaría por su cuenta y el límite real se multiplicaría. No hace falta tocar `gate.ts`.
 
 ### Clientes reales
 

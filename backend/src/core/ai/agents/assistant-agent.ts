@@ -46,6 +46,15 @@ import {
   testHistory,
 } from "./quality-data.js";
 
+import {
+  INSIGHT_TOOLS,
+} from "./insight-tools.js";
+
+import {
+  objectSchema,
+  periodOptions,
+} from "./tool-input.js";
+
 import type {
   WorkspaceId,
 } from "../../workspaces/workspace.js";
@@ -55,15 +64,6 @@ import {
 } from "../redact.js";
 
 const STATUSES = ["QUEUED", "RUNNING", "PASSED", "FAILED", "NO_RESULTS", "ERROR", "CANCELLED", "TIMEOUT"] as const;
-
-function periodOptions(days: number) {
-  const allowed = days <= 7 ? 7 : days <= 14 ? 14 : 30;
-  return { days: allowed as 7 | 14 | 30, tzOffsetMinutes: 0, now: Date.now() };
-}
-
-function objectSchema(properties: Record<string, unknown>, required: string[] = []): Record<string, unknown> {
-  return { type: "object", properties, required, additionalProperties: false };
-}
 
 /** Read-only tools over Qualnexa data for the assistant. */
 export const ASSISTANT_TOOLS: AgentTool<any>[] = [
@@ -251,10 +251,11 @@ export const ASSISTANT_TOOLS: AgentTool<any>[] = [
       return analysis?.status === "COMPLETED" ? analysis.result : { message: "No completed AI triage for this execution." };
     },
   },
+  ...INSIGHT_TOOLS,
 ];
 
 export const ASSISTANT_SYSTEM = `You are "Ask Qualnexa", the QA analyst assistant of Qualnexa, a platform that runs and analyzes automated tests of many frameworks (Karate, Serenity/Cucumber, Playwright, Pytest, JUnit, custom commands).
-Use the tools to look up real data before answering: projects, quality overview, executions, failures, test history, test source, logs and saved AI triage. All tools are read-only.
+Use the tools to look up real data before answering: projects, quality overview, executions, failures, comparison of runs, flaky and slow tests, test history, test source, logs and saved AI triage. All tools are read-only.
 Rules:
 - Never invent executions, tests, numbers or causes; if the data does not show it, say so.
 - Cite what you used: project and test names, execution ids (first 8 characters are enough), dates.

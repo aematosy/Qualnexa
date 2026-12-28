@@ -78,7 +78,7 @@ test("an app connects with the permission of a person, reads and is disconnected
   assert.match(started.instructions, /https:\/\/qualnexa\.test\/#\/reports\//);
   assert.equal((await mcp(access, "initialize", { protocolVersion: "2099-01-01" })).json().result.protocolVersion, "2025-11-25");
   const { tools } = (await mcp(access, "tools/list")).json().result;
-  assert.equal(tools.length, 8, "all but the code of the tests");
+  assert.equal(tools.length, 11, "all but the code of the tests");
   assert.ok(tools.every((tool: any) => tool.annotations.readOnlyHint && tool.inputSchema.type === "object"));
   const called = (await mcp(access, "tools/call", { name: "list_executions", arguments: { limit: 5 } })).json().result;
   assert.equal(called.isError, false, JSON.stringify(called));

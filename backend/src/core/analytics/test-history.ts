@@ -17,7 +17,7 @@ import {
   matchesTestKey,
 } from "./test-identity.js";
 
-const FINISHED: ReadonlySet<ExecutionJob["status"]> = new Set(["PASSED", "FAILED", "ERROR", "TIMEOUT"]);
+export const FINISHED: ReadonlySet<ExecutionJob["status"]> = new Set(["PASSED", "FAILED", "ERROR", "TIMEOUT"]);
 
 export const NO_VALUE = "__none__";
 
@@ -75,6 +75,11 @@ export function outcomeOf(status: ExecutionTestResult["status"]): "PASS" | "FAIL
   return status === "FAILED" ? "FAIL" : status === "SKIPPED" ? "SKIP" : "PASS";
 }
 
+/** The examples of an outline share one catalog test: one that failed is what matters. */
+export function decisiveResult(tests: ExecutionTestResult[]): ExecutionTestResult | undefined {
+  return tests.find((test) => test.status === "FAILED") ?? tests.find((test) => test.status !== "SKIPPED") ?? tests[0];
+}
+
 /** Nearest-rank percentile of `values`. */
 export function percentile(values: number[], p: number): number | null {
   if (values.length === 0) return null;
@@ -121,9 +126,7 @@ export function buildTestHistory(executions: StoredExecution[], testKey: string)
 
   for (const { job, createdAt } of executions) {
     if (!FINISHED.has(job.status)) continue;
-    // The examples of an outline share one catalog test: one that failed is what matters.
-    const matches = job.result?.tests.filter((candidate) => matchesTestKey(candidate, testKey)) ?? [];
-    const match = matches.find((candidate) => candidate.status === "FAILED") ?? matches.find((candidate) => candidate.status !== "SKIPPED") ?? matches[0];
+    const match = decisiveResult(job.result?.tests.filter((candidate) => matchesTestKey(candidate, testKey)) ?? []);
     if (!match) continue;
 
     test ??= { name: match.name, suite: match.suite, catalogTestId: match.catalogTestId };

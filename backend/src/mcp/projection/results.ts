@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { VERDICTS } from "../../core/ai/agents/analysis-agents.js";
+import { RUN_CHANGES } from "../../core/analytics/run-insights.js";
 import { diagnose, logEvent } from "./diagnosis.js";
 import { idOf, nameOf, textWithCode } from "./safe-text.js";
 
@@ -52,6 +53,23 @@ export const SafeFailureGroup = z.strictObject({
   category, error, errorDetail: detail, occurrences: count, testCount: count, lastSeenAt: date.optional(), lastExecutionId: id.optional(),
   tests: z.array(z.strictObject({ name: name.optional(), project: name.optional(), catalogTestId: id.optional() })), projects: z.array(name),
 });
+const SafeSide = z.strictObject({
+  id, status, startedAt: date.optional(), environment: name.optional(), branch: name.optional(), commit: z.string().regex(/^[0-9a-f]{7,12}$/i).optional(), selection: selection.optional(), durationMs: z.number().optional(), tests: counts.optional(),
+});
+export const SafeComparison = z.strictObject({
+  project: name.optional(), projectId: id.optional(), base: SafeSide.extend({ chosen: z.enum(["asked", "last that passed"]) }), run: SafeSide, counts: z.record(z.enum(RUN_CHANGES), count), moreTests: count,
+  tests: z.array(z.strictObject({
+    name: name.optional(), catalogTestId: id.optional(), change: z.enum(RUN_CHANGES), durationMs: z.number().optional(), baseDurationMs: z.number().optional(), category: category.optional(), error: error.optional(), errorDetail: detail,
+  })),
+});
+const period = z.strictObject({ days: count, from: date, to: date });
+const SafeTest = z.strictObject({ name: name.optional(), project: name.optional(), projectId: id.optional(), catalogTestId: id.optional() });
+export const SafeFlaky = z.strictObject({
+  period, testsChecked: count, testsWithFewRuns: count, moreTests: count,
+  tests: z.array(SafeTest.extend({ runs: count, passes: count, failures: count, passedOnRetry: count, changes: count, sameCommit: z.boolean(), lastFailedAt: date.optional(), lastFailedExecutionId: id.optional() })),
+});
+const SafeSlowTest = SafeTest.extend({ environment: name.optional(), runs: count, medianMs: z.number(), p95Ms: z.number(), previousMedianMs: z.number().optional(), lastExecutionId: id.optional() });
+export const SafeSlow = z.strictObject({ period, testsMeasured: count, slowest: z.array(SafeSlowTest), slowerThanBefore: z.array(SafeSlowTest) });
 export const SafeLog = z.strictObject({ linesRead: count, events: z.array(z.strictObject({ line: count, stream: z.enum(["stdout", "stderr", "qualnexa"]), text: z.string().max(400) })), withoutDetail: count, text: z.string().max(12_100).optional() });
 const LEVEL = z.enum(["LOW", "MEDIUM", "HIGH"]);
 export const SafeAnalysis = z.strictObject({
@@ -78,6 +96,14 @@ export function projections(code: boolean) {
     durationMs: run.durationMs, tests: countsOf(run.tests), error: errorOf(run.error), errorDetail: detailOf(run.error),
   });
 
+  const testOf = (test: Raw) => ({ name: nameOf(test.name), project: nameOf(test.project), projectId: idOf(test.projectId), catalogTestId: idOf(test.catalogTestId) });
+  const periodOf = (value: Raw) => ({ days: value.days, from: value.from, to: value.to });
+  const sideOf = (side: Raw) => ({
+    id: side.id, status: side.status, startedAt: side.startedAt, environment: nameOf(side.environment, 80), branch: nameOf(side.branch, 120), commit: /^[0-9a-f]{7,12}$/i.test(side.commit) ? side.commit : undefined,
+    selection: selectionOf(side.selection), durationMs: side.durationMs, tests: countsOf(side.tests),
+  });
+  const slowOf = (test: Raw) => ({ ...testOf(test), environment: nameOf(test.environment, 80), runs: test.runs, medianMs: test.medianMs, p95Ms: test.p95Ms, previousMedianMs: test.previousMedianMs, lastExecutionId: idOf(test.lastExecutionId) });
+
   return {
     list_projects: (raw: unknown) => z.array(SafeProject).parse(list(raw).map((project) => ({
       id: project.id, name: nameOf(project.name), frameworks: names(project.frameworks), tests: project.tests, labels: names(project.labels), environments: names(project.environments),
@@ -96,6 +122,26 @@ export function projections(code: boolean) {
         executionId: entry.executionId, createdAt: entry.createdAt, status: entry.status, durationMs: entry.durationMs, environment: nameOf(entry.environment, 80), branch: nameOf(entry.branch, 120),
         error: errorOf(entry.message), errorDetail: detailOf(entry.message),
       })),
+    }),
+
+    compare_runs: (raw: Raw) => SafeComparison.parse({
+      project: nameOf(raw.project), projectId: idOf(raw.projectId), base: { ...sideOf(raw.base), chosen: raw.base.chosen }, run: sideOf(raw.run), counts: raw.counts, moreTests: raw.moreTests,
+      tests: list(raw.tests).map((test) => ({
+        name: nameOf(test.name), catalogTestId: idOf(test.catalogTestId), change: test.change, durationMs: test.durationMs, baseDurationMs: test.baseDurationMs, category: test.category,
+        error: errorOf(test.message), errorDetail: detailOf(test.message, 600),
+      })),
+    }),
+
+    find_flaky_tests: (raw: Raw) => SafeFlaky.parse({
+      period: periodOf(raw.period), testsChecked: raw.testsChecked, testsWithFewRuns: raw.testsWithFewRuns, moreTests: raw.moreTests,
+      tests: list(raw.tests).map((test) => ({
+        ...testOf(test), runs: test.runs, passes: test.passes, failures: test.failures, passedOnRetry: test.passedOnRetry, changes: test.changes, sameCommit: test.sameCommit,
+        lastFailedAt: test.lastFailedAt, lastFailedExecutionId: idOf(test.lastFailedExecutionId),
+      })),
+    }),
+
+    find_slow_tests: (raw: Raw) => SafeSlow.parse({
+      period: periodOf(raw.period), testsMeasured: raw.testsMeasured, slowest: list(raw.slowest).map(slowOf), slowerThanBefore: list(raw.slowerThanBefore).map(slowOf),
     }),
 
     quality_overview: (raw: Raw) => SafeOverview.parse({

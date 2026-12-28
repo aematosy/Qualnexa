@@ -26,12 +26,21 @@ const analysis = (text: string) => ({
   tests: [{ name: "adds", catalogTestId: "tests/a.spec.ts:2", failureMessage: text }],
 });
 
+const PERIOD = { days: 7, from: "2026-12-21", to: "2026-12-27" };
+const TEST = { name: "adds", project: "shop", projectId: "p", runs: 1, passes: 1, failures: 0, passedOnRetry: 0, changes: 0, sameCommit: false };
+const comparison = (text: string) => {
+  const side = { id: "r", status: "FAILED", commit: text, command: text, selection: { type: "TESTS", testIds: [text] } };
+  return { project: "shop", projectId: "p", base: { ...side, chosen: "asked" }, run: side, counts: { NEW_FAILURE: 1, FAILS_WITHOUT_BASE: 0, STILL_FAILING: 0, FIXED: 0, SLOWER: 0, NOT_RUN: 0, ADDED: 0, UNCHANGED: 0 }, moreTests: 0, tests: [{ name: "adds", change: "NEW_FAILURE", category: "ASSERTION", message: text, stacktrace: text, suite: text }] };
+};
+
 test("nothing that looks strange gets out by an error, a log or an analysis", () => {
   const safe = projections(false);
   for (const text of [...STRANGE, STRANGE.join("\n"), ...STRANGE.map((item) => `Error: it failed\n\n${item}\n    at x`)]) {
     const out = JSON.stringify([
       safe.get_execution(run(text)), safe.list_executions([run(text)]), safe.get_test_history([{ executionId: "r", createdAt: "2026-12-27", status: "FAILED", message: text, source: text }]),
       safe.search_failures([{ category: "ASSERTION", signature: text, key: text, sampleMessage: text, occurrences: 1, testCount: 1, tests: [], projects: ["shop"], lastSeenAt: "2026-12-27T00:00:00.000Z", lastExecutionId: "r" }]),
+      safe.compare_runs(comparison(text)), safe.find_flaky_tests({ period: PERIOD, testsChecked: 1, testsWithFewRuns: 0, moreTests: 0, extra: text, tests: [{ ...TEST, message: text, suite: text }] }),
+      safe.find_slow_tests({ period: PERIOD, testsMeasured: 1, slowest: [{ ...TEST, medianMs: 1, p95Ms: 1, suite: text }], slowerThanBefore: [], extra: text }),
       safe.get_execution_logs(text), safe.get_execution_logs(`[stderr] ${text}`), safe.get_ai_triage(analysis(text)),
     ]);
     assert.doesNotMatch(out, LEAK, text);

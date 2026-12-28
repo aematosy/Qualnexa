@@ -244,6 +244,12 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
+### 1.36.0 — 2026-12-27 (rama `feat/mcp-insights`, sin publicar; sin cambios en el Agent ni en la base)
+
+- **MCP, parte 2 (solo lectura):** `compare_runs`, `find_flaky_tests` y `find_slow_tests`. Calcula Qualnexa (`core/analytics/run-insights.ts`), también para el chat de AI Insights. Sin permisos ni migraciones nuevas; con proyección segura, límite de las que leen mucho y actividad.
+- **Inestable** es más estricto que en el Dashboard: un solo cambio es un test roto o arreglado. Pendiente decidir si el Dashboard usa la misma regla.
+- Sin empezar: lanzar, repetir o cancelar ejecuciones por MCP.
+
 ### 1.35.0 — 2026-12-27 (rama `feat/mcp-hardening`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **MCP endurecido, sin funciones nuevas** (`docs/mcp.md` tiene el inventario y las decisiones). Versión 2026-07-28 con el SDK oficial 2.6.0 (`mcp/modern.ts`); las anteriores siguen en `mcp/legacy.ts`, temporal.

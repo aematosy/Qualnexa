@@ -211,6 +211,23 @@ export async function requireExecution(workspace: WorkspaceId, executionId: stri
   return job;
 }
 
+const CANDIDATES = 10;
+
+/** The last run that passed before this one: with the same tests if there is one, else the newest. */
+export async function lastPassed(workspace: WorkspaceId, job: ExecutionJob): Promise<ExecutionJob | undefined> {
+  const before = job.startedAt ?? job.finishedAt ?? new Date().toISOString();
+  const failing = new Set((job.result?.tests ?? []).filter((test) => test.status === "FAILED").map(testKeyOf));
+  const passed = (await listExecutions(workspace, { projectId: job.projectId, statuses: ["PASSED"] }, 30)).items
+    .filter((item) => item.id !== job.id && item.createdAt < before).slice(0, CANDIDATES);
+  let newest: ExecutionJob | undefined;
+  for (const { id } of passed) {
+    const candidate = await getExecutionJob(workspace, id);
+    newest ??= candidate;
+    if (candidate?.result?.tests.some((test) => failing.has(testKeyOf(test)))) return candidate;
+  }
+  return newest;
+}
+
 export async function requireProject(workspace: WorkspaceId, projectId: string) {
   const project = await getProject(workspace, projectId);
   if (!project) throw new NotInSpaceError(`Project not found: ${projectId}`);
