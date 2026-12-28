@@ -84,8 +84,15 @@ const strange = [
   `api_key: "sk-fakeSecretMarker${mark}${mark}"`,
   "freeLogMarker: the customer Ana said that the cart was odd",
 ];
+/** Written on every start: once archived it is a file, and the disk of staging is lost on each one. */
+async function writeLog(id) {
+  await run("UPDATE executions SET log_location = NULL WHERE id = ?", id);
+  await run("DELETE FROM execution_logs WHERE execution_id = ?", id);
+  appendLogEntries(id, ["Running 2 tests using 1 worker", ...strange, "1 failed, 1 passed"].map((text) => ({ stream: "stdout", text })));
+  await flushAllLogs();
+}
 async function seed(workspace, id, name) {
-  if (await one("SELECT id FROM executions WHERE id = ?", id)) return;
+  if (await one("SELECT id FROM executions WHERE id = ?", id)) return writeLog(id);
   const project = await registerCiProject(workspace, name);
   const test = "tests/cart.spec.ts:12";
   await saveProject(workspace, { ...project, testCatalog: { labels: [], selectors: [], testCount: 1, containers: [{ id: "cart", name: "cart", path: "tests/cart.spec.ts", tests: [{ id: test, name: "adds the total", path: "tests/cart.spec.ts", line: 12, labels: [] }] }] } });
@@ -97,8 +104,7 @@ async function seed(workspace, id, name) {
       { id: "t2", name: "opens the cart", suite: "cart", status: "PASSED", tags: [] },
     ] },
   });
-  appendLogEntries(id, ["Running 2 tests using 1 worker", ...strange, "1 failed, 1 passed"].map((text) => ({ stream: "stdout", text })));
-  await flushAllLogs();
+  await writeLog(id);
   console.log(`[staging] added ${id}, project ${project.id}`);
 }
 await seed(INITIAL_WORKSPACE, "staging-own-run", "staging black box");
