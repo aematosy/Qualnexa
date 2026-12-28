@@ -244,7 +244,7 @@ Objetivo: usarla desde cualquier navegador sin instalar nada; los tests corren e
 
 ## 9. Bitácora (versionada)
 
-### 1.35.0 — 2026-12-27 (rama `feat/mcp-hardening`, sin publicar; sin cambios en el Agent)
+### 1.35.0 — 2026-12-27 (rama `feat/mcp-hardening`, publicada en Render el 2026-12-27; sin cambios en el Agent)
 
 - **MCP endurecido, sin funciones nuevas** (`docs/mcp.md` tiene el inventario y las decisiones). Versión 2026-07-28 con el SDK oficial 2.6.0 (`mcp/modern.ts`); las anteriores siguen en `mcp/legacy.ts`, temporal.
 - **Permisos por capacidad** (`core/connections/scopes.ts`): cuatro básicos y `mcp:source:read` aparte, apagado. Las aplicaciones ya conectadas conservan los básicos sin código. Migración 10: `app_connections.scopes` y columnas de actividad en `security_events`.
